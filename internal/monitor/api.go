@@ -44,7 +44,9 @@ func (m *Monitor) stateJSON() map[string]any {
 	if paused {
 		pu = &m.pausedUntil
 	}
+	cpuPct, perSec := m.usage.rates()
 	return map[string]any{
+		"cpu_pct": cpuPct, "events_per_s": perSec, "lost_events": m.lost, "rss_kb": rssKB(),
 		"now": now, "uptime_s": int64(now - m.started), "paused": paused, "paused_until": pu,
 		"trace_ok": m.traceOK, "trace_lag_s": m.traceLag, "fuse_tracepoints": m.fuseTP,
 		"events": m.events, "disks": disks, "wakes_total": len(m.wakes), "cpu_s": cpuSeconds(),
@@ -71,23 +73,54 @@ func (m *Monitor) knownDisk(name string) bool {
 	return ok
 }
 
-// Serve is the whole JSON API, independent of any transport: the daemon's tiny HTTP server and the tests
-// both call it. Every input is validated here; query-string parameters only.
-func (m *Monitor) Serve(method, p string, q url.Values) (int, []byte) {
-	reply := func(code int, v any) (int, []byte) {
+const (
+	jsonType = "application/json; charset=utf-8"
+	textType = "text/plain; charset=utf-8"
+)
+
+// boolParam reads an optional 0/1 query parameter.
+func boolParam(q url.Values, name string) (bool, error) {
+	switch q.Get(name) {
+	case "", "0":
+		return false, nil
+	case "1":
+		return true, nil
+	}
+	return false, fmt.Errorf("%s must be 0 or 1", name)
+}
+
+// sinceParam accepts unix seconds ("1766000000.5") or a duration back from now ("90m", "24h", "7d").
+func sinceParam(s string, now float64) (float64, error) {
+	if n := len(s); n > 1 && n <= 10 && strings.IndexByte("smhd", s[n-1]) >= 0 && allDigits(s[:n-1]) {
+		v, _ := strconv.Atoi(s[:n-1])
+		return now - float64(v)*map[byte]float64{'s': 1, 'm': 60, 'h': 3600, 'd': 86400}[s[n-1]], nil
+	}
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil || v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0, errors.New("since must be unix seconds or a duration such as 90m, 24h, 7d")
+	}
+	return v, nil
+}
+
+// Serve is the whole API, independent of any transport: the daemon's tiny HTTP server and the tests both call
+// it. Every input is validated here; query-string parameters only. JSON is the default; format=text gives the
+// compact line-per-record form on the read endpoints. It returns the status, the Content-Type and the body.
+func (m *Monitor) Serve(method, p string, q url.Values) (int, string, []byte) {
+	reply := func(code int, v any) (int, string, []byte) {
 		b, err := json.Marshal(v)
 		if err != nil {
-			return 500, []byte(`{"error":"encoding failed"}`)
+			return 500, jsonType, []byte(`{"error":"encoding failed"}`)
 		}
-		return code, b
+		return code, jsonType, b
 	}
-	fail := func(code int, format string, a ...any) (int, []byte) {
+	fail := func(code int, format string, a ...any) (int, string, []byte) {
 		return reply(code, map[string]string{"error": fmt.Sprintf(format, a...)})
 	}
 	p = strings.TrimRight(p, "/")
 	var want string
 	switch {
-	case p == "/api/state", p == "/api/wakes", strings.HasPrefix(p, "/api/wakes/"), p == "/api/stats", p == "/api/notes":
+	case p == "/api/state", p == "/api/wakes", strings.HasPrefix(p, "/api/wakes/"), p == "/api/stats", p == "/api/notes",
+		p == "/api/culprits", p == "/api/timeline":
 		want = "GET"
 	case p == "/api/pause", p == "/api/resume", p == "/api/note":
 		want = "POST"
@@ -97,9 +130,29 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, []byte) {
 	if method != want {
 		return fail(405, "method not allowed")
 	}
+	text := false
+	switch q.Get("format") {
+	case "", "json":
+	case "text":
+		text = true
+	default:
+		return fail(400, "format must be json or text")
+	}
+	verbose, err := boolParam(q, "verbose")
+	if err != nil {
+		return fail(400, "%v", err)
+	}
+	// out renders a read endpoint's result as JSON (v) or, with format=text, as the plain-text form.
+	out := func(v any, txt func() string) (int, string, []byte) {
+		if text {
+			return 200, textType, []byte(txt())
+		}
+		return reply(200, v)
+	}
 	switch {
 	case p == "/api/state":
-		return reply(200, m.stateJSON())
+		st := m.stateJSON()
+		return out(st, func() string { return m.textState(st) })
 	case p == "/api/wakes":
 		limit, err := intParam(q, "limit", 100, 1, 500)
 		if err != nil {
@@ -107,28 +160,23 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, []byte) {
 		}
 		since := 0.0
 		if s := q.Get("since"); s != "" {
-			since, err = strconv.ParseFloat(s, 64)
-			if err != nil || since < 0 || math.IsNaN(since) || math.IsInf(since, 0) {
-				return fail(400, "since must be a non-negative number of unix seconds")
+			if since, err = sinceParam(s, m.clock()); err != nil {
+				return fail(400, "%v", err)
 			}
 		}
 		disk := q.Get("disk")
 		if disk != "" && !m.knownDisk(disk) {
 			return fail(400, "unknown disk %q", disk)
 		}
-		out := []Wake{}
+		wl := []Wake{}
 		m.mu.Lock()
-		for i := len(m.wakes) - 1; i >= 0 && len(out) < limit; i-- {
+		for i := len(m.wakes) - 1; i >= 0 && len(wl) < limit; i-- {
 			if x := m.wakes[i]; (disk == "" || x.Disk == disk) && x.T >= since {
-				out = append(out, x)
+				wl = append(wl, x)
 			}
 		}
-		b, err := json.Marshal(map[string]any{"wakes": out})
 		m.mu.Unlock()
-		if err != nil {
-			return fail(500, "encoding failed")
-		}
-		return 200, b
+		return out(map[string]any{"wakes": wl}, func() string { return m.textWakes(wl, verbose) })
 	case strings.HasPrefix(p, "/api/wakes/"):
 		id, err := strconv.Atoi(strings.TrimPrefix(p, "/api/wakes/"))
 		if err != nil || id < 1 {
@@ -147,7 +195,7 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, []byte) {
 		if found == nil {
 			return fail(404, "not found")
 		}
-		return reply(200, found)
+		return out(found, func() string { return m.textWakes([]Wake{*found}, verbose) })
 	case p == "/api/stats":
 		days, err := intParam(q, "days", 7, 1, 90)
 		if err != nil {
@@ -156,16 +204,58 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, []byte) {
 		m.mu.Lock()
 		trs := append([]Transition(nil), m.transitions...)
 		m.mu.Unlock()
-		return reply(200, map[string]any{"stats": ComputeStats(trs, m.clock(), days, m.loc)})
+		st := ComputeStats(trs, m.clock(), days, m.loc)
+		return out(map[string]any{"stats": st}, func() string { return textStats(st) })
+	case p == "/api/culprits":
+		days, err := intParam(q, "days", 7, 1, 90)
+		if err != nil {
+			return fail(400, "%v", err)
+		}
+		limit, err := intParam(q, "limit", 20, 1, 100)
+		if err != nil {
+			return fail(400, "%v", err)
+		}
+		expected, err := boolParam(q, "expected")
+		if err != nil {
+			return fail(400, "%v", err)
+		}
+		disk := q.Get("disk")
+		if disk != "" && !m.knownDisk(disk) {
+			return fail(400, "unknown disk %q", disk)
+		}
+		m.mu.Lock()
+		ws := append([]Wake(nil), m.wakes...)
+		m.mu.Unlock()
+		cs := Culprits(ws, m.clock(), days, disk, limit, expected, m.loc)
+		return out(map[string]any{"culprits": cs, "days": days}, func() string { return m.textCulprits(cs) })
+	case p == "/api/timeline":
+		hours, err := intParam(q, "hours", 24, 1, 720)
+		if err != nil {
+			return fail(400, "%v", err)
+		}
+		disk := q.Get("disk")
+		if disk != "" && !m.knownDisk(disk) {
+			return fail(400, "unknown disk %q", disk)
+		}
+		m.mu.Lock()
+		names := append([]string(nil), m.order...)
+		if disk != "" {
+			names = []string{disk}
+		}
+		trs := append([]Transition(nil), m.transitions...)
+		ws := append([]Wake(nil), m.wakes...)
+		m.mu.Unlock()
+		tl := Timeline(trs, ws, names, m.clock(), hours)
+		return out(tl, func() string { return m.textTimeline(tl) })
 	case p == "/api/notes":
 		m.mu.Lock()
 		n := m.notes
 		if len(n) > 100 {
 			n = n[len(n)-100:]
 		}
-		out := append([]Note{}, n...)
+		nl := append([]Note{}, n...)
 		m.mu.Unlock()
-		return reply(200, map[string]any{"notes": out})
+		return reply(200, map[string]any{"notes": nl})
 	case p == "/api/pause":
 		mins, err := intParam(q, "minutes", 60, 1, 720)
 		if err != nil {

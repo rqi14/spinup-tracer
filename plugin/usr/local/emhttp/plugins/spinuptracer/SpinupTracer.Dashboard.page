@@ -1,0 +1,126 @@
+Menu="Dashboard:0"
+Cond="version_compare(parse_ini_file('/etc/unraid-version')['version'],'6.11.9','>')"
+---
+<?php
+$pluginname = "spinuptracer";
+// Unraid 7.2+ (responsive webGui) uses the 'mixed' tile class and a different header layout; older versions
+// use 'sortable', like the built-in tiles.
+$isResponsiveWebgui = version_compare((parse_ini_file('/etc/unraid-version')['version'] ?? '0.0.0'), '7.2.0-beta', '>=');
+$tbodyClass = $isResponsiveWebgui ? 'mixed' : 'sortable';
+
+// Shown only when the kernel's trace buffer dropped events, because then the records may be incomplete.
+$lostMarker = "<span id='st-dash-lost' class='orange-text' hidden title='The kernel buffer dropped events; attribution may be incomplete.'>events dropped</span>";
+
+$headerSection = $isResponsiveWebgui
+  ? "<h3 class='tile-header-main'>Spinup Tracer</h3>\n<span id='st-dash-status' class='orange-text'>Loading...</span> $lostMarker"
+  : "Spinup Tracer<br>\n<span id='st-dash-status' class='orange-text'>Loading...</span> $lostMarker<br>";
+
+$mytiles[$pluginname]['column2'] = <<<EOT
+<tbody id="spinuptracer-dashboard" class="$tbodyClass" title="Spinup Tracer">
+  <tr>
+    <td>
+      <span class="tile-header">
+        <span class="tile-header-left">
+          <i class="fa fa-hdd-o f32"></i>
+          <div class="section">
+            $headerSection
+          </div>
+        </span>
+        <span class="tile-header-right">
+          <span class="tile-header-right-controls">
+            <a href="/Tools/SpinupTracer" title="Open Spinup Tracer">
+              <i class="fa fa-fw fa-cog control"></i>
+            </a>
+          </span>
+        </span>
+      </span>
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <div id="st-dash-body"></div>
+      <div id="st-dash-more"><a href="/Tools/SpinupTracer">Details</a></div>
+    </td>
+  </tr>
+</tbody>
+EOT;
+$st_tz = $GLOBALS['var']['timeZone'] ?? date_default_timezone_get();
+?>
+<style>
+#spinuptracer-dashboard .st-row{margin:6px 0 10px}
+#spinuptracer-dashboard .st-top{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+#spinuptracer-dashboard .st-mut{opacity:.65;font-size:.9em}
+#spinuptracer-dashboard .st-last{margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#spinuptracer-dashboard .stl-axis{margin-top:2px}
+</style>
+<script src="/plugins/spinuptracer/include/timeline.js?v=<?=@filemtime('/usr/local/emhttp/plugins/spinuptracer/include/timeline.js')?>"></script>
+<script>
+(function boot(retries){
+var tile=document.getElementById('spinuptracer-dashboard');
+// This script is emitted before the dashboard inserts the tile, so the element may not exist yet: retry
+// briefly while the page loads (found on a real dashboard; the tile stayed on "Loading..." without it).
+if(!tile||!window.SpinupTimeline){ if(retries>0) setTimeout(function(){boot(retries-1)},250); return; }
+var T=window.SpinupTimeline, E=T.esc, TZ=<?=json_encode($st_tz)?>, API='/plugins/spinuptracer/api.php', REFRESH_MS=30000;
+var status=document.getElementById('st-dash-status'), lostEl=document.getElementById('st-dash-lost'), body=document.getElementById('st-dash-body'), timer=null, busy=false;
+// The dashboard may evaluate this script more than once: stop the previous instance's timer first.
+if(window.stDashStop) window.stDashStop();
+
+function get(path,params){
+  var q='path='+encodeURIComponent(path);
+  for(var k in (params||{})) q+='&'+encodeURIComponent(k)+'='+encodeURIComponent(params[k]);
+  return fetch(API+'?'+q,{credentials:'same-origin',cache:'no-store'}).then(function(r){
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    return r.json();
+  });
+}
+function clip(s,n){s=String(s==null?'':s);return s.length>n?s.slice(0,n-1)+'\u2026':s}
+
+// Build everything first, then touch the DOM once: a failed refresh never leaves a half-updated tile.
+function build(st,tl,wk){
+  var today=T.dayStart(st.now||tl.to,TZ), disks=st.disks||{};
+  var rows=Object.keys(disks).sort().map(function(n){
+    var d=disks[n], dk=(tl.disks&&tl.disks[n])||{segments:[],wakes:[]}, wakes=dk.wakes||[];
+    var cls=d.state==='asleep'?'green-text':d.state==='awake'?'orange-text':'', n_today=wakes.filter(function(w){return w.t>=today}).length;
+    var last=wakes.length?wakes[wakes.length-1]:null;
+    var lastLine=last?'#'+last.id+' '+T.fmt(last.t,TZ,true)+' \u2014 '+(last.summary||'wake-up'):'no wake-ups in the last 24 h';
+    return '<div class="st-row"><div class="st-top"><b>'+E(n)+'</b><span class="'+cls+'">'+E(d.state||'unknown')+'</span>'
+      +'<span class="st-mut">'+(d.since?'since '+E(T.fmt(d.since,TZ)):'')+' \u00b7 '+n_today+' wake-up'+(n_today===1?'':'s')+' today</span></div>'
+      +T.barHtml(dk,tl.from,tl.to,TZ,true,n)
+      +'<div class="st-last st-mut" title="'+E(lastLine)+'">'+E(clip(lastLine,90))+'</div></div>';
+  }).join('');
+  var w=(wk.wakes||[])[0];
+  var latest=w?'<div class="st-mut" title="'+E(w.attribution&&w.attribution.summary||'')+'">Latest wake-up: '+E(w.disk)+' '+E(T.fmt(w.t,TZ))+'</div>':'';
+  return {html:(rows||'<span class="st-mut">No spinning disks tracked.</span>')+T.axisHtml(tl.from,tl.to,TZ,0)+latest,
+          ok:!!st.trace_ok, paused:!!st.paused, lost:(st.lost_events||0)>0, tl:tl};
+}
+function show(b){
+  body.innerHTML=b.html;
+  T.attach(body,b.tl,TZ);   // hover/tap details for the bars
+  status.className=b.ok?'green-text':'red-text';
+  status.textContent=b.ok?(b.paused?'Tracing: paused':'Tracing: ok'):'Tracing: not working';
+  lostEl.hidden=!b.lost;
+}
+function down(){
+  body.innerHTML='';
+  status.className='red-text';
+  status.textContent='daemon not running';
+  lostEl.hidden=true;
+}
+function refresh(){
+  if(busy) return; busy=true;
+  Promise.all([get('/api/state'),get('/api/timeline',{hours:24}),get('/api/wakes',{limit:1})])
+    .then(function(r){show(build(r[0],r[1],r[2]))})
+    .catch(down)
+    .then(function(){busy=false});
+}
+// Poll only while the tab is visible; nothing runs while it is hidden, and it refreshes once on becoming visible.
+function tick(){timer=null; if(document.visibilityState==='visible'){refresh(); timer=setTimeout(tick,REFRESH_MS)}}
+function onVis(){
+  if(timer){clearTimeout(timer);timer=null}
+  if(document.visibilityState==='visible') tick();
+}
+document.addEventListener('visibilitychange',onVis);
+window.stDashStop=function(){if(timer){clearTimeout(timer);timer=null}document.removeEventListener('visibilitychange',onVis)};
+tick();
+})(40);
+</script>

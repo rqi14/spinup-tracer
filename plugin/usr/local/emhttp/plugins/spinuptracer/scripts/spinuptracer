@@ -1,0 +1,104 @@
+#!/bin/bash
+# spinuptracer: command-line client for the Spinup Tracer daemon (talks HTTP over its unix socket with curl).
+# Run `spinuptracer help` for usage.
+
+SOCK=${ST_SOCKET:-/var/run/spinuptracer.sock}
+TMP=
+trap '[ -n "$TMP" ] && rm -f -- "$TMP"' EXIT
+
+usage() {
+	cat <<'USAGE'
+Usage:
+  spinuptracer state
+  spinuptracer wakes [-n 20] [--since 24h] [--disk disk1] [-v] [--json]
+  spinuptracer wake <id> [-v] [--json]
+  spinuptracer culprits [--days 7] [--disk disk1] [--json]
+  spinuptracer timeline [--hours 24] [--disk disk1] [--json]
+  spinuptracer stats [--days 7] [--json]
+  spinuptracer pause <minutes> | resume | note <minutes> <text...>
+  spinuptracer help
+
+Text is the default output; --json prints the raw API JSON.
+
+For agents:
+  This tool records when spinning disks wake up and which process woke them.
+  Start with `spinuptracer culprits`: it ranks the recurring causes and shows their hours of day.
+  Then `spinuptracer wakes -n 10` for the latest wake-ups, one line each, and
+  `spinuptracer wake <id> -v` for the full evidence (command line, parent scripts, files).
+  `timeline` shows when each disk was awake, asleep or not observed.
+  All times are server-local. --since takes unix seconds or a duration such as 90m, 24h, 7d.
+USAGE
+}
+
+die() { echo "spinuptracer: $1" >&2; exit "${2:-1}"; }
+
+# call METHOD PATH [curl args...]: print the body on 200, else print it to stderr and exit 1.
+# curl cannot reach the socket: exit 2.
+call() {
+	local method=$1 path=$2 code
+	shift 2
+	TMP=$(mktemp) || die "cannot create a temporary file" 1
+	code=$(curl -sS --max-time 20 --unix-socket "$SOCK" -X "$method" --get -o "$TMP" -w '%{http_code}' "$@" "http://spinuptracer$path" 2>/dev/null) ||
+		die "cannot reach the daemon on $SOCK (is the plugin enabled and the array started?)" 2
+	if [ "$code" != 200 ]; then
+		cat -- "$TMP" >&2
+		echo >&2
+		exit 1
+	fi
+	cat -- "$TMP"
+}
+
+need_value() { [ $# -ge 2 ] || die "option $1 needs a value" 64; }
+
+cmd=${1:-help}
+[ $# -gt 0 ] && shift
+args=()      # extra curl arguments (query parameters)
+json=0
+case $cmd in
+help | -h | --help)
+	usage
+	exit 0
+	;;
+state | stats | wakes | wake | culprits | timeline)
+	id=
+	if [ "$cmd" = wake ]; then
+		[ $# -ge 1 ] || die "usage: spinuptracer wake <id> [-v] [--json]" 64
+		id=$1
+		shift
+	fi
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--json) json=1 ;;
+		-v | --verbose) args+=(--data-urlencode "verbose=1") ;;
+		-n | --limit) need_value "$@"; args+=(--data-urlencode "limit=$2"); shift ;;
+		--since) need_value "$@"; args+=(--data-urlencode "since=$2"); shift ;;
+		--disk) need_value "$@"; args+=(--data-urlencode "disk=$2"); shift ;;
+		--days) need_value "$@"; args+=(--data-urlencode "days=$2"); shift ;;
+		--hours) need_value "$@"; args+=(--data-urlencode "hours=$2"); shift ;;
+		--expected) args+=(--data-urlencode "expected=1") ;;
+		*) die "unknown option: $1 (see: spinuptracer help)" 64 ;;
+		esac
+		shift
+	done
+	[ "$json" = 1 ] || args+=(--data-urlencode "format=text")
+	path=/api/$cmd
+	[ "$cmd" = wake ] && path=/api/wakes/$id
+	call GET "$path" "${args[@]}"
+	;;
+pause)
+	[ $# -eq 1 ] || die "usage: spinuptracer pause <minutes>" 64
+	call POST /api/pause --data-urlencode "minutes=$1"
+	;;
+resume)
+	call POST /api/resume
+	;;
+note)
+	[ $# -ge 2 ] || die "usage: spinuptracer note <minutes> <text...>" 64
+	mins=$1
+	shift
+	call POST /api/note --data-urlencode "minutes=$mins" --data-urlencode "text=$*"
+	;;
+*)
+	die "unknown command: $cmd (see: spinuptracer help)" 64
+	;;
+esac

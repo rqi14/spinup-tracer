@@ -17,8 +17,8 @@ const (
 	timeout   = 5 * time.Second
 )
 
-// Handler answers one request. The body is sent as application/json.
-type Handler func(method, path string, query url.Values) (status int, body []byte)
+// Handler answers one request; the body is sent with the returned Content-Type.
+type Handler func(method, path string, query url.Values) (status int, contentType string, body []byte)
 
 // Serve accepts connections until the listener is closed, one goroutine per connection. It returns the
 // accept error (net.ErrClosed after a normal close).
@@ -38,17 +38,17 @@ func ServeConn(c net.Conn, h Handler) {
 	_ = c.SetDeadline(time.Now().Add(timeout))
 	method, target, err := readRequest(c)
 	if err != "" {
-		write(c, 400, []byte(`{"error":"`+err+`"}`))
+		write(c, 400, "", []byte(`{"error":"`+err+`"}`))
 		return
 	}
 	p, qs, _ := strings.Cut(target, "?")
 	q, qerr := url.ParseQuery(qs)
 	if qerr != nil {
-		write(c, 400, []byte(`{"error":"bad query string"}`))
+		write(c, 400, "", []byte(`{"error":"bad query string"}`))
 		return
 	}
-	status, body := h(method, p, q)
-	write(c, status, body)
+	status, ctype, body := h(method, p, q)
+	write(c, status, ctype, body)
 }
 
 // readRequest reads the request line and headers. It returns a short error text (safe to embed in JSON)
@@ -94,13 +94,18 @@ func readRequest(c net.Conn) (method, target, errText string) {
 	return f[0], f[1], ""
 }
 
-func write(c net.Conn, status int, body []byte) {
+func write(c net.Conn, status int, ctype string, body []byte) {
+	if ctype == "" {
+		ctype = "application/json; charset=utf-8"
+	}
 	head := make([]byte, 0, 160+len(body))
 	head = append(head, "HTTP/1.0 "...)
 	head = strconv.AppendInt(head, int64(status), 10)
 	head = append(head, ' ')
 	head = append(head, statusText(status)...)
-	head = append(head, "\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: "...)
+	head = append(head, "\r\nContent-Type: "...)
+	head = append(head, ctype...)
+	head = append(head, "\r\nContent-Length: "...)
 	head = strconv.AppendInt(head, int64(len(body)), 10)
 	head = append(head, "\r\nConnection: close\r\n\r\n"...)
 	head = append(head, body...)

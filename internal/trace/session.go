@@ -307,7 +307,7 @@ func (s *Session) Drain(fn func(Event)) (n int, err error) {
 	}
 	for c, evs := range s.cpuEvs {
 		s.idx[c] = 0
-		if cap(evs) > 1<<16 { // give back burst-sized buffers
+		if cap(evs) > 1<<13 { // give back burst-sized buffers (an Event is ~200 bytes; 64k of them per CPU pinned ~50 MB after a start-up backlog)
 			s.cpuEvs[c] = nil
 		} else {
 			s.cpuEvs[c] = evs[:0]

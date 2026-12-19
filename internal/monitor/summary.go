@@ -113,17 +113,21 @@ func describe(comm, cmd, container, remote string, parents []string, pid int) st
 		}
 		return name
 	}
+	ssh := strings.HasPrefix(remote, "ssh ") // "ssh alice from 192.0.2.9": the session that started it, not a network client of this process
 	switch {
 	case container != "":
 		name += " " + where(container)
-	case remote == "":
+	case remote == "" || ssh:
 		name += " (host)"
 	}
-	if remote != "" {
+	if remote != "" && !ssh {
 		name += " for " + remote
 	}
 	if len(parents) > 0 {
 		name += ", started by " + chain(parents)
+	}
+	if ssh {
+		name += " (ssh session: " + strings.TrimPrefix(remote, "ssh ") + ")"
 	}
 	return name
 }
@@ -136,13 +140,19 @@ func where(container string) string {
 	return `in container "` + container + `"`
 }
 
+// chain renders the nearest ancestors for the one-sentence summary: at most 4, each clipped, then "(+N more)".
+// The full chain (up to 8, unclipped) is in the record's who.parents and in `spinuptracer wake <id> -v`.
 func chain(parents []string) string {
-	n := min(len(parents), 3)
+	n := min(len(parents), 4)
 	out := make([]string, n)
 	for i := 0; i < n; i++ {
 		out[i] = clip(parents[i], 100)
 	}
-	return strings.Join(out, " ← ")
+	s := strings.Join(out, " ← ")
+	if more := len(parents) - n; more > 0 {
+		s += fmt.Sprintf(" (+%d more)", more)
+	}
+	return s
 }
 
 func clip(s string, n int) string {

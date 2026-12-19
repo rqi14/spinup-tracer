@@ -9,11 +9,12 @@ type Proc struct {
 	Container string `json:"container,omitempty"` // docker container name, or "vm:<name>" for a libvirt guest; "" = host
 	Kernel    bool   `json:"kernel,omitempty"`    // kernel thread (kworker, xfsaild, ...)
 	// Parents is the chain of ancestors, nearest first, as command lines (or the exec'd file name when the
-	// ancestor is already gone), at most 6 entries, stopping before pid 1 and before a container's runtime shim.
+	// ancestor is already gone), at most 8 entries, stopping before pid 1 and before a container's runtime shim.
 	// This is what tells a user WHICH script or cron job ran the `find` that woke the disk.
 	Parents []string `json:"parents,omitempty"`
-	// Remote is the network client behind a file-server process ("alice@laptop (192.0.2.7)" for an smbd
-	// session). It is filled in when a wake-up is finalized, never per event: it needs an external command.
+	// Remote is where the work came from over the network: "alice@laptop (192.0.2.7)" for an smbd session
+	// (filled in when a wake-up is finalized, never per event: it needs an external command) or
+	// "ssh root from 192.0.2.9" when an ancestor is an sshd session (found from /proc when the process is looked up).
 	Remote string `json:"remote,omitempty"`
 }
 

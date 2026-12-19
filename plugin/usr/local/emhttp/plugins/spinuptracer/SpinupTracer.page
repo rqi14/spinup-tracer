@@ -17,6 +17,8 @@ $st_data = $st_cfg['DATA_DIR'] ?? '';
 table.dw-t{width:100%;border-collapse:collapse}
 table.dw-t th,table.dw-t td{text-align:left;vertical-align:top;padding:4px 8px;border-bottom:1px solid rgba(128,128,128,.3)}
 .dw-path{word-break:break-all}
+tr.dw-hl td{background:rgba(255,190,0,.3)}
+button.dw-more{font:inherit;font-size:.9em;padding:0 6px;margin:0 2px;cursor:pointer}
 </style>
 
 <div id="dw-err" class="dw-warn red-text" hidden></div>
@@ -32,6 +34,18 @@ Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoin
 <input type="button" value="Resume" onclick="dwAct('resume')">
 <span class="dw-mut">Pausing only stops the "who woke it" tracing; asleep/awake state is still recorded. Resumes automatically.</span>
 </p>
+
+<h3>Timeline
+<select id="dw-tl-range">
+<option value="24">24 hours</option>
+<option value="72">3 days</option>
+<option value="168">7 days</option>
+</select>
+<span class="dw-mut">green = asleep, orange = awake, hatched = not observed, red tick = wake-up</span></h3>
+<div id="dw-tl"></div>
+
+<h3>Top causes (7 days)</h3>
+<table class="dw-t" id="dw-causes"></table>
 
 <h3>Recent wake-ups</h3>
 <table class="dw-t" id="dw-wakes"></table>
@@ -59,6 +73,7 @@ Where history is stored. Leave empty to use appdata/spinuptracer on the first no
 <input type="submit" name="#apply" value="Apply"><input type="button" value="Done" onclick="done()">
 </form>
 
+<script src="/plugins/spinuptracer/include/timeline.js?v=<?=@filemtime('/usr/local/emhttp/plugins/spinuptracer/include/timeline.js')?>"></script>
 <script>
 (function(){
 var API='/plugins/spinuptracer/api.php', timer=null, busy=false;
@@ -82,32 +97,42 @@ function call(path,params,method){
 window.dwAct=function(what,params){call('/api/'+what,params,'POST').then(load,showErr)};
 function showErr(e){var d=document.getElementById('dw-err');d.textContent='Spinup Tracer: '+(e&&e.message||e);d.hidden=false}
 
-function chain(p){return (p&&p.length)?E(p.join(' \u2190 ')):''}
+// An ancestor chain shows the nearest 3; a real button expands it to all of them. Expanded wake ids are kept
+// in memory, so the state survives the page's periodic refresh for rows that stay on screen.
+var expanded={}, lastWakes={wakes:[]};
+function chain(p,wid){
+  if(!p||!p.length) return '';
+  var open=expanded[wid]===true, cut=p.length>3&&!open;
+  var h=E((cut?p.slice(0,3):p).join(' \u2190 '));
+  if(p.length>3) h+=' <button type="button" class="dw-more" data-wake="'+E(wid)+'" aria-expanded="'+(open?'true':'false')+'">'+(open?'show less':'+'+(p.length-3)+' more')+'</button>';
+  return h;
+}
 function opsStr(ops){return Object.keys(ops||{}).map(function(k){return E(k)+'&times;'+E(ops[k])}).join(' ')}
-function clientHtml(c){
+function clientHtml(c,wid){
   var bits=[];
   if(c.n!=null) bits.push(E(c.n)+' req');
   else if(c.total!=null) bits.push('hits '+E(c.hits)+'/'+E(c.total));   // old-format record
   if(c.read_kb) bits.push('R '+E(c.read_kb)+' KB');
   if(c.write_kb) bits.push('W '+E(c.write_kb)+' KB');
   var via=c.via||(c.kernel?'kernel':'');
-  return E(c.proc||'?')+(c.remote?' '+mut('for '+E(c.remote)):'')+tag(c.container)+(via?tag(via):'')+'<br>'+mut(E(c.cmd||'')+(c.cmd?' ':'')+opsStr(c.ops)+(bits.length?' ['+bits.join(', ')+']':''))
-    +(c.parents&&c.parents.length?'<br>'+mut('started by '+chain(c.parents)):'');
+  return E(c.proc||'?')+(c.remote?' '+mut((/^ssh /.test(c.remote)?'(':'for ')+E(c.remote)+(/^ssh /.test(c.remote)?')':'')):'')+tag(c.container)+(via?tag(via):'')+'<br>'+mut(E(c.cmd||'')+(c.cmd?' ':'')+opsStr(c.ops)+(bits.length?' ['+bits.join(', ')+']':''))
+    +(c.parents&&c.parents.length?'<br>'+mut('started by '+chain(c.parents,wid)):'');
 }
 function who(x){
+  var wid=x.id;
   if(x.paused) return mut('tracing paused, not attributed');
   var a=x.attribution||{}, cl=a.clients||[], h='';
   // New records carry a one-sentence root cause; the per-process details go beneath it in muted text.
   var head=a.summary?'<b>'+E(a.summary)+'</b><br>':'';
   if(head&&!cl.length&&!(a.dirtiers||[]).length&&(a.execs||[]).length)
-    return head+a.execs.slice(0,6).map(function(e){return mut(E(e.exe)+(e.container?' ['+E(e.container)+']':'')+(e.parents&&e.parents.length?' \u2190 '+chain(e.parents):'')+(e.background?' (also runs regularly)':''))}).join('<br>');
+    return head+a.execs.slice(0,6).map(function(e){return mut(E(e.exe)+(e.container?' ['+E(e.container)+']':'')+(e.parents&&e.parents.length?' \u2190 '+chain(e.parents,wid):'')+(e.background?' (also runs regularly)':''))}).join('<br>');
   if(head&&!cl.length) return head;
   if(cl.length){
-    h=head+cl.slice(0,3).map(clientHtml).join('<br>');
+    h=head+cl.slice(0,3).map(function(c){return clientHtml(c,wid)}).join('<br>');
     if(cl.length>3) h+='<br>'+mut('+'+(cl.length-3)+' more');
     var first=cl[0], dirt=a.dirtiers||[];
     if((first.kernel||first.via==='kernel')&&dirt.length)
-      h+='<br>'+mut('write-back; dirtied by:')+'<br>'+dirt.slice(0,3).map(clientHtml).join('<br>');
+      h+='<br>'+mut('write-back; dirtied by:')+'<br>'+dirt.slice(0,3).map(function(c){return clientHtml(c,wid)}).join('<br>');
     return h;
   }
   var ex=a.execs||[];
@@ -124,11 +149,54 @@ function files(x){
 }
 function wakeRow(x){
   var a=x.attribution||{}, b=a.block_kb;
-  return '<tr><td>'+F(x.t)+'<td>'+E(x.disk)+'<td>'+(x.reads==null?'-':E(x.reads)+' / '+E(x.writes))+(b?'<br>'+mut('blk R '+E(b.R)+' W '+E(b.W)+' KB'):'')
+  return '<tr id="dw-wake-'+E(x.id)+'"><td>'+F(x.t)+'<td>'+E(x.disk)+'<td>'+(x.reads==null?'-':E(x.reads)+' / '+E(x.writes))+(b?'<br>'+mut('blk R '+E(b.R)+' W '+E(b.W)+' KB'):'')
    +'<td>'+who(x)+(x.note?'<br>'+tag(x.note):'')+'<td>'+files(x);
 }
 
-function render(s,w,t){
+// ---- timeline: one bar per disk, positioned in percent of the selected range
+var tlHours=24;
+try{var sv=parseInt(localStorage.getItem('spinuptracer.tl.hours'),10); if(sv===24||sv===72||sv===168) tlHours=sv}catch(e){}
+function timelineHtml(tl){return SpinupTimeline.rowsHtml(tl,ST_TZ)}
+function causesHtml(c){
+  var rows=(c.culprits||[]).map(function(x){
+    var disks=Object.keys(x.per_disk||{}).sort().map(function(k){return E(k)+' &times;'+E(x.per_disk[k])}).join(', ');
+    var hrs=(x.hours||[]).map(function(n,h){return [h,n]}).filter(function(p){return p[1]>0}).sort(function(a,b){return b[1]-a[1]||a[0]-b[0]}).slice(0,3)
+      .map(function(p){return ('0'+p[0]).slice(-2)+':00 ('+p[1]+'&times;)'}).join(', ');
+    var rem=(x.remotes&&x.remotes.length)?'<br>'+mut(E(x.remotes.join(', '))):'';
+    return '<tr title="'+E(x.example&&x.example.summary||'')+'"><td>'+E(x.count)+'<td>'+E(x.who)+rem+'<td>'+tag(x.kind)+'<td>'+disks+'<td>'+hrs+'<td>'+F(x.last);
+  }).join('');
+  return '<tr><th>Wake-ups<th>Who<th>Kind<th>Disks<th>Busiest hours<th>Last seen</tr>'+(rows||'<tr><td colspan=6>'+mut('none in this period'));
+}
+function jumpToWake(id){
+  var row=document.getElementById('dw-wake-'+id);
+  if(!row) return;   // older than the latest 40 wake-ups in the table; the bar's info line already shows it
+  row.scrollIntoView({block:'center'});
+  row.classList.add('dw-hl');
+  setTimeout(function(){row.classList.remove('dw-hl')},2500);
+}
+var sel=document.getElementById('dw-tl-range');
+sel.value=String(tlHours);
+sel.addEventListener('change',function(){
+  tlHours=parseInt(sel.value,10)||24;
+  try{localStorage.setItem('spinuptracer.tl.hours',String(tlHours))}catch(e){}
+  load();
+});
+
+function renderWakes(w){
+  lastWakes=w;
+  var on={}; (w.wakes||[]).forEach(function(x){if(expanded[x.id]) on[x.id]=true}); expanded=on;   // forget rows that left the list
+  document.getElementById('dw-wakes').innerHTML='<tr><th>Time<th>Disk<th>Reads / writes<th>Who<th>File</tr>'
+    +((w.wakes||[]).map(wakeRow).join('')||'<tr><td colspan=5>'+mut('none yet'));
+}
+document.getElementById('dw-wakes').addEventListener('click',function(ev){
+  var b=ev.target.closest&&ev.target.closest('button.dw-more'); if(!b) return;
+  var id=b.getAttribute('data-wake');
+  if(expanded[id]) delete expanded[id]; else expanded[id]=true;
+  renderWakes(lastWakes);
+  var nb=document.querySelector('#dw-wakes button.dw-more[data-wake="'+id+'"]'); if(nb) nb.focus();   // keep keyboard focus on the toggle
+});
+
+function render(s,w,t,c,tl){
   var d=document;
   d.getElementById('dw-err').hidden=true;
   d.getElementById('dw-fuse').hidden=s.fuse_tracepoints!==false;
@@ -139,10 +207,14 @@ function render(s,w,t){
   }).join('');
   var lag=s.trace_lag_s;
   h+='<div class="dw-card"><b>Tracing</b><br><span class="'+(s.trace_ok?'green-text':'red-text')+'">'+(s.trace_ok?'working':'not working')+'</span><br>'
-    +mut('lag '+E(lag==null?'?':Number(lag).toFixed(1))+' s, '+E(s.events)+' events')+'<br>'+mut('daemon CPU '+(s.cpu_s!=null&&s.uptime_s>0?(100*s.cpu_s/s.uptime_s).toFixed(2)+'% avg':'?'))+'</div>';
+    +mut('lag '+E(lag==null?'?':Number(lag).toFixed(1))+' s, '+E(s.events_per_s==null?'?':Number(s.events_per_s).toFixed(1))+' events/s')+'<br>'
+    +mut('CPU '+(s.cpu_pct==null?'?':Number(s.cpu_pct).toFixed(1)+'% (60 s)')+', memory '+(s.rss_kb>0?Math.round(s.rss_kb/1024)+' MB':'?'))+'<br>'
+    +(s.lost_events>0?'<span class="orange-text" title="The kernel buffer dropped events; attribution may be incomplete.">'+E(s.lost_events)+' events lost</span>':mut('0 events lost'))+'</div>';
   d.getElementById('dw-cards').innerHTML=h;
-  d.getElementById('dw-wakes').innerHTML='<tr><th>Time<th>Disk<th>Reads / writes<th>Who<th>File</tr>'
-    +((w.wakes||[]).map(wakeRow).join('')||'<tr><td colspan=5>'+mut('none yet'));
+  d.getElementById('dw-tl').innerHTML=timelineHtml(tl);
+  SpinupTimeline.attach(d.getElementById('dw-tl'),tl,ST_TZ,{onWake:jumpToWake});
+  d.getElementById('dw-causes').innerHTML=causesHtml(c);
+  renderWakes(w);
   var st=t.stats||{}, disks=Object.keys(st).sort();
   var days=Object.keys(disks.reduce(function(m,k){Object.keys(st[k]).forEach(function(x){m[x]=1});return m},{})).sort().reverse();
   var th='<tr><th>Day'+disks.map(function(k){return '<th>'+E(k)}).join('')+'</tr>';
@@ -153,8 +225,9 @@ function render(s,w,t){
 
 function load(){
   if(busy) return; busy=true;
-  Promise.all([call('/api/state'),call('/api/wakes',{limit:40}),call('/api/stats',{days:7})])
-    .then(function(r){render(r[0],r[1],r[2])},showErr)
+  Promise.all([call('/api/state'),call('/api/wakes',{limit:40}),call('/api/stats',{days:7}),
+    call('/api/culprits',{days:7,limit:10}),call('/api/timeline',{hours:tlHours})])
+    .then(function(r){render(r[0],r[1],r[2],r[3],r[4])},showErr)
     .then(function(){busy=false});
 }
 // Poll only while the tab is visible; nothing runs while it is hidden.

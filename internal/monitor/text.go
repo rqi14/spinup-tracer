@@ -1,0 +1,221 @@
+package monitor
+
+import (
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// The plain-text forms (format=text) are one record per line, stable and cheap to read or grep.
+
+const timeFmt = "2006-01-02 15:04:05"
+
+func (m *Monitor) ts(t float64) string { return time.Unix(int64(t), 0).In(m.loc).Format(timeFmt) }
+
+func duration(secs float64) string {
+	s := int(secs + 0.5)
+	switch {
+	case s >= 3600:
+		return fmt.Sprintf("%dh%02dm", s/3600, s%3600/60)
+	case s >= 60:
+		return fmt.Sprintf("%dm%02ds", s/60, s%60)
+	}
+	return fmt.Sprintf("%ds", s)
+}
+
+// textState: one line per disk, then a tracing line.
+func (m *Monitor) textState(st map[string]any) string {
+	var b strings.Builder
+	disks := st["disks"].(map[string]diskState)
+	names := make([]string, 0, len(disks))
+	for n := range disks {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		d := disks[n]
+		if d.Since != nil {
+			fmt.Fprintf(&b, "%s  %s  since %s\n", n, d.State, m.ts(*d.Since))
+		} else {
+			fmt.Fprintf(&b, "%s  %s\n", n, d.State)
+		}
+	}
+	ok := "not working"
+	if st["trace_ok"].(bool) {
+		ok = "ok"
+	}
+	mem := "?"
+	if kb := st["rss_kb"].(int64); kb > 0 {
+		mem = fmt.Sprintf("%d MB", (kb+512)/1024)
+	}
+	fmt.Fprintf(&b, "tracing  %s  lag %.1fs  events %s/s  cpu %.1f%% (60s)  mem %s  lost %d", ok, st["trace_lag_s"].(float64),
+		strings.TrimSuffix(strconv.FormatFloat(st["events_per_s"].(float64), 'f', 1, 64), ".0"), st["cpu_pct"].(float64), mem, st["lost_events"].(uint64))
+	if st["paused"].(bool) {
+		fmt.Fprintf(&b, "  paused until %s", m.ts(*st["paused_until"].(*float64)))
+	}
+	return b.String() + "\n"
+}
+
+// textWakes: `#<id>  <time>  <disk>  <summary>`, plus indented evidence lines when verbose.
+func (m *Monitor) textWakes(ws []Wake, verbose bool) string {
+	var b strings.Builder
+	for _, w := range ws {
+		fmt.Fprintf(&b, "#%d  %s  %s  %s", w.ID, m.ts(w.T), w.Disk, wakeSummary(w))
+		if w.Note != nil {
+			fmt.Fprintf(&b, "  [note: %s]", *w.Note)
+		}
+		b.WriteByte('\n')
+		if verbose {
+			b.WriteString(detail(w))
+		}
+	}
+	if len(ws) == 0 {
+		return "no wake-ups\n"
+	}
+	return b.String()
+}
+
+func detail(w Wake) string {
+	var at Attribution
+	if w.Paused || len(w.Attribution) == 0 || json.Unmarshal(w.Attribution, &at) != nil {
+		return ""
+	}
+	var b strings.Builder
+	line := func(format string, a ...any) { fmt.Fprintf(&b, "    "+format+"\n", a...) }
+	fmt.Fprintf(&b, "    reads %d, writes %d\n", w.Reads, w.Writes)
+	if t := at.Trigger; t != nil {
+		line("trigger: pid %d %s via %s%s", t.Proc.PID, t.Proc.Comm, t.Via, ifs(t.Proc.Remote, " for "))
+		if t.Proc.Cmd != "" {
+			line("cmd: %s", t.Proc.Cmd)
+		}
+		if len(t.Proc.Parents) > 0 {
+			line("started by: %s", strings.Join(t.Proc.Parents, " ← "))
+		}
+	}
+	for i, c := range at.Clients {
+		if i == 3 {
+			line("... %d more processes", len(at.Clients)-3)
+			break
+		}
+		line("process: %s%s%s via %s, %d requests, %d KB read, %d KB written", c.Proc, ifs(c.Container, " in "), ifs(c.Remote, " for "), c.Via, c.N, c.ReadKB, c.WriteKB)
+	}
+	for i, f := range at.Files {
+		if i == 5 {
+			break
+		}
+		line("file: %s (%s, %d)", firstNonEmpty(f.Path, f.Name, "inode "+f.Ino), f.RW, f.N)
+	}
+	for i, d := range at.Dirtiers {
+		if i == 5 {
+			break
+		}
+		line("dirtied by: %s%s%s, %d", d.Proc, ifs(d.Container, " in "), ifs(strings.Join(d.Parents, " ← "), ", started by "), d.N)
+	}
+	for i, e := range at.Execs {
+		if i == 6 {
+			break
+		}
+		bg := ""
+		if e.Background {
+			bg = " (also runs regularly)"
+		}
+		line("started: %s%s%s%s", e.Exe, ifs(e.Container, " in "), ifs(strings.Join(e.Parents, " ← "), ", started by "), bg)
+	}
+	return b.String()
+}
+
+func ifs(s, prefix string) string {
+	if s == "" {
+		return ""
+	}
+	return prefix + s
+}
+
+func firstNonEmpty(s ...string) string {
+	for _, x := range s {
+		if x != "" && x != "inode " {
+			return x
+		}
+	}
+	return "?"
+}
+
+// textCulprits: `<count>x  <who>  [<kind>]  disks: a=5 b=2  hours: 03(4) 04(1)  last: <time>  e.g. #<id>`.
+func (m *Monitor) textCulprits(cs []Culprit) string {
+	if len(cs) == 0 {
+		return "no wake-ups in this period\n"
+	}
+	var b strings.Builder
+	for _, c := range cs {
+		disks := make([]string, 0, len(c.PerDisk))
+		for d, n := range c.PerDisk {
+			disks = append(disks, fmt.Sprintf("%s=%d", d, n))
+		}
+		sort.Strings(disks)
+		var hrs []string
+		for h, n := range c.Hours {
+			if n > 0 {
+				hrs = append(hrs, fmt.Sprintf("%02d(%d)", h, n))
+			}
+		}
+		fmt.Fprintf(&b, "%dx  %s  [%s]  disks: %s  hours: %s  last: %s  e.g. #%d", c.Count, c.Who, c.Kind,
+			strings.Join(disks, " "), strings.Join(hrs, " "), m.ts(c.Last), c.Example.ID)
+		if len(c.Remotes) > 0 {
+			fmt.Fprintf(&b, "  clients: %s", strings.Join(c.Remotes, ", "))
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+// textStats: one line per disk and day.
+func textStats(st map[string]map[string]DayStats) string {
+	var b strings.Builder
+	disks := make([]string, 0, len(st))
+	for d := range st {
+		disks = append(disks, d)
+	}
+	sort.Strings(disks)
+	for _, d := range disks {
+		days := make([]string, 0, len(st[d]))
+		for day := range st[d] {
+			days = append(days, day)
+		}
+		sort.Strings(days)
+		for _, day := range days {
+			s := st[d][day]
+			pct := "-"
+			if s.AsleepPct != nil {
+				pct = fmt.Sprintf("%d%%", *s.AsleepPct)
+			}
+			fmt.Fprintf(&b, "%s  %s  asleep %s  wakes %d  sleeps %d  longest sleep %s\n", d, day, pct, s.Wakes, s.Sleeps, duration(s.LongestSleepMin*60))
+		}
+	}
+	if b.Len() == 0 {
+		return "no data\n"
+	}
+	return b.String()
+}
+
+// textTimeline: one line per segment, `disk1  asleep  2026-01-02 01:10:00 → 03:40:12  (2h30m)`.
+func (m *Monitor) textTimeline(tl TimelineResult) string {
+	var b strings.Builder
+	names := make([]string, 0, len(tl.Disks))
+	for n := range tl.Disks {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		for _, s := range tl.Disks[n].Segments {
+			a, z := m.ts(s.T0), m.ts(s.T1)
+			if a[:10] == z[:10] {
+				z = z[11:]
+			}
+			fmt.Fprintf(&b, "%s  %s  %s → %s  (%s)\n", n, s.State, a, z, duration(s.T1-s.T0))
+		}
+	}
+	return b.String()
+}

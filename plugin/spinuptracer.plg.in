@@ -57,7 +57,9 @@ if ! upgradepkg --install-new --reinstall "&pkgPath;"; then
 fi
 D=/usr/local/emhttp/plugins/&name;
 # The package may have been built on Windows: set modes explicitly.
-chmod 755 "$D/spinuptracerd" "$D/scripts/rc.&name;" "$D"/event/*
+chmod 755 "$D/spinuptracerd" "$D/scripts/rc.&name;" "$D/scripts/&name;" "$D"/event/*
+# Command-line client: `spinuptracer help`.
+ln -sf "$D/scripts/&name;" /usr/local/sbin/&name;
 mkdir -p /boot/config/plugins/&name;
 # Start now if the array is already up; otherwise the disks_mounted event does it.
 # Read the one value; sourcing var.ini would execute whatever is in it.
@@ -80,6 +82,7 @@ if [ -x /usr/local/emhttp/plugins/&name;/scripts/rc.&name; ]; then
 	/usr/local/emhttp/plugins/&name;/scripts/rc.&name; stop
 fi
 removepkg &name;
+rm -f /usr/local/sbin/&name;
 rm -rf /usr/local/emhttp/plugins/&name;
 rm -f /boot/config/plugins/&name;/&name;-*.txz
 echo "&name; removed (settings and data directory kept)."

@@ -179,6 +179,8 @@ type Monitor struct {
 	started     float64
 	lastSave    float64
 	events      int64
+	lost        uint64 // events the kernel trace buffer dropped (cumulative)
+	usage       usageRing
 	dataDirErr  error
 
 	traceOK     bool
@@ -833,6 +835,7 @@ func (m *Monitor) Tick() {
 		m.lastSampErr = ""
 	}
 	m.housekeep()
+	m.sampleUsage()
 	m.mu.Lock()
 	due := m.dirty && m.clock()-m.lastSave >= saveEvery
 	m.mu.Unlock()

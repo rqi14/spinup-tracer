@@ -4,7 +4,7 @@ Spinup Tracer is an Unraid plugin that records when your spinning disks wake up 
 
 Spinning array disks are supposed to sleep, but something keeps touching them: a container scanning a share, a backup job, a kernel thread flushing a write that another process started minutes earlier. The usual answer is to guess from timing. Spinup Tracer instead reads the kernel's own tracing events, so each wake-up is traced to a request that really reached the device, and to the process (and Docker container or VM) behind it.
 
-It is one small static daemon on the host plus one page under **Tools**. It has a single purpose: observe and report. It never moves files and never reads from or writes to the disks it watches.
+It is one small static daemon on the host, a page under **Tools**, a dashboard tile that shows when each disk was awake or asleep (a timeline bar per disk, like a history graph), and a command line that prints the same data as text. It has a single purpose: observe and report. It never moves files and never reads from or writes to the disks it watches.
 
 ## What a wake record looks like
 
@@ -22,7 +22,7 @@ The page lists recent wake-ups, newest first. The examples below are made up, bu
   Block    R 5120 KB   W 0 KB
 ```
 
-The first line is a one-sentence summary; the chain of parent processes is what tells you which script or scheduled job ran the command.
+The first line is a one-sentence summary; the chain of parent processes is what tells you which script or scheduled job ran the command. The record keeps up to 8 ancestors (the summary names the nearest 4; the Tools page shows 3 and expands the rest on click; `spinuptracer wake <id> -v` prints them all).
 
 A write that a kernel thread flushed later is attributed to whoever dirtied the disk first:
 
@@ -44,6 +44,7 @@ Spinup Tracer creates its own tracefs instance and listens to a handful of kerne
 - Processes that read `/mnt/diskN` directly are attributed from the block event itself.
 - Writes are delayed: a process dirties the page cache and a kernel thread writes it out seconds later. The daemon remembers who dirtied each device and, when a kernel thread's write wakes a disk, looks back to list those processes (60 seconds by default).
 - Process starts (`fork` and `exec`) are traced too, so the chain of parent processes is known even when the command that touched the disk (`find`, `stat`, `cat`) exited long before anyone could look at `/proc`.
+- If an ancestor is an SSH login session (`sshd-session: user@pts/0`), the record says where it came from, for example `ssh root from 192.0.2.9`. The address is read from the TCP socket the session holds, through `/proc/<pid>/fd` and `/proc/net/tcp`, while the session is still alive; no command is run.
 - For directory and metadata access the name being looked up is recorded when the kernel had to read it from disk.
 - When the process behind a wake-up is Samba (`smbd`), the user and machine are looked up with `smbstatus -p` once, while the wake-up record is finalized (never per event), so the record says `smbd for alice@laptop (192.0.2.7)`.
 - A wake-up with no I/O at all lists the non-noise programs that were started around it.
@@ -74,9 +75,13 @@ Then open **Tools > Spinup Tracer**. Removing the plugin stops the daemon and ke
 The page shows:
 
 - one card per spinning disk (array disks and HDD pools): asleep or awake, since when, read and write counters;
-- a **Tracing** card: whether tracing is working, the tracing lag, the event count and the daemon's own average CPU use;
+- a **Tracing** card: whether tracing is working, the tracing lag, and what the daemon itself costs: events per second, CPU use over the last 60 seconds (percent of one core), resident memory and events the kernel buffer dropped;
+- a **Timeline**: one bar per disk for the last 24 hours, 3 days or 7 days, showing when it was awake, asleep or not observed (while the daemon was not running), with a tick for each wake-up. Hover a segment (or tap it on a touch screen) to see its start, end and duration, for example `Asleep · 2026-12-19 14:05:12 → 16:40:03 · 2h 34m 51s`; hover or tap a tick to see the wake-up;
+- **Top causes**: the recurring reasons the disks woke up in the last 7 days, with counts and the hours of day they happen at;
 - recent wake-ups with the responsible process, container or VM, and the files involved;
 - the share of each day each disk spent asleep, with the number of wake-ups.
+
+The plugin also adds a **dashboard tile** (Unraid 6.12 and later): per disk its state, a 24-hour awake/asleep bar, wake-ups today and the latest wake-up, refreshed every 30 seconds while the dashboard tab is visible.
 
 Terms:
 
@@ -96,6 +101,55 @@ Settings are on the page and saved to `/boot/config/plugins/spinuptracer/spinupt
 
 The state file is written hourly, and only if something changed. The daemon listens on a unix socket (`/var/run/spinuptracer.sock`, mode 0600) and has no TCP port; the web UI reaches it through a PHP relay that uses Unraid's login and CSRF protection.
 
+## Command line and API
+
+The plugin installs a `spinuptracer` command (a symlink in `/usr/local/sbin`) so that scripts and agents working over ssh do not need to talk to the socket themselves. Text is the default output, `--json` prints the raw API JSON. All times are server-local.
+
+```
+spinuptracer culprits [--days 7] [--disk disk1]      # start here: who keeps waking the disks, ranked
+spinuptracer wakes [-n 20] [--since 24h] [--disk disk1] [-v]
+spinuptracer wake <id> [-v]                          # -v: command line, parent scripts, files, dirtiers
+spinuptracer timeline [--hours 24] [--disk disk1]    # awake / asleep / unknown segments
+spinuptracer stats [--days 7]
+spinuptracer state
+spinuptracer pause <minutes> | resume | note <minutes> <text...>
+spinuptracer help
+```
+
+Exit status: 0 success, 1 the daemon rejected the request (its error is printed to stderr), 2 the daemon is not reachable, 64 usage error.
+
+Example (names invented):
+
+```
+$ spinuptracer culprits --days 7
+12x  find in container "backup" ← /bin/sh /scripts/nightly.sh  [user-share]  disks: disk1=9 disk2=3  hours: 03(11) 04(1)  last: 2026-01-09 03:02:11  e.g. #418
+5x  smbd  [user-share]  disks: disk2=5  hours: 19(3) 20(2)  last: 2026-01-08 19:40:02  e.g. #409  clients: alice@laptop (192.0.2.7)
+2x  kernel threads (no user process seen)  [kernel]  disks: disk1=2  hours: 05(2)  last: 2026-01-07 05:00:33  e.g. #397
+
+$ spinuptracer wake 418 -v
+#418  2026-01-09 03:02:11  disk1  find in container "backup", started by /bin/sh /scripts/nightly.sh ← crond, listed /mnt/disk1/photos through the user share
+    reads 12, writes 0
+    trigger: pid 4121 find via fuse
+    cmd: find /media -name Thumbs.db
+    started by: /bin/sh /scripts/nightly.sh ← crond
+    process: find in backup via fuse, 311 requests, 0 KB read, 0 KB written
+```
+
+The same data is available from the daemon's unix socket (`/var/run/spinuptracer.sock`, root only) with plain HTTP, for example `curl --unix-socket /var/run/spinuptracer.sock 'http://x/api/culprits?format=text'`. Every read endpoint answers JSON by default and a compact one-line-per-record text form with `format=text`; errors are always JSON. Query parameters only, no request bodies.
+
+| Endpoint | Parameters | Returns |
+|---|---|---|
+| `GET /api/state` | `format` | Per-disk state and since when, tracing health, daemon CPU (60 s), memory, events per second and dropped events. |
+| `GET /api/culprits` | `days` 1..90 (7), `disk`, `limit` 1..100 (20), `expected` 0/1, `format` | Wake-ups grouped by cause: `who`, `kind`, `count`, `per_disk`, `first`, `last`, `hours` (24 slots, local time), `example`, `remotes`. Wake-ups covered by a note or a pause are left out unless `expected=1`. |
+| `GET /api/wakes` | `disk`, `since` (unix seconds, or `90m`, `24h`, `7d`), `limit` 1..500 (100), `verbose` 0/1, `format` | Newest first. JSON carries the full attribution; text is one line per wake-up and `verbose=1` adds the evidence. |
+| `GET /api/wakes/<id>` | `verbose`, `format` | One wake-up. |
+| `GET /api/timeline` | `hours` 1..720 (24), `disk`, `format` | Per disk: segments `{t0,t1,state}` with state `awake`, `asleep` or `unknown` (time the daemon was not running is never guessed), and the wake-ups in the window. |
+| `GET /api/stats` | `days` 1..90 (7), `format` | Per disk and day: minutes asleep and awake, asleep share, wake-ups, longest sleep. |
+| `GET /api/notes` | | Notes and pauses. |
+| `POST /api/pause`, `/api/resume`, `/api/note` | `minutes` 1..720; `text` 1..200 characters | Pause tracing, resume, or mark the next minutes as expected activity. |
+
+Culprit kinds: `user-share` (a process reached the disk through a user share), `direct` (it used `/mnt/diskN` itself), `write-back` (a kernel thread flushed data that a user process had written earlier; the group is that process), `kernel` (only kernel threads were seen), `no-io` (no data I/O; the most unusual program started just before), `no-io/unknown`, `unattributed` (tracing was paused, or an old record).
+
 ## Overhead
 
 The point of the tool is to let disks sleep, so it is built to cost very little.
@@ -104,14 +158,16 @@ The point of the tool is to let disks sleep, so it is built to cost very little.
 - Binary trace buffers. Events are decoded from the per-CPU binary buffers rather than the text pipe; field offsets are read from the kernel's `format` files at start.
 - It never reads from or writes to array disks.
 
-Measured on a 4-core Intel i3-9300T during video playback (about 5,700 trace events per second): the daemon used 0.67 % of one core and about 15 context switches per second.
+Measured on a 4-core Intel i3-9300T, while the server was busy (a video transcode and a library scan running, so about 5,000 to 11,500 kernel trace events per second):
 
-| Scenario | CPU (share of one core) | Context switches per second |
+| Scenario | CPU (share of one core) | Resident memory |
 |---|---|---|
-| Video playback, about 5,700 events/s, i3-9300T | 0.67 % | about 15 |
+| Busy server, about 10,000 events/s | about 2 % | 18 to 50 MB |
 | Idle array | not yet measured | not yet measured |
 
-The page shows the daemon's own average CPU use on the Tracing card (`cpu_s` in `/api/state`), so you can check it on your hardware.
+Two findings from profiling are worth knowing. Reading the kernel buffer is most of the cost on a busy server (system calls, one page at a time). Walking the process ancestry cost most of the rest until chains were cached per parent process, which cut the per-event cost from about 6 microseconds to about 2.
+
+The Tracing card shows the daemon's own cost on your hardware: CPU over the last 60 seconds (`cpu_pct` in `/api/state`, percent of one core; `cpu_s` is the total since start), resident memory (`rss_kb`), events per second and events the kernel buffer dropped (`lost_events`).
 
 ## Limitations
 
@@ -120,14 +176,14 @@ The page shows the daemon's own average CPU use on the Tracing card (`cpu_s` in 
 - NFS clients are not identified: nfsd is a kernel thread and carries no client, so a remote NFS user shows up as the server-side thread. SMB clients are named (see How it works) when `smbstatus` can map the session.
 - Some kernel-internal metadata I/O has no user process behind it, so a wake-up can be attributed to a kernel thread with nothing to link it to.
 - Path names are best-effort: they exist only when the file was open in the FUSE server at the time. Otherwise you get an inode number.
-- No dashboard tile, no translations, not listed in Community Apps, no CI yet.
+- No translations, not listed in Community Apps, no CI yet.
 - Tracing is on continuously (except while paused); arming it only while a disk is asleep is not implemented.
 
 ## Similar tools
 
 Each of these has a different focus. This is a short comparison based on their public descriptions.
 
-- **Unspin** is a hot-file tiering plugin, available in Community Apps, whose spin-up view also attributes wake-ups; it is fanotify-based. If you want to move files between tiers as well as see wakes, use it.
+- **Unspin** is a hot-file tiering plugin, available in Community Apps. Moving hot files to a faster pool is its job; its spin-up view, which also names the program behind a wake-up, is a side feature. If you want files moved between tiers, use it; it can run next to Spinup Tracer, which never moves anything.
 - **Spin Dashboard** is a Docker container that uses `fatrace`.
 - **Disk Talkers** polls for open files and file activity.
 - **File Activity** uses inotify and records file names.
@@ -137,7 +193,9 @@ What Spinup Tracer does differently:
 - It works from the block layer and FUSE request ids, so it reports what actually reached the device, including bytes and whether it was file data or metadata.
 - It names who dirtied a disk before a delayed kernel-thread write woke it.
 - It lists the programs started around a wake-up that did no I/O.
-- It keeps per-day sleep statistics.
+- It shows when each disk was awake or asleep as a timeline, on the page and on the Unraid dashboard, with the start, end and duration of every block on hover (or tap on a touch screen).
+- It reports the chain of parent processes, so a `find` or `rsync` is traced to the script, cron job, container or ssh session that started it, and it names the user and machine behind an SMB access.
+- It ranks the recurring causes over the last days, with the hours of day they happen in (`spinuptracer culprits`), and prints plain text meant to be readable by scripts and AI agents as well as people.
 - It does one thing and never moves or changes files.
 
 ## Building from source

@@ -111,7 +111,7 @@ func groupClients(list []attrib.Access, trigger *attrib.Access) []Client {
 		c := idx[k]
 		if c == nil {
 			c = &Client{Proc: k.proc, Container: k.container, Cmd: k.cmd, Via: k.via, Kernel: k.kernel, PID: k.pid, Ops: map[string]int{},
-				Parents: a.Proc.Parents, T: a.T}
+				Parents: a.Proc.Parents, Remote: a.Proc.Remote, T: a.T}
 			idx[k] = c
 			cs = append(cs, c)
 		}
@@ -422,11 +422,15 @@ func (m *Monitor) resolveRemotes(at *Attribution) {
 		return r
 	}
 	if at.Trigger != nil {
-		at.Trigger.Proc.Remote = look(at.Trigger.Proc.Comm, at.Trigger.Proc.PID)
+		if r := look(at.Trigger.Proc.Comm, at.Trigger.Proc.PID); r != "" {
+			at.Trigger.Proc.Remote = r
+		}
 	}
 	for _, list := range [][]Client{at.Clients, at.Dirtiers} {
 		for i := range list {
-			list[i].Remote = look(list[i].Proc, list[i].PID)
+			if r := look(list[i].Proc, list[i].PID); r != "" {
+				list[i].Remote = r
+			}
 		}
 	}
 }

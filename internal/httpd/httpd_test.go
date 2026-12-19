@@ -9,11 +9,14 @@ import (
 	"time"
 )
 
-var echo Handler = func(method, path string, q url.Values) (int, []byte) {
+var echo Handler = func(method, path string, q url.Values) (int, string, []byte) {
 	if path == "/missing" {
-		return 404, []byte(`{"error":"not found"}`)
+		return 404, "", []byte(`{"error":"not found"}`)
 	}
-	return 200, []byte(`{"m":"` + method + `","p":"` + path + `","x":"` + q.Get("x") + `"}`)
+	if path == "/text" {
+		return 200, "text/plain; charset=utf-8", []byte("hello\n")
+	}
+	return 200, "", []byte(`{"m":"` + method + `","p":"` + path + `","x":"` + q.Get("x") + `"}`)
 }
 
 // roundTrip feeds raw bytes through ServeConn over an in-memory pipe and returns everything written back.
@@ -90,5 +93,15 @@ func TestServeOverRealListener(t *testing.T) {
 	b, _ := io.ReadAll(c)
 	if !strings.Contains(string(b), `"x":"1"`) {
 		t.Errorf("%s (%s): %q", netw, ln.Addr(), b)
+	}
+}
+
+func TestHandlerChoosesContentType(t *testing.T) {
+	got := roundTrip(t, "GET /text HTTP/1.0\r\n\r\n")
+	if !strings.Contains(got, "Content-Type: text/plain; charset=utf-8\r\n") || !strings.HasSuffix(got, "\r\n\r\nhello\n") || !strings.Contains(got, "Content-Length: 6\r\n") {
+		t.Errorf("got %q", got)
+	}
+	if got := roundTrip(t, "GET /x HTTP/1.0\r\n\r\n"); !strings.Contains(got, "Content-Type: application/json; charset=utf-8\r\n") {
+		t.Errorf("default must stay JSON: %q", got)
 	}
 }

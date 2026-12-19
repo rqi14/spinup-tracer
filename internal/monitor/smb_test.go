@@ -45,7 +45,7 @@ func TestSmbdLookupFailureFallsBackToCommAddress(t *testing.T) {
 	}
 	e2 := newEnv(t, "")
 	e2.m.o.Remote = func(int) string { return "" }
-	if at := smbWake(t, e2, "smbd[192.168.1.", 7); at.Clients[0].Remote != "" { // comm cut at 15 chars
+	if at := smbWake(t, e2, "smbd[192.0.2.", 7); at.Clients[0].Remote != "" { // comm cut at 15 chars
 		t.Errorf("truncated address must not be used: %q", at.Clients[0].Remote)
 	}
 }

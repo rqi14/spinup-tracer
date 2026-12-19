@@ -30,8 +30,8 @@ fi
 
 # Archive: relative paths, root:root, only the plugin directory (no parent dir entries, so
 # installpkg cannot change the modes of /usr or /usr/local). Modes are set here, not taken from
-# the checkout: files 644, dirs 755, then daemon/rc/event scripts 755 (appended in a 2nd pass).
-EXEC=("$PLUGIN_DIR/spinuptracerd" "$PLUGIN_DIR/scripts/rc.$NAME" "$PLUGIN_DIR/event/disks_mounted" "$PLUGIN_DIR/event/unmounting_disks")
+# the checkout: files 644, dirs 755, then daemon/rc/event scripts and the command-line wrapper 755 (appended in a 2nd pass).
+EXEC=("$PLUGIN_DIR/spinuptracerd" "$PLUGIN_DIR/scripts/rc.$NAME" "$PLUGIN_DIR/scripts/$NAME" "$PLUGIN_DIR/event/disks_mounted" "$PLUGIN_DIR/event/unmounting_disks")
 TAR=(tar --owner=0 --group=0 --numeric-owner --sort=name --mtime=@"$(date +%s)" -C "$STAGE")
 EXCL=(); for f in "${EXEC[@]}"; do EXCL+=(--exclude="$f"); done
 "${TAR[@]}" --mode='u=rwX,go=rX,go-w' "${EXCL[@]}" -cf dist/pkg.tar "$PLUGIN_DIR"

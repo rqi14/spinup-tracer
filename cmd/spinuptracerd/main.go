@@ -29,7 +29,7 @@ func env(k, def string) string {
 func main() {
 	log.SetFlags(0)         // syslog adds the time
 	runtime.GOMAXPROCS(1)   // one P: no idle-P spinning, no parallel GC workers; the load is a few events a second
-	debug.SetGCPercent(400) // the heap is a few MB; collect less often
+	debug.SetGCPercent(100) // 400 let the process grow to ~190 MB under load (measured); a normal target costs little CPU
 	lookback, _ := strconv.Atoi(env("ST_DIRTY_LOOKBACK", "60"))
 	mon := monitor.New(monitor.Options{
 		DataDir:       dataDir(os.Getenv("ST_DATA")),
@@ -117,6 +117,7 @@ func main() {
 				traceOK, lag = true, now-newest
 			}
 			mon.SetTraceStatus(traceOK, lag, sess.FuseTracepoints())
+			mon.SetLostEvents(sess.Lost())
 		} else {
 			mon.SetTraceStatus(false, 0, false)
 		}

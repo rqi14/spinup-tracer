@@ -474,7 +474,7 @@ func get(m *Monitor, target string) resp { return do(m, "GET", target) }
 func do(m *Monitor, method, target string) resp {
 	p, qs, _ := strings.Cut(target, "?")
 	q, _ := url.ParseQuery(qs)
-	code, b := m.Serve(method, p, q)
+	code, _, b := m.Serve(method, p, q)
 	return resp{code, bytes.NewBuffer(b)}
 }
 

@@ -1,0 +1,216 @@
+package monitor
+
+import (
+	"encoding/json"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Culprit is one recurring cause of wake-ups, aggregated over many wake records.
+type Culprit struct {
+	Who     string         `json:"who"`  // short human label: `find in container "backup" ← /bin/sh /scripts/nightly.sh`
+	Kind    string         `json:"kind"` // user-share | direct | write-back | kernel | no-io | no-io/unknown | unattributed
+	Count   int            `json:"count"`
+	PerDisk map[string]int `json:"per_disk"`
+	First   float64        `json:"first"`
+	Last    float64        `json:"last"`
+	Hours   [24]int        `json:"hours"` // wake counts by local hour of day: a cron-like schedule shows up as a spike
+	Example struct {
+		ID      int    `json:"id"`
+		Summary string `json:"summary"`
+	} `json:"example"` // the most recent wake of this group
+	Remotes []string `json:"remotes,omitempty"` // distinct SMB clients, at most 5
+}
+
+type cause struct {
+	kind, name, container, parent string
+	remotes                       []string
+}
+
+func (c cause) key() string {
+	return strings.Join([]string{c.kind, c.name, c.container, c.parent}, "\x00")
+}
+
+func (c cause) label() string {
+	switch c.kind {
+	case "unattributed":
+		return "unattributed"
+	case "kernel":
+		return "kernel threads (no user process seen)"
+	case "no-io/unknown":
+		return "no I/O seen, program unknown"
+	}
+	s := c.name
+	if c.container != "" {
+		s += " " + where(c.container)
+	}
+	if c.parent != "" {
+		s += " ← " + c.parent
+	}
+	return s
+}
+
+func nearest(parents []string) string {
+	if len(parents) == 0 {
+		return ""
+	}
+	return clip(parents[0], 100)
+}
+
+func viaKind(via string) string {
+	switch via {
+	case "fuse":
+		return "user-share"
+	case "direct":
+		return "direct"
+	}
+	return "direct"
+}
+
+// causeOf reduces a wake record to a stable identity of what woke the disk: the same script or container
+// doing the same thing gives the same cause every night, whatever files it touched.
+func causeOf(w Wake) cause {
+	var at Attribution
+	if w.Paused || len(w.Attribution) == 0 || json.Unmarshal(w.Attribution, &at) != nil ||
+		(at.Trigger == nil && len(at.Clients) == 0 && len(at.Execs) == 0 && at.Summary == "") {
+		return cause{kind: "unattributed"}
+	}
+	var remotes []string
+	add := func(r string) {
+		if r == "" {
+			return
+		}
+		for _, x := range remotes {
+			if x == r {
+				return
+			}
+		}
+		remotes = append(remotes, r)
+	}
+	if t := at.Trigger; t != nil {
+		if t.Write && (t.Via == "kernel" || t.Proc.Kernel) {
+			for _, d := range at.Dirtiers {
+				if !d.Kernel {
+					add(d.Remote)
+					return cause{"write-back", normName(d.Proc), d.Container, nearest(d.Parents), remotes}
+				}
+			}
+			return cause{kind: "kernel"}
+		}
+		add(t.Proc.Remote)
+		for _, c := range at.Clients {
+			add(c.Remote)
+		}
+		return cause{viaKind(t.Via), normName(t.Proc.Comm), t.Proc.Container, nearest(t.Proc.Parents), remotes}
+	}
+	if len(at.Clients) > 0 { // older record without a trigger
+		c := at.Clients[0]
+		add(c.Remote)
+		return cause{viaKind(c.Via), normName(c.Proc), c.Container, nearest(c.Parents), remotes}
+	}
+	for _, e := range at.Execs {
+		if !e.Background {
+			return cause{"no-io", e.Exe, e.Container, nearest(e.Parents), nil}
+		}
+	}
+	return cause{kind: "no-io/unknown"}
+}
+
+func normName(n string) string {
+	if isSmbd(n) {
+		return "smbd"
+	}
+	return n
+}
+
+// Culprits groups the wakes of the last `days` days (rolling, counted back from now) by cause. Wakes marked
+// expected (a note or a pause covered them) are left out unless includeExpected. disk "" = all disks.
+// loc decides what "local hour" means for the histogram.
+func Culprits(wakes []Wake, now float64, days int, disk string, limit int, includeExpected bool, loc *time.Location) []Culprit {
+	since := now - float64(days)*86400
+	groups := map[string]*Culprit{}
+	for _, w := range wakes {
+		if w.T < since || w.T > now || (disk != "" && w.Disk != disk) || (w.Expected && !includeExpected) {
+			continue
+		}
+		c := causeOf(w)
+		g := groups[c.key()]
+		if g == nil {
+			g = &Culprit{Who: c.label(), Kind: c.kind, PerDisk: map[string]int{}, First: w.T, Last: w.T}
+			groups[c.key()] = g
+		}
+		g.Count++
+		g.PerDisk[w.Disk]++
+		g.First, g.Last = min(g.First, w.T), max(g.Last, w.T)
+		g.Hours[time.Unix(int64(w.T), 0).In(loc).Hour()]++
+		for _, r := range c.remotes {
+			if len(g.Remotes) < 5 && !contains(g.Remotes, r) {
+				g.Remotes = append(g.Remotes, r)
+			}
+		}
+		if w.T >= g.Last {
+			g.Example.ID, g.Example.Summary = w.ID, wakeSummary(w)
+		}
+	}
+	out := make([]Culprit, 0, len(groups))
+	for _, g := range groups {
+		out = append(out, *g)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		// Wakes nobody could attribute (history from before tracing, paused periods) say nothing about a
+		// cause: list them after every real cause however many there are.
+		if ui, uj := out[i].Kind == "unattributed", out[j].Kind == "unattributed"; ui != uj {
+			return uj
+		}
+		if out[i].Count != out[j].Count {
+			return out[i].Count > out[j].Count
+		}
+		if out[i].Last != out[j].Last {
+			return out[i].Last > out[j].Last
+		}
+		return out[i].Who < out[j].Who
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out
+}
+
+func contains(s []string, x string) bool {
+	for _, y := range s {
+		if y == x {
+			return true
+		}
+	}
+	return false
+}
+
+// wakeSummary is the one-line description of a wake: the stored summary, or a fallback built from what
+// older records contain.
+func wakeSummary(w Wake) string {
+	if w.Paused {
+		return "tracing was paused; not attributed"
+	}
+	var at Attribution
+	if len(w.Attribution) > 0 && json.Unmarshal(w.Attribution, &at) == nil {
+		if at.Summary != "" {
+			return at.Summary
+		}
+		if len(at.Clients) > 0 {
+			c := at.Clients[0]
+			return describe(c.Proc, c.Cmd, c.Container, c.Remote, c.Parents, 0) + " (older record, no summary)"
+		}
+		if len(at.Execs) > 0 {
+			var names []string
+			for _, e := range at.Execs {
+				names = append(names, e.Exe)
+			}
+			return "no I/O seen; programs started just before: " + strings.Join(names, ", ")
+		}
+	}
+	if w.Legacy {
+		return "imported from the old log, no attribution recorded"
+	}
+	return "not captured"
+}

@@ -30,7 +30,7 @@ func fakeProc(t *testing.T, root string, pid, ppid int, cmdline, comm, cgroup st
 	w("cmdline", cmdline)
 	w("comm", comm+"\n")
 	w("cgroup", cgroup)
-	w("stat", strconv.Itoa(pid)+" ("+comm+" x) S "+strconv.Itoa(ppid)+" 1 1 0 -1 "+strconv.FormatUint(flags, 10)+" 0 0\n")
+	w("stat", strconv.Itoa(pid)+" ("+comm+") S "+strconv.Itoa(ppid)+" 1 1 0 -1 "+strconv.FormatUint(flags, 10)+" 0 0\n")
 }
 
 func TestResolverContainerVMKernel(t *testing.T) {

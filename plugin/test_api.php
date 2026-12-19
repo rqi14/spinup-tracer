@@ -53,5 +53,27 @@ t('no path', st_validate('GET', null, [])['code'] === 400);
 t('path array', st_validate('GET', ['/api/state'], [])['code'] === 400);
 t('DELETE', target('DELETE', '/api/state') === 'ERR405');
 
+t('culprits', target('GET', '/api/culprits', ['days' => '30', 'disk' => 'disk1', 'limit' => '100', 'expected' => '1', 'format' => 'text']) === '/api/culprits?format=text&days=30&disk=disk1&limit=100&expected=1');
+t('culprits limit 101', target('GET', '/api/culprits', ['limit' => '101']) === 'ERR400');
+t('culprits days 91', target('GET', '/api/culprits', ['days' => '91']) === 'ERR400');
+t('culprits expected 2', target('GET', '/api/culprits', ['expected' => '2']) === 'ERR400');
+t('culprits POST', target('POST', '/api/culprits') === 'ERR405');
+t('timeline', target('GET', '/api/timeline', ['hours' => '720', 'disk' => 'disk2']) === '/api/timeline?hours=720&disk=disk2');
+t('timeline hours 721', target('GET', '/api/timeline', ['hours' => '721']) === 'ERR400');
+t('timeline hours 0', target('GET', '/api/timeline', ['hours' => '0']) === 'ERR400');
+t('format text', target('GET', '/api/state', ['format' => 'text']) === '/api/state?format=text');
+t('format xml', target('GET', '/api/state', ['format' => 'xml']) === 'ERR400');
+t('verbose 1', target('GET', '/api/wakes', ['verbose' => '1']) === '/api/wakes?verbose=1');
+t('verbose yes', target('GET', '/api/wakes', ['verbose' => 'yes']) === 'ERR400');
+t('format on pause rejected', target('POST', '/api/pause', ['minutes' => '5', 'format' => 'text']) === 'ERR400');
+t('wake id with format+verbose', target('GET', '/api/wakes/7', ['format' => 'text', 'verbose' => '1']) === '/api/wakes/7?format=text&verbose=1');
+t('wake id with junk', target('GET', '/api/wakes/7', ['limit' => '1']) === 'ERR400');
+t('since 24h', target('GET', '/api/wakes', ['since' => '24h']) === '/api/wakes?since=24h');
+t('since 7d', target('GET', '/api/wakes', ['since' => '7d']) === '/api/wakes?since=7d');
+t('since 90m', target('GET', '/api/wakes', ['since' => '90m']) === '/api/wakes?since=90m');
+t('since 5x', target('GET', '/api/wakes', ['since' => '5x']) === 'ERR400');
+t('since h', target('GET', '/api/wakes', ['since' => 'h']) === 'ERR400');
+t('since 24h with junk', target('GET', '/api/wakes', ['since' => '24h;rm']) === 'ERR400');
+
 if ($fail) { echo "$fail FAILED\n"; exit(1); }
 echo "validation: all passed\n";

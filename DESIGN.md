@@ -71,7 +71,10 @@ A wake caused by a script usually shows up as `find`, `stat` or `cat` — names 
 
 - **Ancestry.** `sched_process_fork` and `sched_process_exec` feed a pid table (20k entries, 10 min), so `Proc.Parents`
   can be built even when the process and its parents have exited before the 2-second drain looks at `/proc`.
-  Live ancestors are read from `/proc`; the walk stops before pid 1 and at a container runtime shim.
+  Live ancestors are read from `/proc`; the walk stops before pid 1 and at a container runtime shim, after at most 8 ancestors.
+- **SSH origin.** When an ancestor is an `sshd-session: user@tty` process, its socket inode (`/proc/<pid>/fd`, then its parent
+  `[priv]` process) is looked up in `/proc/net/tcp` and `tcp6` for the remote address of the ESTABLISHED connection, cached
+  per sshd pid for 10 minutes. It becomes `Proc.Remote` (`ssh root from 192.0.2.9`). No external command runs.
 - **Names.** `xfs:xfs_lookup` (dev-filtered, dcache misses only) gives the name being looked up; a metadata access carries the last one of its request.
 - **Paths while the request is still blocked.** A file-data event on a device whose disk is asleep triggers the fd scan
   immediately: the request waits 8–15 s for the spin-up, so the file is still open. No fd scan happens for awake disks.

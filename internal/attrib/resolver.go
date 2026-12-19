@@ -17,7 +17,10 @@ const (
 	procTTL        = 60 * time.Second // pids are reused; short enough to not matter
 	nodeTTL        = 10 * time.Minute
 	nodeCap        = 20000
-	maxParents     = 6
+	maxParents     = 8
+	chainTTL       = 10 * time.Second
+	chainMissTTL   = 2 * time.Second
+	chainCap       = 2048
 	parentLen      = 160
 	pathTTL        = 60 * time.Second
 	dockerRetry    = 10 * time.Second
@@ -43,6 +46,15 @@ type pathKey struct {
 	dev uint32
 	ino uint64
 }
+type ancKey struct {
+	pid  int // the starting ancestor: the task's parent
+	want bool
+}
+type ancEnt struct {
+	parents           []string
+	container, remote string
+	exp               time.Time
+}
 type dirKey struct {
 	tid int
 	dev uint32
@@ -58,27 +70,36 @@ type ProcResolver struct {
 	sock string
 	now  func() time.Time // tests replace it
 
-	mu        sync.Mutex
-	cache     map[int]procEnt
-	nodes     map[int]node
-	names     map[string]string // docker container id -> name
-	lastFetch time.Time
-	paths     map[pathKey]pathEnt
-	dirs      map[dirKey]pathEnt
-	scanSec   int64
-	scans     int
+	mu         sync.Mutex
+	cache      map[int]procEnt
+	nodes      map[int]node
+	names      map[string]string // docker container id -> name
+	lastFetch  time.Time
+	paths      map[pathKey]pathEnt
+	dirs       map[dirKey]pathEnt
+	chains     map[ancKey]ancEnt // memoized ancestor walks, see ancestry
+	chainOrder []ancKey
+	ssh        map[int]sshEnt // sshd session pid -> client, see ssh.go
+	readlink   func(string) (string, error)
+	readFile   func(string) ([]byte, error) // os.ReadFile; tests count calls
+	scanSec    int64
+	scans      int
 }
 
 func NewProcResolver(procRoot, dockerSock string) *ProcResolver {
 	return &ProcResolver{
-		root:  procRoot,
-		now:   time.Now,
-		sock:  dockerSock,
-		cache: map[int]procEnt{},
-		nodes: map[int]node{},
-		names: map[string]string{},
-		paths: map[pathKey]pathEnt{},
-		dirs:  map[dirKey]pathEnt{},
+		root:     procRoot,
+		now:      time.Now,
+		sock:     dockerSock,
+		cache:    map[int]procEnt{},
+		nodes:    map[int]node{},
+		names:    map[string]string{},
+		paths:    map[pathKey]pathEnt{},
+		dirs:     map[dirKey]pathEnt{},
+		ssh:      map[int]sshEnt{},
+		chains:   map[ancKey]ancEnt{},
+		readlink: os.Readlink,
+		readFile: os.ReadFile,
 	}
 }
 
@@ -167,30 +188,30 @@ func cmdString(raw []byte) string {
 	return strings.ToValidUTF8(strings.TrimSpace(strings.ReplaceAll(string(raw), "\x00", " ")), "")
 }
 
-// readStat parses /proc/<tid>/stat. comm may contain spaces and ')', so parse from the last ')'.
-func readStat(dir string) (ppid int, flags uint64, ok bool) {
-	b, err := os.ReadFile(filepath.Join(dir, "stat"))
+// readStat parses /proc/<tid>/stat (comm, ppid, task flags). comm may contain spaces and ')', so parse from the last ')'.
+func (r *ProcResolver) readStat(dir string) (comm string, ppid int, flags uint64, ok bool) {
+	b, err := r.readFile(filepath.Join(dir, "stat"))
 	if err != nil {
-		return 0, 0, false
+		return "", 0, 0, false
 	}
 	s := string(b)
-	i := strings.LastIndexByte(s, ')')
-	if i < 0 {
-		return 0, 0, false
+	i, j := strings.IndexByte(s, '('), strings.LastIndexByte(s, ')')
+	if i < 0 || j < i {
+		return "", 0, 0, false
 	}
-	f := strings.Fields(s[i+1:]) // state ppid pgrp session tty tpgid flags
+	f := strings.Fields(s[j+1:]) // state ppid pgrp session tty tpgid flags
 	if len(f) < 7 {
-		return 0, 0, false
+		return "", 0, 0, false
 	}
 	ppid, _ = strconv.Atoi(f[1])
 	flags, err = strconv.ParseUint(f[6], 10, 64)
-	return ppid, flags, err == nil
+	return s[i+1 : j], ppid, flags, err == nil
 }
 
 func (r *ProcResolver) read(tid int, comm string) Proc {
 	dir := filepath.Join(r.root, strconv.Itoa(tid))
 	unknown := comm == unknownComm || comm == ""
-	raw, err := os.ReadFile(filepath.Join(dir, "cmdline"))
+	raw, err := r.readFile(filepath.Join(dir, "cmdline"))
 	if err != nil { // already gone: the usual case for short-lived children of a script (we look up to 2 s late)
 		r.mu.Lock()
 		n, ok := r.nodes[tid]
@@ -211,30 +232,32 @@ func (r *ProcResolver) read(tid int, comm string) Proc {
 		}
 		// The dead process's cgroup is unreadable; its nearest living ancestor is in the same container.
 		var c string
-		p.Parents, c = r.ancestry(n.ppid, p.Cmd, p.Container == "")
+		p.Parents, c, p.Remote = r.ancestry(n.ppid, p.Cmd, p.Container == "")
 		if p.Container == "" {
 			p.Container = c
 		}
 		return p
 	}
 	cmd := cmdString(raw)
+	scomm, ppid, fl, ok := r.readStat(dir)
 	if unknown {
-		if b, err := os.ReadFile(filepath.Join(dir, "comm")); err == nil {
+		if ok {
+			comm = scomm
+		} else if b, err := r.readFile(filepath.Join(dir, "comm")); err == nil {
 			comm = strings.TrimSpace(string(b))
 		}
 	}
 	p := Proc{PID: tid, Comm: comm, Cmd: trunc(cmd, 200), Kernel: cmd == ""}
-	ppid, fl, ok := readStat(dir)
 	if ok { // empty cmdline alone also matches zombies and exiting tasks
 		p.Kernel = fl&pfKthread != 0
 	}
 	if !p.Kernel {
-		if cg, err := os.ReadFile(filepath.Join(dir, "cgroup")); err == nil {
+		if cg, err := r.readFile(filepath.Join(dir, "cgroup")); err == nil {
 			p.Container = r.container(string(cg))
 		}
 		r.noteCont(tid, ppid, p.Container)
 		if ok {
-			p.Parents, _ = r.ancestry(ppid, p.Cmd, false)
+			p.Parents, _, p.Remote = r.ancestry(ppid, p.Cmd, false)
 		}
 	}
 	return p
@@ -276,20 +299,75 @@ func shimID(raw []byte) string {
 // a dead one comes from the fork/exec table. It stops before pid 1, at kernel threads and at a
 // container runtime shim (which would only say "docker"). wantContainer also returns the container of the
 // first live ancestor.
-func (r *ProcResolver) ancestry(pid int, self string, wantContainer bool) (parents []string, container string) {
-	prev := trunc(self, parentLen)
-	for i := 0; i < 32 && pid > 1 && len(parents) < maxParents; i++ {
+func (r *ProcResolver) ancestry(pid int, self string, wantContainer bool) (parents []string, container, remote string) {
+	now := r.now()
+	k := ancKey{pid, wantContainer}
+	r.mu.Lock()
+	e, ok := r.chains[k]
+	r.mu.Unlock()
+	if !ok || !now.Before(e.exp) {
+		var usedTable bool
+		e.parents, e.container, e.remote, usedTable = r.walk(pid, wantContainer)
+		// A dead ancestor's table entry can still gain information (an exec), so answers that rest on it are
+		// short-lived; a chain read entirely from /proc stays valid longer.
+		ttl := chainTTL
+		if usedTable {
+			ttl = chainMissTTL
+		}
+		e.exp = now.Add(ttl)
+		r.mu.Lock()
+		r.putChain(k, e, now)
+		r.mu.Unlock()
+	}
+	parents = e.parents                                           // shared, read-only
+	if len(parents) > 0 && parents[0] == trunc(self, parentLen) { // a shell that forks itself
+		parents = parents[1:]
+	}
+	if len(parents) > maxParents {
+		parents = parents[:maxParents]
+	}
+	return parents, e.container, e.remote
+}
+
+// putChain stores a chain, bounded to chainCap: expired entries go first, then the oldest (r.mu held).
+func (r *ProcResolver) putChain(k ancKey, e ancEnt, now time.Time) {
+	if _, exists := r.chains[k]; !exists {
+		if len(r.chains) >= chainCap {
+			for kk, v := range r.chains {
+				if !now.Before(v.exp) {
+					delete(r.chains, kk)
+				}
+			}
+			for len(r.chains) >= chainCap*3/4 && len(r.chainOrder) > 0 {
+				delete(r.chains, r.chainOrder[0])
+				r.chainOrder = r.chainOrder[1:]
+			}
+		}
+		r.chainOrder = append(r.chainOrder, k)
+		if len(r.chainOrder) > chainCap*2 { // stale keys of entries deleted above
+			live := r.chainOrder[:0]
+			for _, kk := range r.chainOrder {
+				if _, ok := r.chains[kk]; ok {
+					live = append(live, kk)
+				}
+			}
+			r.chainOrder = live
+		}
+	}
+	r.chains[k] = e
+}
+
+// walk is the uncached ancestor walk. usedTable reports that the answer rests on the fork/exec table.
+func (r *ProcResolver) walk(pid int, wantContainer bool) (parents []string, container, remote string, usedTable bool) {
+	prev := ""
+	for i := 0; i < 32 && pid > 1 && len(parents) <= maxParents; i++ { // one extra: ancestry may drop the first
 		var label string
 		var next int
 		dir := filepath.Join(r.root, strconv.Itoa(pid))
-		if raw, err := os.ReadFile(filepath.Join(dir, "cmdline")); err == nil {
-			ppid, fl, ok := readStat(dir)
+		if raw, err := r.readFile(filepath.Join(dir, "cmdline")); err == nil {
+			comm, ppid, fl, ok := r.readStat(dir)
 			if !ok || fl&pfKthread != 0 {
 				break
-			}
-			comm := ""
-			if b, err := os.ReadFile(filepath.Join(dir, "comm")); err == nil {
-				comm = strings.TrimSpace(string(b))
 			}
 			if isShim(comm) {
 				if wantContainer {
@@ -303,14 +381,20 @@ func (r *ProcResolver) ancestry(pid int, self string, wantContainer bool) (paren
 			if label == "" {
 				label = comm
 			}
+			if remote == "" { // an ssh session among the ancestors: where did it come from?
+				if user, ok := sshSessionUser(label); ok {
+					remote = r.sshRemote(pid, ppid, user)
+				}
+			}
 			if wantContainer { // only the first live ancestor counts
 				wantContainer = false
-				if cg, err := os.ReadFile(filepath.Join(dir, "cgroup")); err == nil {
+				if cg, err := r.readFile(filepath.Join(dir, "cgroup")); err == nil {
 					container = r.container(string(cg))
 				}
 				r.noteCont(pid, ppid, container)
 			}
 		} else {
+			usedTable = true
 			r.mu.Lock()
 			n, ok := r.nodes[pid]
 			r.mu.Unlock()
@@ -339,7 +423,7 @@ func (r *ProcResolver) ancestry(pid int, self string, wantContainer bool) (paren
 		}
 		pid = next
 	}
-	return parents, container
+	return parents, container, remote, usedTable
 }
 
 func (r *ProcResolver) container(cgroup string) string {

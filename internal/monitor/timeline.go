@@ -1,0 +1,90 @@
+package monitor
+
+import "sort"
+
+type Segment struct {
+	T0    float64 `json:"t0"`
+	T1    float64 `json:"t1"`
+	State string  `json:"state"` // "awake" | "asleep" | "unknown"
+}
+
+type TimelineWake struct {
+	ID      int     `json:"id"`
+	T       float64 `json:"t"`
+	Summary string  `json:"summary"`
+}
+
+type DiskTimeline struct {
+	Segments []Segment      `json:"segments"`
+	Wakes    []TimelineWake `json:"wakes"`
+}
+
+type TimelineResult struct {
+	From  float64                 `json:"from"`
+	To    float64                 `json:"to"`
+	Disks map[string]DiskTimeline `json:"disks"`
+}
+
+// Timeline builds, per disk, the awake/asleep/unknown segments of the last `hours` hours from the stored
+// transitions. Time the daemon did not observe is "unknown", never guessed: before the first known
+// transition, and the gap between the last time a previous run saw the disk (GapFrom) and the baseline
+// record of the next run (the same rule ComputeStats uses).
+func Timeline(trs []Transition, wakes []Wake, names []string, now float64, hours int) TimelineResult {
+	from := now - float64(hours)*3600
+	res := TimelineResult{From: from, To: now, Disks: map[string]DiskTimeline{}}
+	for _, name := range names {
+		var list []Transition
+		for _, tr := range trs {
+			if tr.Disk == name {
+				list = append(list, tr)
+			}
+		}
+		sort.SliceStable(list, func(i, j int) bool { return list[i].T < list[j].T })
+		var segs []Segment
+		put := func(t0, t1 float64, state string) {
+			t0, t1 = max(t0, from), min(t1, now)
+			if t1 <= t0 {
+				return
+			}
+			if n := len(segs); n > 0 && segs[n-1].State == state && segs[n-1].T1 == t0 {
+				segs[n-1].T1 = t1
+				return
+			}
+			segs = append(segs, Segment{t0, t1, state})
+		}
+		if len(list) == 0 {
+			put(from, now, "unknown")
+		} else {
+			put(from, list[0].T, "unknown")
+		}
+		for i, tr := range list {
+			end := now
+			if i+1 < len(list) {
+				nx := list[i+1]
+				end = nx.T
+				if nx.Base {
+					gf := nx.GapFrom
+					if gf == 0 {
+						gf = tr.T
+					}
+					end = min(max(gf, tr.T), nx.T)
+				}
+			}
+			put(tr.T, end, tr.To)
+			if i+1 < len(list) && end < list[i+1].T {
+				put(end, list[i+1].T, "unknown")
+			}
+		}
+		dt := DiskTimeline{Segments: segs, Wakes: []TimelineWake{}}
+		if dt.Segments == nil {
+			dt.Segments = []Segment{}
+		}
+		for _, w := range wakes {
+			if w.Disk == name && w.T >= from && w.T <= now {
+				dt.Wakes = append(dt.Wakes, TimelineWake{w.ID, w.T, wakeSummary(w)})
+			}
+		}
+		res.Disks[name] = dt
+	}
+	return res
+}
