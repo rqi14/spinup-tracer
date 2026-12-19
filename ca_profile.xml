@@ -1,6 +1,6 @@
 <CommunityApplications>
   <Profile>
-    Spinup Tracer: an Unraid plugin that records when spinning disks wake up and which process, container, script or SMB client woke them. Support is in the forum thread; bugs and code at https://github.com/rqi14/spinup-tracer
+    Spinup Tracer: an Unraid plugin that records when spinning disks wake up and which process, container, script or SMB client woke them. Bug reports and code: https://github.com/rqi14/spinup-tracer
   </Profile>
   <WebPage>https://github.com/rqi14/spinup-tracer</WebPage>
 </CommunityApplications>
