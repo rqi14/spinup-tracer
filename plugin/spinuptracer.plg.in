@@ -1,0 +1,89 @@
+<?xml version='1.0' standalone='yes'?>
+<!DOCTYPE PLUGIN [
+<!ENTITY name      "spinuptracer">
+<!ENTITY author    "Spinup Tracer contributors">
+<!ENTITY version   "@VERSION@">
+<!ENTITY launch    "Tools/SpinupTracer">
+<!ENTITY baseURL   "@PLUGIN_URL@">
+<!ENTITY pluginURL "&baseURL;/spinuptracer.plg">
+<!ENTITY pkg       "spinuptracer-&version;-x86_64-1.txz">
+<!ENTITY pkgPath   "/boot/config/plugins/&name;/&pkg;">
+<!ENTITY MD5       "@MD5@">
+]>
+
+<PLUGIN name="&name;"
+        author="&author;"
+        version="&version;"
+        launch="&launch;"
+        pluginURL="&pluginURL;"
+        icon="hdd-o"
+        min="7.1.0">
+
+<CHANGES>
+##&name;
+###&version;
+- Release build.
+</CHANGES>
+
+<!--
+The package. The plugin manager downloads it only when the file is missing or its MD5 differs,
+so a copy placed in /boot/config/plugins/spinuptracer/ beforehand installs offline.
+-->
+<FILE Name="&pkgPath;">
+<URL>&baseURL;/&pkg;</URL>
+<MD5>&MD5;</MD5>
+</FILE>
+
+<!-- Pre-install: stop the running daemon, drop old packages. -->
+<FILE Run="/bin/bash">
+<INLINE>
+if [ -x /usr/local/emhttp/plugins/&name;/scripts/rc.&name; ]; then
+	/usr/local/emhttp/plugins/&name;/scripts/rc.&name; stop
+fi
+for old in /boot/config/plugins/&name;/&name;-*.txz; do
+	[ -f "$old" ] || continue
+	[ "$old" = "&pkgPath;" ] || rm -f -- "$old"
+done
+</INLINE>
+</FILE>
+
+<!-- Install. -->
+<FILE Run="/bin/bash">
+<INLINE>
+set -e
+if ! upgradepkg --install-new --reinstall "&pkgPath;"; then
+	echo "ERROR: could not install &pkg;. Installation aborted."
+	exit 1
+fi
+D=/usr/local/emhttp/plugins/&name;
+# The package may have been built on Windows: set modes explicitly.
+chmod 755 "$D/spinuptracerd" "$D/scripts/rc.&name;" "$D"/event/*
+mkdir -p /boot/config/plugins/&name;
+# Start now if the array is already up; otherwise the disks_mounted event does it.
+# Read the one value; sourcing var.ini would execute whatever is in it.
+mdState=$(sed -n 's/^mdState="\(.*\)"/\1/p' /var/local/emhttp/var.ini 2>/dev/null)
+if [ "$mdState" = "STARTED" ]; then
+	"$D/scripts/rc.&name;" start || echo "WARNING: &name; did not start, see syslog."
+fi
+echo ""
+echo "-----------------------------------------------------------"
+echo " &name; &version; is installed. Open Tools - Spinup Tracer."
+echo "-----------------------------------------------------------"
+echo ""
+</INLINE>
+</FILE>
+
+<!-- Remove: settings (spinuptracer.cfg) and the data directory are left alone. -->
+<FILE Run="/bin/bash" Method="remove">
+<INLINE>
+if [ -x /usr/local/emhttp/plugins/&name;/scripts/rc.&name; ]; then
+	/usr/local/emhttp/plugins/&name;/scripts/rc.&name; stop
+fi
+removepkg &name;
+rm -rf /usr/local/emhttp/plugins/&name;
+rm -f /boot/config/plugins/&name;/&name;-*.txz
+echo "&name; removed (settings and data directory kept)."
+</INLINE>
+</FILE>
+
+</PLUGIN>

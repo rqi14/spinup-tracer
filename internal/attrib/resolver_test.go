@@ -1,0 +1,308 @@
+package attrib
+
+import (
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+const (
+	dockerID = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+)
+
+// fakeProc creates <root>/<pid>/{cmdline,comm,cgroup,stat}.
+func fakeProc(t *testing.T, root string, pid, ppid int, cmdline, comm, cgroup string, flags uint64) {
+	t.Helper()
+	d := filepath.Join(root, strconv.Itoa(pid))
+	if err := os.MkdirAll(d, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w := func(n, s string) {
+		if err := os.WriteFile(filepath.Join(d, n), []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w("cmdline", cmdline)
+	w("comm", comm+"\n")
+	w("cgroup", cgroup)
+	w("stat", strconv.Itoa(pid)+" ("+comm+" x) S "+strconv.Itoa(ppid)+" 1 1 0 -1 "+strconv.FormatUint(flags, 10)+" 0 0\n")
+}
+
+func TestResolverContainerVMKernel(t *testing.T) {
+	root := t.TempDir()
+	fakeProc(t, root, 100, 1, "/usr/bin/qbittorrent-nox\x00--webui-port=8080\x00", "qbittorrent-nox", "0::/docker/"+dockerID+"\n", 0x400000)
+	fakeProc(t, root, 101, 1, "/usr/bin/qemu-system-x86_64\x00", "qemu-system-x86", `0::/machine.slice/machine-qemu\x2d3\x2dWin\x2d11\x20pro.scope`+"\n", 0)
+	fakeProc(t, root, 102, 1, "/usr/bin/qemu", "qemu", "0::/machine/qemu-2-Ubuntu.libvirt-qemu\n", 0)
+	fakeProc(t, root, 103, 1, "", "kworker/u8:2", "0::/\n", pfKthread)
+	fakeProc(t, root, 104, 1, "", "zombie", "0::/\n", 0) // empty cmdline but not a kernel thread
+	fakeProc(t, root, 105, 1, "/bin/x", "x", "0::/\n", 0)
+
+	r := NewProcResolver(root, filepath.Join(root, "no-docker.sock"))
+	p := r.Lookup(100, "<...>")
+	if p.Comm != "qbittorrent-nox" || p.Cmd != "/usr/bin/qbittorrent-nox --webui-port=8080" || p.Container != dockerID[:12] || p.Kernel {
+		t.Fatalf("%+v", p)
+	}
+	if p := r.Lookup(101, "qemu"); p.Container != "vm:Win-11 pro" {
+		t.Fatalf("%+v", p)
+	}
+	if p := r.Lookup(102, "qemu"); p.Container != "vm:Ubuntu" {
+		t.Fatalf("%+v", p)
+	}
+	if p := r.Lookup(103, "kworker"); !p.Kernel || p.Container != "" {
+		t.Fatalf("%+v", p)
+	}
+	if p := r.Lookup(104, "z"); p.Kernel {
+		t.Fatalf("%+v", p)
+	}
+	if p := r.Lookup(105, "x"); p.Container != "" || p.Kernel || p.Cmd != "/bin/x" {
+		t.Fatalf("%+v", p)
+	}
+	// without a readable stat the empty cmdline decides
+	os.Remove(filepath.Join(root, "103", "stat"))
+	r2 := NewProcResolver(root, "")
+	if p := r2.Lookup(103, "kworker"); !p.Kernel {
+		t.Fatalf("%+v", p)
+	}
+}
+
+func TestResolverGoneAndExec(t *testing.T) {
+	r := NewProcResolver(t.TempDir(), "")
+	if p := r.Lookup(4242, "sh"); p.PID != 4242 || p.Comm != "sh" || p.Cmd != "" {
+		t.Fatalf("%+v", p)
+	}
+	r.NoteExec(4242, "/usr/sbin/smartctl") // also invalidates the cached miss
+	if p := r.Lookup(4242, "<...>"); p.Comm != "smartctl" || p.Cmd != "/usr/sbin/smartctl" {
+		t.Fatalf("%+v", p)
+	}
+	// entries expire
+	now := time.Now()
+	r.now = func() time.Time { return now.Add(11 * time.Minute) }
+	r.cache = map[int]procEnt{}
+	if p := r.Lookup(4242, "x"); p.Cmd != "" {
+		t.Fatalf("exec note should have expired: %+v", p)
+	}
+}
+
+func TestResolverCommFromProc(t *testing.T) {
+	root := t.TempDir()
+	fakeProc(t, root, 7, 1, "/bin/find\x00/mnt\x00", "find", "0::/\n", 0)
+	if p := NewProcResolver(root, "").Lookup(7, "<...>"); p.Comm != "find" {
+		t.Fatalf("%+v", p)
+	}
+}
+
+func TestResolverDockerNames(t *testing.T) {
+	dir, err := os.MkdirTemp("", "dw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	sock := filepath.Join(dir, "d.sock")
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Skip("unix sockets unavailable:", err)
+	}
+	hits := 0
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits++
+		w.Write([]byte(`[{"Id":"` + dockerID + `","Names":["/qbittorrent"]}]`))
+	})}
+	go srv.Serve(l)
+	defer srv.Close()
+
+	root := t.TempDir()
+	fakeProc(t, root, 100, 1, "/x", "x", "0::/docker/"+dockerID+"\n", 0)
+	other := "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+	fakeProc(t, root, 101, 1, "/y", "y", "0::/system.slice/docker-"+other+".scope\n", 0)
+	r := NewProcResolver(root, sock)
+	if p := r.Lookup(100, "x"); p.Container != "qbittorrent" {
+		t.Fatalf("%+v", p)
+	}
+	// unknown id: no second fetch within 10 s, falls back to the short id
+	if p := r.Lookup(101, "y"); p.Container != other[:12] {
+		t.Fatalf("%+v", p)
+	}
+	if hits != 1 {
+		t.Fatalf("docker queried %d times", hits)
+	}
+}
+
+func TestKernelDev(t *testing.T) {
+	// st_dev for 9:1 is 0x901; for 259:65537 minor spills into the high bits
+	if got := kernelDev(0x901); got != 9<<20|1 {
+		t.Fatalf("%x", got)
+	}
+	st := uint64(0x103)<<8 | 0x01 | uint64(0x10000)<<12 // major 0x103, minor 0x10001
+	if got := kernelDev(st); got != 0x103<<20|0x10001 {
+		t.Fatalf("%x", got)
+	}
+}
+
+func TestPathOf(t *testing.T) {
+	root := t.TempDir()
+	fd := filepath.Join(root, "55", "fd")
+	os.MkdirAll(fd, 0o755)
+	target := filepath.Join(root, "file-a")
+	os.WriteFile(target, nil, 0o644)
+	if err := os.Symlink(target, filepath.Join(fd, "3")); err != nil {
+		t.Skip("symlinks unavailable:", err)
+	}
+	os.Symlink(filepath.Join(root, "file-b"), filepath.Join(fd, "4")) // dangling: stat fails, skipped
+	old := devInoOf
+	defer func() { devInoOf = old }()
+	devInoOf = func(fi os.FileInfo) (uint32, uint64, bool) { return dev91, 0x99, fi.Name() == "3" }
+	r := NewProcResolver(root, "")
+	if got := r.PathOf(55, dev91, 0x99); got != target {
+		t.Fatalf("got %q", got)
+	}
+	os.Remove(filepath.Join(fd, "3")) // cached
+	if got := r.PathOf(55, dev91, 0x99); got != target {
+		t.Fatalf("not cached: %q", got)
+	}
+	// misses are cached too, and scans are rate-limited
+	for i := 0; i < 20; i++ {
+		r.PathOf(55, dev91, uint64(1000+i))
+	}
+	if len(r.paths) > maxScansPerSec+1 {
+		t.Fatalf("%d scans in one second", len(r.paths))
+	}
+}
+
+const dockerCg = "0::/docker/" + dockerID + "\n"
+
+func TestAncestryLive(t *testing.T) {
+	root := t.TempDir()
+	fakeProc(t, root, 200, 1, "/usr/sbin/crond\x00-f\x00", "crond", "0::/\n", 0)
+	fakeProc(t, root, 300, 200, "sh\x00/boot/config/plugins/user.scripts/scripts/x/script\x00", "sh", "0::/\n", 0)
+	fakeProc(t, root, 301, 300, "sh\x00/boot/config/plugins/user.scripts/scripts/x/script\x00", "sh", "0::/\n", 0) // self-fork: skipped
+	fakeProc(t, root, 400, 301, "find\x00/mnt/disk1\x00", "find", "0::/\n", 0)
+	p := NewProcResolver(root, "").Lookup(400, "<...>")
+	want := []string{"sh /boot/config/plugins/user.scripts/scripts/x/script", "/usr/sbin/crond -f"}
+	if p.Cmd != "find /mnt/disk1" || strings.Join(p.Parents, "|") != strings.Join(want, "|") {
+		t.Fatalf("%+v", p)
+	}
+}
+
+func TestAncestryStopsAtKernelThreadAndLimits(t *testing.T) {
+	root := t.TempDir()
+	fakeProc(t, root, 50, 2, "", "kworker/u8:1", "0::/\n", pfKthread)
+	prev := 50
+	for pid := 60; pid < 60+9; pid++ { // 9 distinct ancestors above the task
+		fakeProc(t, root, pid, prev, "proc"+strconv.Itoa(pid)+"\x00", "p", "0::/\n", 0)
+		prev = pid
+	}
+	fakeProc(t, root, 100, prev, "leaf\x00", "leaf", "0::/\n", 0)
+	p := NewProcResolver(root, "").Lookup(100, "leaf")
+	if len(p.Parents) != maxParents || p.Parents[0] != "proc68" {
+		t.Fatalf("%v", p.Parents)
+	}
+	// a kernel thread as parent ends the chain
+	fakeProc(t, root, 101, 50, "x\x00", "x", "0::/\n", 0)
+	if p := NewProcResolver(root, "").Lookup(101, "x"); len(p.Parents) != 0 {
+		t.Fatalf("%v", p.Parents)
+	}
+}
+
+func TestAncestryFromTableWhenAllGone(t *testing.T) {
+	root := t.TempDir()
+	// only the cron daemon is still alive, in a container; script and find already exited
+	fakeProc(t, root, 200, 1, "/usr/sbin/crond\x00", "crond", dockerCg, 0)
+	r := NewProcResolver(root, filepath.Join(root, "none.sock"))
+	r.NoteFork(200, 300, "crond")
+	r.NoteExec(300, "/bin/bash")
+	r.NoteFork(300, 400, "bash")
+	r.NoteFork(400, 401, "bash") // bash forks itself: same exe, skipped
+	r.NoteExec(401, "/bin/bash")
+	r.NoteFork(401, 500, "bash")
+	r.NoteExec(500, "/usr/bin/find")
+
+	p := r.Lookup(500, "<...>")
+	if p.Comm != "find" || p.Cmd != "/usr/bin/find" || p.PID != 500 {
+		t.Fatalf("%+v", p)
+	}
+	if strings.Join(p.Parents, "|") != "/bin/bash|/usr/sbin/crond" {
+		t.Fatalf("parents %v", p.Parents)
+	}
+	if p.Container != dockerID[:12] {
+		t.Fatalf("container from live ancestor: %q", p.Container)
+	}
+}
+
+func TestAncestryHostAncestorMeansNoContainer(t *testing.T) {
+	root := t.TempDir()
+	fakeProc(t, root, 200, 1, "/usr/sbin/crond\x00", "crond", "0::/\n", 0)
+	r := NewProcResolver(root, "")
+	r.NoteFork(200, 300, "crond")
+	r.NoteExec(300, "/usr/bin/stat")
+	if p := r.Lookup(300, ""); p.Container != "" || p.Comm != "stat" {
+		t.Fatalf("%+v", p)
+	}
+}
+
+func TestAncestryStopsAtShim(t *testing.T) {
+	root := t.TempDir()
+	fakeProc(t, root, 250, 1, "/usr/bin/containerd-shim-runc-v2\x00-namespace\x00moby\x00", "containerd-shim", "0::/\n", 0)
+	fakeProc(t, root, 260, 250, "/init\x00", "init", dockerCg, 0)
+	fakeProc(t, root, 270, 260, "/bin/sh\x00-c\x00backup.sh\x00", "sh", dockerCg, 0)
+	fakeProc(t, root, 280, 270, "tar\x00cf\x00x\x00", "tar", dockerCg, 0)
+	r := NewProcResolver(root, "")
+	p := r.Lookup(280, "tar")
+	if strings.Join(p.Parents, "|") != "/bin/sh -c backup.sh|/init" {
+		t.Fatalf("live: %v", p.Parents)
+	}
+	// same with the dead tar known only from events; the shim is recognised by its exe name too
+	r2 := NewProcResolver(root, "")
+	r2.NoteFork(270, 290, "sh")
+	r2.NoteExec(290, "/usr/bin/tar")
+	r2.NoteFork(250, 295, "containerd-shim")
+	r2.NoteExec(295, "/usr/bin/containerd-shim-runc-v2")
+	r2.NoteFork(295, 296, "x")
+	r2.NoteExec(296, "/bin/true")
+	p = r2.Lookup(296, "")
+	if len(p.Parents) != 0 {
+		t.Fatalf("shim included: %v", p.Parents)
+	}
+	if p = r2.Lookup(290, ""); strings.Join(p.Parents, "|") != "/bin/sh -c backup.sh|/init" {
+		t.Fatalf("%v", p.Parents)
+	}
+}
+
+func TestForkOfThread(t *testing.T) {
+	root := t.TempDir()
+	fakeProc(t, root, 700, 1, "/usr/bin/python3\x00job.py\x00", "python3", "0::/\n", 0)
+	r := NewProcResolver(root, "")
+	r.NoteFork(700, 701, "python3") // a thread of 700 that has since exited
+	p := r.Lookup(701, "<...>")
+	if p.Comm != "python3" || len(p.Parents) != 1 || p.Parents[0] != "/usr/bin/python3 job.py" {
+		t.Fatalf("%+v", p)
+	}
+}
+
+func TestNodeTableCapAndAging(t *testing.T) {
+	r := NewProcResolver(t.TempDir(), "")
+	for i := 0; i < nodeCap+500; i++ {
+		r.NoteFork(1, 1000+i, "x")
+	}
+	if len(r.nodes) > nodeCap {
+		t.Fatalf("table grew to %d", len(r.nodes))
+	}
+	// aging: after the TTL, old entries are ignored and swept when the cap is next hit
+	now := time.Now()
+	r.now = func() time.Time { return now.Add(nodeTTL + time.Second) }
+	r.NoteFork(1, 5, "new")
+	if p := r.Lookup(1000+nodeCap+400, "q"); p.Comm != "q" || len(p.Parents) != 0 {
+		t.Fatalf("%+v", p)
+	}
+	r2 := NewProcResolver(t.TempDir(), "")
+	r2.NoteFork(1, 9, "sh")
+	r2.NoteExec(9, "/bin/old")
+	r2.now = func() time.Time { return now.Add(nodeTTL + time.Second) }
+	if p := r2.Lookup(9, ""); p.Cmd != "" {
+		t.Fatalf("%+v", p)
+	}
+}

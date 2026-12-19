@@ -1,0 +1,14 @@
+name: fuse_request_send
+ID: 497
+format:
+	field:unsigned short common_type;	offset:0;	size:2;	signed:0;
+	field:unsigned char common_flags;	offset:2;	size:1;	signed:0;
+	field:unsigned char common_preempt_count;	offset:3;	size:1;	signed:0;
+	field:int common_pid;	offset:4;	size:4;	signed:1;
+
+	field:dev_t connection;	offset:8;	size:4;	signed:0;
+	field:uint64_t unique;	offset:16;	size:8;	signed:0;
+	field:enum fuse_opcode opcode;	offset:24;	size:4;	signed:0;
+	field:uint32_t len;	offset:28;	size:4;	signed:0;
+
+print fmt: "connection %u req %llu opcode %u (%s) len %u ", REC->connection, REC->unique, REC->opcode, __print_symbolic(REC->opcode, {1, "FUSE_LOOKUP"}, {2, "FUSE_FORGET"}, {3, "FUSE_GETATTR"}, {4, "FUSE_SETATTR"}, {5, "FUSE_READLINK"}, {6, "FUSE_SYMLINK"}, {8, "FUSE_MKNOD"}, {9, "FUSE_MKDIR"}, {10, "FUSE_UNLINK"}, {11, "FUSE_RMDIR"}, {12, "FUSE_RENAME"}, {13, "FUSE_LINK"}, {14, "FUSE_OPEN"}, {15, "FUSE_READ"}, {16, "FUSE_WRITE"}, {17, "FUSE_STATFS"}, {18, "FUSE_RELEASE"}, {20, "FUSE_FSYNC"}, {21, "FUSE_SETXATTR"}, {22, "FUSE_GETXATTR"}, {23, "FUSE_LISTXATTR"}, {24, "FUSE_REMOVEXATTR"}, {25, "FUSE_FLUSH"}, {26, "FUSE_INIT"}, {27, "FUSE_OPENDIR"}, {28, "FUSE_READDIR"}, {29, "FUSE_RELEASEDIR"}, {30, "FUSE_FSYNCDIR"}, {31, "FUSE_GETLK"}, {32, "FUSE_SETLK"}, {33, "FUSE_SETLKW"}, {34, "FUSE_ACCESS"}, {35, "FUSE_CREATE"}, {36, "FUSE_INTERRUPT"}, {37, "FUSE_BMAP"}, {38, "FUSE_DESTROY"}, {39, "FUSE_IOCTL"}, {40, "FUSE_POLL"}, {41, "FUSE_NOTIFY_REPLY"}, {42, "FUSE_BATCH_FORGET"}, {43, "FUSE_FALLOCATE"}, {44, "FUSE_READDIRPLUS"}, {45, "FUSE_RENAME2"}, {46, "FUSE_LSEEK"}, {47, "FUSE_COPY_FILE_RANGE"}, {48, "FUSE_SETUPMAPPING"}, {49, "FUSE_REMOVEMAPPING"}, {50, "FUSE_SYNCFS"}, {51, "FUSE_TMPFILE"}, {52, "FUSE_STATX"}, {4096, "CUSE_INIT"}), REC->len

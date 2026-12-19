@@ -1,0 +1,188 @@
+package monitor
+
+import (
+	"fmt"
+	"strings"
+
+	"spinuptracer/internal/attrib"
+)
+
+// summarize turns an Attribution into one sentence a user can act on: which program, in which container,
+// started by which script, did what to which file. nil (tracing was paused) gives "".
+func summarize(at *Attribution, parity bool) string {
+	if at == nil {
+		return ""
+	}
+	t := at.Trigger
+	if t == nil {
+		return summarizeNoIO(at)
+	}
+	var s string
+	if t.Write && (t.Via == "kernel" || t.Proc.Kernel) {
+		s = summarizeKernel(at)
+	} else {
+		var c *Client
+		if len(at.Clients) > 0 {
+			c = &at.Clients[0]
+		}
+		s = describe(t.Proc.Comm, t.Proc.Cmd, t.Proc.Container, t.Proc.Parents, t.Proc.PID) + ", " + action(t, c)
+		switch t.Via {
+		case "fuse":
+			s += " through the user share"
+		case "direct":
+			s += " directly on the disk"
+		}
+		if n := len(at.Clients) - 1; n > 0 {
+			s += fmt.Sprintf(" (%d other %s also touched the disk)", n, plural(n, "process", "processes"))
+		}
+	}
+	if parity {
+		s += "; parity wakes whenever a data disk is written"
+	}
+	return s
+}
+
+func summarizeKernel(at *Attribution) string {
+	const base = "kernel write-back"
+	if len(at.Dirtiers) == 0 {
+		return base + "; no process that dirtied this disk was seen in the look-back window"
+	}
+	d := at.Dirtiers[0]
+	ago := "moments"
+	if secs := int(at.Trigger.T - d.T + 0.5); secs >= 1 {
+		ago = fmt.Sprintf("%d s", secs)
+	}
+	s := fmt.Sprintf("%s; the data was written %s earlier by %s", base, ago, describe(d.Proc, d.Cmd, d.Container, d.Parents, 0))
+	if n := len(at.Dirtiers) - 1; n > 0 {
+		s += fmt.Sprintf(" (and %d other %s)", n, plural(n, "process", "processes"))
+	}
+	return s
+}
+
+func summarizeNoIO(at *Attribution) string {
+	if len(at.Execs) == 0 {
+		return "nothing identified: no disk I/O and no new programs were seen around the wake (a command that reads no data, or tracing missed it)"
+	}
+	var parts []string
+	for i, e := range at.Execs {
+		if i == 3 {
+			break
+		}
+		p := e.Exe
+		if e.Container != "" {
+			p += " (" + where(e.Container) + ")"
+		}
+		if i == 0 && len(e.Parents) > 0 {
+			p += " [started by " + chain(e.Parents) + "]"
+		}
+		parts = append(parts, p)
+	}
+	return "no I/O seen; programs started just before: " + strings.Join(parts, ", ")
+}
+
+// describe names a process: `cat in container "backup", started by /bin/bash /x.sh ← crond`.
+func describe(comm, cmd, container string, parents []string, pid int) string {
+	name := comm
+	if name == "" {
+		name, _, _ = strings.Cut(cmd, " ")
+	}
+	if name == "" {
+		name = "an unidentified process"
+		if pid > 0 {
+			name += fmt.Sprintf(" (pid %d)", pid)
+		}
+		return name
+	}
+	if container == "" {
+		name += " (host)"
+	} else {
+		name += " " + where(container)
+	}
+	if len(parents) > 0 {
+		name += ", started by " + chain(parents)
+	}
+	return name
+}
+
+// where renders a container field: a docker name, or "vm:<name>" for a libvirt guest.
+func where(container string) string {
+	if vm, ok := strings.CutPrefix(container, "vm:"); ok {
+		return `in VM "` + vm + `"`
+	}
+	return `in container "` + container + `"`
+}
+
+func chain(parents []string) string {
+	n := min(len(parents), 3)
+	out := make([]string, n)
+	for i := 0; i < n; i++ {
+		out[i] = clip(parents[i], 100)
+	}
+	return strings.Join(out, " ← ")
+}
+
+func clip(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
+}
+
+// action says what the trigger access did, e.g. `read /mnt/disk2/a.jpg (1.4 MB)` or `listed a directory (looked up "x")`.
+func action(a *attrib.Access, c *Client) string {
+	name := ""
+	if a.Name != "" {
+		name = fmt.Sprintf(` (looked up %q)`, a.Name)
+	}
+	if a.Via == "fuse" {
+		switch a.Op {
+		case 27, 28, 44:
+			return "listed a directory" + name
+		case 1, 3:
+			return "looked up a file or directory" + name
+		}
+	}
+	if a.Meta {
+		return "accessed file-system metadata" + name
+	}
+	verb, kb := "read", int64(0)
+	if a.Write {
+		verb = "wrote"
+	}
+	if c != nil {
+		kb = c.ReadKB
+		if a.Write {
+			kb = c.WriteKB
+		}
+	}
+	target := ""
+	switch {
+	case a.Path != "":
+		target = " " + a.Path
+	case a.Name != "":
+		target = fmt.Sprintf(" %q", a.Name)
+	case a.Ino != 0:
+		target = fmt.Sprintf(" inode 0x%x", a.Ino)
+	}
+	if kb > 0 {
+		target += " (" + sizeKB(kb) + ")"
+	}
+	return verb + target
+}
+
+func sizeKB(kb int64) string {
+	switch {
+	case kb >= 1<<20:
+		return fmt.Sprintf("%.1f GB", float64(kb)/(1<<20))
+	case kb >= 1<<10:
+		return fmt.Sprintf("%.1f MB", float64(kb)/(1<<10))
+	}
+	return fmt.Sprintf("%d KB", kb)
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}

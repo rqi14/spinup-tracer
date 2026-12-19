@@ -1,0 +1,4 @@
+#!/bin/bash
+# Array started: start the daemon (no-op when SERVICE is not "enable"). Returns immediately.
+/usr/local/emhttp/plugins/spinuptracer/scripts/rc.spinuptracer start >/dev/null 2>&1
+exit 0

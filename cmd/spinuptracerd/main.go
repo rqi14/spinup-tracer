@@ -1,0 +1,139 @@
+// spinuptracerd records when spinning disks wake up and which process woke them. See DESIGN.md.
+package main
+
+import (
+	"context"
+	"log"
+	"net"
+	"os"
+	"os/signal"
+	"runtime"
+	"runtime/debug"
+	"strconv"
+	"syscall"
+	"time"
+
+	"spinuptracer/internal/attrib"
+	"spinuptracer/internal/httpd"
+	"spinuptracer/internal/monitor"
+	"spinuptracer/internal/trace"
+)
+
+func env(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+func main() {
+	log.SetFlags(0)         // syslog adds the time
+	runtime.GOMAXPROCS(1)   // one P: no idle-P spinning, no parallel GC workers; the load is a few events a second
+	debug.SetGCPercent(400) // the heap is a few MB; collect less often
+	lookback, _ := strconv.Atoi(env("ST_DIRTY_LOOKBACK", "60"))
+	mon := monitor.New(monitor.Options{
+		DataDir:       dataDir(os.Getenv("ST_DATA")),
+		DirtyLookback: time.Duration(lookback) * time.Second,
+	})
+	if err := mon.Discover(); err != nil {
+		log.Fatalf("spinuptracer: reading the disk list: %v", err)
+	}
+
+	// Tracing is optional at runtime: without it the daemon still records sleep/wake state.
+	var sess *trace.Session
+	if devs := mon.Devs(); len(devs) == 0 {
+		log.Print("spinuptracer: no tracked device numbers; state tracking only")
+	} else if s, err := trace.Open(trace.Config{Devs: devs, Instance: env("ST_INSTANCE", "spinuptracerd")}); err != nil {
+		log.Printf("spinuptracer: tracing unavailable, state tracking only: %v", err)
+	} else {
+		sess = s
+		defer sess.Close()
+		log.Printf("spinuptracer: tracing %d devices, events: %v", len(devs), sess.Active())
+	}
+	corr := attrib.New(attrib.NewProcResolver("/proc", "/var/run/docker.sock"))
+	corr.SetAsleep(mon.DevAsleep) // lock-free; lets the correlator resolve paths while the disk is still spinning up
+
+	sock := env("ST_SOCKET", "/var/run/spinuptracer.sock")
+	os.Remove(sock) // stale socket from an unclean exit
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		log.Fatalf("spinuptracer: %v", err)
+	}
+	os.Chmod(sock, 0o600)
+	defer os.Remove(sock)
+	go func() { log.Printf("spinuptracer: api stopped: %v", httpd.Serve(ln, mon.Serve)) }()
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+
+	feed := func(ev trace.Event) {
+		acc, ex := corr.Feed(ev)
+		for _, a := range acc {
+			mon.OnAccess(a)
+		}
+		if ex != nil {
+			mon.OnExec(*ex)
+		}
+	}
+	traceOK, lag := sess != nil, 0.0
+	if sess != nil {
+		if d, err := sess.SelfTest(); err != nil {
+			log.Printf("spinuptracer: trace self-test failed: %v", err)
+			traceOK = false
+		} else {
+			lag = d.Seconds()
+		}
+	}
+	enabled := true
+
+	// One ticker for everything: the whole daemon wakes once every 2 seconds.
+	tk := time.NewTicker(2 * time.Second)
+	defer tk.Stop()
+	for {
+		if sess != nil {
+			if want := !mon.Paused(); want != enabled {
+				if err := sess.SetEnabled(want); err == nil {
+					enabled = want
+				}
+			}
+			newest := 0.0
+			_, err := sess.Drain(func(ev trace.Event) {
+				if ev.T > newest {
+					newest = ev.T
+				}
+				feed(ev)
+			})
+			now := float64(time.Now().UnixNano()) / 1e9
+			for _, a := range corr.Flush(now) {
+				mon.OnAccess(a)
+			}
+			if err != nil {
+				if traceOK {
+					log.Printf("spinuptracer: trace read: %v", err)
+				}
+				traceOK = false
+			} else if newest > 0 {
+				traceOK, lag = true, now-newest
+			}
+			mon.SetTraceStatus(traceOK, lag, sess.FuseTracepoints())
+		} else {
+			mon.SetTraceStatus(false, 0, false)
+		}
+		mon.Tick()
+		select {
+		case <-ctx.Done():
+			mon.Stop()
+			return
+		case <-tk.C:
+		}
+	}
+}
+
+// dataDir picks where state.json lives. An explicit setting wins; otherwise the first non-rotational pool,
+// so the state file never lands on (or wakes) a spinning disk. "" means no usable place: keep state in memory.
+func dataDir(explicit string) string {
+	if explicit != "" {
+		return explicit
+	}
+	return monitor.DefaultDataDir("/var/local/emhttp/disks.ini")
+}

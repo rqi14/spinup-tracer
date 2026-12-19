@@ -1,0 +1,380 @@
+package attrib
+
+import "spinuptracer/internal/trace"
+
+const (
+	pendingTimeout = 30.0  // spin-up takes 8-15 s before the FuseEnd arrives, so not shorter
+	sendTimeout    = 120.0 // a send whose end never shows up
+	idleThread     = 600.0 // forget server-thread state after this long without events
+	lastFileWindow = 2.0   // direct reader: block event attaches to the file event this recent
+	unknownComm    = "<...>"
+)
+
+type key struct {
+	conn uint32
+	req  uint64
+}
+
+// send is all we keep of a FuseSend: no /proc lookup happens until an access is emitted.
+// tid 0 means "client unknown".
+type send struct {
+	tid  int
+	comm string
+	op   int
+	t    float64
+}
+
+// diskEv is the part of a disk-side trace.Event needed for merging.
+type diskEv struct {
+	t     float64
+	kind  trace.Kind
+	dev   uint32
+	ino   uint64
+	write bool
+	bytes int64
+	name  string // KindXfsLookup
+}
+
+// thread is per FUSE server thread state.
+type thread struct {
+	pend    []diskEv // disk-side events waiting for the FuseEnd of the request being served
+	firstT  float64
+	lastAct float64
+	// The last finished request: with events arriving out of order across CPUs, a disk-side event
+	// stamped before that end can show up after it. It belongs to that request, not the next one.
+	lastEnd  float64
+	lastSend send
+	hasLast  bool
+}
+
+type lastFile struct {
+	t   float64
+	dev uint32
+	ino uint64
+}
+
+// lastLook is a name a direct reader just looked up (dir inode + name): the block event that follows is its metadata read.
+type lastLook struct {
+	t    float64
+	dev  uint32
+	ino  uint64
+	name string
+}
+
+type pathMemo struct {
+	p string
+	t float64
+}
+
+type pathFinder interface {
+	PathOf(serverTID int, dev uint32, ino uint64) string
+}
+
+// Correlator turns raw trace events into attributed Accesses. Not safe for concurrent use.
+type Correlator struct {
+	r       Resolver
+	pf      pathFinder // optional capability of r
+	sends   map[key]send
+	servers map[int]*thread
+	srvComm map[string]bool      // comms of known server threads (new threads of the same pool are recognised)
+	direct  map[int]lastFile     // direct readers: the file their next block event belongs to
+	looks   map[int]lastLook     // direct readers: last name looked up
+	paths   map[pathKey]pathMemo // eagerly resolved paths, see SetAsleep
+	asleep  func(dev uint32) bool
+	npend   int
+	scratch []diskEv
+}
+
+func New(r Resolver) *Correlator {
+	c := &Correlator{
+		r:       r,
+		sends:   make(map[key]send, 1024),
+		servers: make(map[int]*thread),
+		srvComm: make(map[string]bool),
+		direct:  make(map[int]lastFile),
+		looks:   make(map[int]lastLook),
+		paths:   make(map[pathKey]pathMemo),
+	}
+	c.pf, _ = r.(pathFinder)
+	return c
+}
+
+// SetAsleep installs the "is this device's disk spun down" predicate (nil = never). While it is true, a
+// file-data event makes the correlator look up the file's path at once: the request is stuck for
+// 8-15 s waiting for spin-up so the file is still open now, but usually closed by the time the request
+// ends. Otherwise no fd is ever scanned. fn runs once per file-data event and must be cheap.
+func (c *Correlator) SetAsleep(fn func(dev uint32) bool) { c.asleep = fn }
+
+func (c *Correlator) eager(ev trace.Event) {
+	if c.asleep == nil || c.pf == nil || ev.Ino == 0 || !c.asleep(ev.Dev) {
+		return
+	}
+	k := pathKey{ev.Dev, ev.Ino}
+	if _, ok := c.paths[k]; ok {
+		return
+	}
+	if len(c.paths) >= mapCap {
+		clear(c.paths)
+	}
+	c.paths[k] = pathMemo{c.pf.PathOf(ev.TID, ev.Dev, ev.Ino), ev.T}
+}
+
+// Stats returns the number of unmatched FuseSends and buffered disk-side events (leak check).
+func (c *Correlator) Stats() (sends, pending int) { return len(c.sends), c.npend }
+
+// Feed consumes one event. exec is non-nil for KindExec.
+func (c *Correlator) Feed(ev trace.Event) (acc []Access, exec *ExecRec) {
+	switch ev.Kind {
+	case trace.KindFuseSend:
+		c.sends[key{ev.Conn, ev.Req}] = send{ev.TID, ev.Comm, ev.Op, ev.T}
+	case trace.KindFuseEnd:
+		return c.end(ev), nil
+	case trace.KindExec:
+		pid := ev.ExecPID
+		if pid == 0 {
+			pid = ev.TID
+		}
+		c.r.NoteExec(pid, ev.Exe)
+		return nil, &ExecRec{T: ev.T, Exe: ev.Exe, Proc: c.r.Lookup(pid, ev.Comm)}
+	case trace.KindFork:
+		c.r.NoteFork(ev.PPID, ev.ChildPID, ev.ChildComm)
+	case trace.KindBlock, trace.KindXfsRead, trace.KindXfsWrite, trace.KindXfsMeta, trace.KindXfsLookup:
+		return c.disk(ev), nil
+	}
+	return nil, nil
+}
+
+func (c *Correlator) thread(tid int) *thread {
+	th := c.servers[tid]
+	if th == nil {
+		th = &thread{}
+		c.servers[tid] = th
+	}
+	return th
+}
+
+func (c *Correlator) disk(ev trace.Event) []Access {
+	d := diskEv{ev.T, ev.Kind, ev.Dev, ev.Ino, ev.Write, ev.Bytes, ev.Name}
+	if ev.Kind == trace.KindXfsRead || ev.Kind == trace.KindXfsWrite {
+		c.eager(ev)
+	}
+	th := c.servers[ev.TID]
+	if th == nil && ev.Comm != "" && ev.Comm != unknownComm && c.srvComm[ev.Comm] {
+		th = c.thread(ev.TID)
+	}
+	if th != nil {
+		th.lastAct = ev.T
+		if th.hasLast && ev.T <= th.lastEnd {
+			return c.group([]diskEv{d}, th.lastSend, ev.TID)
+		}
+		if len(th.pend) == 0 {
+			th.firstT = ev.T
+		}
+		th.pend = append(th.pend, d)
+		c.npend++
+		return nil
+	}
+
+	// Not a server thread. A file-read event alone proves nothing (page cache); remember it for the
+	// block event that may follow in the same task.
+	switch ev.Kind {
+	case trace.KindXfsRead:
+		c.direct[ev.TID] = lastFile{ev.T, ev.Dev, ev.Ino}
+		return nil
+	case trace.KindXfsLookup:
+		c.looks[ev.TID] = lastLook{ev.T, ev.Dev, ev.Ino, ev.Name}
+		return nil
+	}
+	p := c.r.Lookup(ev.TID, ev.Comm)
+	a := Access{T: ev.T, Dev: ev.Dev, Disk: true, Write: ev.Write, Bytes: ev.Bytes, Proc: p, Via: "direct"}
+	if p.Kernel {
+		a.Via = "kernel"
+	}
+	switch ev.Kind {
+	case trace.KindBlock:
+		a.Meta = true
+		if lf, ok := c.direct[ev.TID]; ok && lf.dev == ev.Dev && !ev.Write && ev.T-lf.t <= lastFileWindow && ev.T >= lf.t {
+			a.Meta, a.Ino = false, lf.ino
+		}
+	case trace.KindXfsWrite:
+		a.Disk, a.Write, a.Ino = false, true, ev.Ino
+	case trace.KindXfsMeta:
+		a.Disk, a.Write, a.Meta = false, true, true
+	}
+	if a.Ino == 0 {
+		if ll, ok := c.looks[ev.TID]; ok && ll.dev == ev.Dev && ev.T >= ll.t && ev.T-ll.t <= lastFileWindow {
+			a.Name, a.Ino = ll.name, ll.ino
+		}
+	} else if m, ok := c.paths[pathKey{a.Dev, a.Ino}]; ok {
+		a.Path = m.p
+	}
+	return []Access{a}
+}
+
+func (c *Correlator) end(ev trace.Event) []Access {
+	th := c.thread(ev.TID)
+	th.lastAct = ev.T
+	if ev.Comm != "" && ev.Comm != unknownComm {
+		c.srvComm[ev.Comm] = true
+	}
+	k := key{ev.Conn, ev.Req}
+	s := c.sends[k] // zero value (tid 0) = unknown client
+	delete(c.sends, k)
+	th.lastEnd, th.lastSend, th.hasLast = ev.T, s, true
+
+	// Only events stamped before the end belong to this request.
+	c.scratch = c.scratch[:0]
+	keep := th.pend[:0]
+	for _, d := range th.pend {
+		if d.t <= ev.T {
+			c.scratch = append(c.scratch, d)
+		} else {
+			keep = append(keep, d)
+		}
+	}
+	th.pend = keep
+	c.npend -= len(c.scratch)
+	if len(c.scratch) == 0 {
+		return nil
+	}
+	return c.group(c.scratch, s, ev.TID)
+}
+
+// Flush applies the timeouts; call it once per tick.
+func (c *Correlator) Flush(now float64) []Access {
+	var out []Access
+	for k, s := range c.sends {
+		if now-s.t > sendTimeout {
+			delete(c.sends, k)
+		}
+	}
+	for tid, th := range c.servers {
+		if len(th.pend) > 0 && now-th.firstT > pendingTimeout {
+			c.npend -= len(th.pend)
+			out = append(out, c.group(th.pend, send{}, tid)...)
+			th.pend = th.pend[:0]
+		} else if len(th.pend) == 0 && now-th.lastAct > idleThread {
+			delete(c.servers, tid)
+		}
+	}
+	for k, m := range c.paths {
+		if now-m.t > pathTTL.Seconds() {
+			delete(c.paths, k)
+		}
+	}
+	for tid, ll := range c.looks {
+		if now-ll.t > lastFileWindow*5 {
+			delete(c.looks, tid)
+		}
+	}
+	for tid, lf := range c.direct {
+		if now-lf.t > lastFileWindow*5 {
+			delete(c.direct, tid)
+		}
+	}
+	return out
+}
+
+// group merges the disk-side events of one FUSE request into Accesses.
+//
+// Rules: a block event with exactly one file-read event on the same device (reads only) becomes one
+// Access with that inode and the summed block bytes. With zero or several files the block bytes go on a
+// Meta access and each file gets its own access with Bytes=0 (the split is unknowable). File reads
+// without a block event were served from the page cache and are dropped. XfsWrite / XfsMeta are
+// dirtiers (Disk=false) and are never merged with block events.
+func (c *Correlator) group(evs []diskEv, s send, srv int) []Access {
+	var out []Access
+	for i, e := range evs {
+		switch e.kind {
+		case trace.KindBlock:
+			if firstBlock(evs, i) {
+				out = c.mergeBlock(out, evs, e)
+			}
+		case trace.KindXfsWrite:
+			if !seenBefore(evs, i, func(p diskEv) bool { return p.kind == e.kind && p.dev == e.dev && p.ino == e.ino }) {
+				a := Access{T: e.t, Dev: e.dev, Write: true, Ino: e.ino}
+				for _, p := range evs[i:] {
+					if p.kind == e.kind && p.dev == e.dev && p.ino == e.ino {
+						a.Bytes += p.bytes
+						a.T = min(a.T, p.t)
+					}
+				}
+				out = append(out, a)
+			}
+		case trace.KindXfsMeta:
+			if !seenBefore(evs, i, func(p diskEv) bool { return p.kind == e.kind && p.dev == e.dev }) {
+				t := e.t
+				for _, p := range evs[i:] {
+					if p.kind == e.kind && p.dev == e.dev {
+						t = min(t, p.t)
+					}
+				}
+				out = append(out, Access{T: t, Dev: e.dev, Write: true, Meta: true})
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	who := Proc{Comm: "?"}
+	if s.tid != 0 {
+		who = c.r.Lookup(s.tid, s.comm)
+	}
+	for i := range out {
+		a, lastT := &out[i], 0.0
+		a.Proc, a.Via, a.Op = who, "fuse", s.op
+		if a.Ino == 0 { // metadata: the last name looked up on this device during the request, if any
+			for _, e := range evs {
+				if e.kind == trace.KindXfsLookup && e.dev == a.Dev && (a.Name == "" || e.t >= lastT) {
+					a.Name, a.Ino, lastT = e.name, e.ino, e.t
+				}
+			}
+		} else if m, ok := c.paths[pathKey{a.Dev, a.Ino}]; ok {
+			a.Path = m.p
+		}
+	}
+	return out
+}
+
+func firstBlock(evs []diskEv, i int) bool {
+	return !seenBefore(evs, i, func(p diskEv) bool {
+		return p.kind == trace.KindBlock && p.dev == evs[i].dev && p.write == evs[i].write
+	})
+}
+
+func seenBefore(evs []diskEv, i int, f func(diskEv) bool) bool {
+	for _, p := range evs[:i] {
+		if f(p) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Correlator) mergeBlock(out []Access, evs []diskEv, b diskEv) []Access {
+	var bytes int64
+	t := b.t
+	for _, p := range evs {
+		if p.kind == trace.KindBlock && p.dev == b.dev && p.write == b.write {
+			bytes += p.bytes
+			t = min(t, p.t)
+		}
+	}
+	var files []diskEv // distinct inodes
+	if !b.write {
+		for i, p := range evs {
+			if p.kind == trace.KindXfsRead && p.dev == b.dev &&
+				!seenBefore(evs, i, func(q diskEv) bool { return q.kind == p.kind && q.dev == p.dev && q.ino == p.ino }) {
+				files = append(files, p)
+			}
+		}
+	}
+	if len(files) == 1 {
+		return append(out, Access{T: min(t, files[0].t), Dev: b.dev, Disk: true, Bytes: bytes, Ino: files[0].ino})
+	}
+	out = append(out, Access{T: t, Dev: b.dev, Disk: true, Write: b.write, Meta: true, Bytes: bytes})
+	for _, f := range files {
+		out = append(out, Access{T: f.t, Dev: f.dev, Disk: true, Ino: f.ino})
+	}
+	return out
+}

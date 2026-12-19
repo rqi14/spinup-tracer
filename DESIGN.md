@@ -1,0 +1,168 @@
+# Spinup Tracer — design
+
+An Unraid plugin that records when spinning disks wake up and which process woke them.
+One static daemon on the host plus one page in the Unraid web UI.
+
+## Why a plugin
+
+- Reading tracefs needs the host. Doing it from Docker means a privileged container, a second container
+  as a filtering proxy, an image that ships an interpreter, and an external reverse proxy for login.
+  A plugin runs on the host and uses the web UI's own login and CSRF protection.
+- Existing tools (checked 2026-12, from their READMEs, not their code):
+  - Unspin — hot-file tiering plugin (fanotify, in Community Apps) whose "Disk Spin-ups" view already names the
+    program / container / VM / SMB client behind a spin-up, including access through user shares, directory
+    listings, delayed metadata changes, and "no I/O seen" for commands sent to the disk. This is the closest
+    equivalent and covers most of the same ground.
+  - Spin Dashboard — a privileged Docker container using fatrace (fanotify); ties a spin-up to the first file opened.
+  - Disk Talkers — polls `fuser` and the File Activity log every 5 s; describes its result as probable.
+  - File Activity — inotify; file names, no process.
+  What Spinup Tracer does differently: it works from the block layer and FUSE request ids, so it reports what really
+  reached the device (bytes, metadata vs file data), names who dirtied a disk before a kernel-thread write woke it,
+  lists the programs started around a wake that did no I/O, keeps per-day sleep statistics, and is a single-purpose
+  tool that never moves files. It does not report SMB clients.
+- Cost: needs the `fuse:fuse_request_send/end` tracepoints (Unraid 7.1+). On older kernels only state
+  tracking and direct (non-user-share) access attribution work; the page says so.
+
+## Pitfalls found with a first prototype, and what this design does instead
+
+| Cause | Evidence | Fix |
+|---|---|---|
+| tracefs `buffer_percent` defaults to 50: `select()` on `trace_pipe` only returns once the ring buffer is half full, so events arrived 4–8 minutes late and the attribution window was empty when summarised 11 s after the wake | more than a third of wake records had no events at all; `per_cpu/*/stats` showed the oldest unread event 250–476 s old; seconds after setting it to 0 | Drain on a timer with non-blocking reads (see Power); start-up self-test via `trace_marker` |
+| Only data FUSE opcodes were traced; wakes caused by LOOKUP / GETATTR / READDIR had no client | 30 s sample with all opcodes: 18190 requests, ~90% of them those three | Trace all opcodes |
+| Client guessed by "nearest FUSE request within 10 ms" | background clients scoring hits, real ones scoring 0 | Exact match by request id |
+| Writes are asynchronous: the process dirties the page cache, a kernel thread writes seconds later | most parity wakes empty or guessed | Remember who dirtied each device (`xfs_file_buffered_write`, `xfs_trans_commit`); look back when a kernel thread's write wakes a disk |
+| Processes reading `/mnt/diskN` directly (no FUSE) were ignored | a nightly `rsync` on the disk path was never named | The block event carries the task id; if it is not a FUSE server thread, it is the culprit |
+
+## Attribution
+
+tracefs instance `spinuptracer`, `trace_clock=boot`. Block and xfs events are filtered in the kernel to the tracked devices:
+
+- `block:block_bio_queue` — a bio really queued to the device. **This is what spins a disk up.**
+- `xfs:xfs_file_buffered_read|write`, `xfs_file_direct_read|write` — file data, with inode
+- `xfs:xfs_trans_commit` — metadata dirtied (the journal write follows later from a kernel thread)
+- `fuse:fuse_request_send` (emitted in the client task) and `fuse:fuse_request_end` (emitted in the FUSE
+  server thread that answered, e.g. an `shfs` thread); both carry `(connection, req)`
+- `sched:sched_process_exec`
+
+Correlation (`internal/attrib`, streaming, raw events are not kept):
+
+1. `FuseSend` → `sends[(conn, req)] = client task, opcode, time`.
+2. A disk-side event (Block / Xfs*) emitted by task T:
+   - T is a FUSE server thread (has emitted a `FuseEnd`, or shares its comm with one that has) → append to `pending[T]`;
+   - T is a kernel thread → emit now, `via=kernel`;
+   - otherwise → emit now, `via=direct`, the process is T.
+3. `FuseEnd(conn, req)` emitted by T → everything in `pending[T]` belongs to the client in `sends[(conn, req)]`;
+   emit as `via=fuse`, drop both entries.
+4. Timeouts: `pending[T]` older than 30 s without a `FuseEnd` (spin-up takes 8–15 s, so not shorter) → emit
+   `via=fuse` with unknown client; `sends` older than 120 s are dropped.
+5. `Access.Disk=true` means a bio was queued; `Disk=false` means only cache/journal was dirtied (`XfsWrite`,
+   `XfsMeta`) and is kept for the writeback look-back. Within one request, xfs file events and block events are
+   merged: inode from the xfs event, bytes from the block events; block events without a file event are `Meta=true`.
+
+Process info (`Resolver`): `/proc/<tid>/cmdline`, `/proc/<tid>/cgroup` (docker id → name via `docker.sock`
+`GET /containers/json`, fetched only when an unknown id shows up; `machine-qemu…` → `vm:<name>`). Short-lived
+processes are registered from exec events before they exit.
+Inode → path: only from already-open file descriptors (`stat /proc/<server pid>/fd/*`, compare dev+ino — no path
+walk, no disk I/O). Otherwise the inode number is shown. Never `find` on a disk.
+
+## Root cause, not just a process name
+
+A wake caused by a script usually shows up as `find`, `stat` or `cat` — names that say nothing. Three additions aim at the actual cause:
+
+- **Ancestry.** `sched_process_fork` and `sched_process_exec` feed a pid table (20k entries, 10 min), so `Proc.Parents`
+  can be built even when the process and its parents have exited before the 2-second drain looks at `/proc`.
+  Live ancestors are read from `/proc`; the walk stops before pid 1 and at a container runtime shim.
+- **Names.** `xfs:xfs_lookup` (dev-filtered, dcache misses only) gives the name being looked up; a metadata access carries the last one of its request.
+- **Paths while the request is still blocked.** A file-data event on a device whose disk is asleep triggers the fd scan
+  immediately: the request waits 8–15 s for the spin-up, so the file is still open. No fd scan happens for awake disks.
+
+Each wake record also carries a one-sentence `summary` built from the trigger, its parents, the file or name, and (for
+kernel write-back) the process that dirtied the disk.
+
+## Wake events (`internal/monitor`)
+
+- Disks come from `/var/local/emhttp/disks.ini`: every entry with `rotational="1"`, non-empty `device`, type not
+  `Flash` (array disks and HDD pools). Device numbers: data disks use `deviceSb` (e.g. `md1p1`) via
+  `/sys/class/block/<name>/dev`; pool disks use `device` and its partitions. Parity has no filesystem; its wakes
+  are attributed from writes to **all array data disks**.
+- Every 2 s: `spundown` from `disks.ini`, counters `rdevReads/rdevWrites` from `/proc/mdstat`. Never paused.
+- `spundown` 1→0 creates a wake record. Attribution is summarised 20 s later (so `FuseEnd` has arrived):
+  1. Take `Disk=true` accesses on the disk's devices in `[flip−45 s, flip+5 s]`. The earliest is the
+     **trigger** and gives the wake time; the rest are grouped by process (count, bytes, opcodes, paths).
+  2. Trigger is a kernel-thread write → also list `Disk=false` accesses (dirtiers) on those devices in
+     `[trigger−DIRTY_LOOKBACK (60 s, env-tunable), trigger]`.
+  3. No access at all (e.g. a SMART command) → list non-noise programs started in `[flip−30 s, flip+5 s]`.
+- Kept in memory: 10 minutes of accesses and execs; 5000 wake records and 40000 state transitions, capped by count, never by age.
+- Stats per day (asleep/awake minutes, share, wake/sleep counts, longest sleep), day boundaries in host local time.
+- Pause only switches tracing off (`tracing_on=0`); it always expires by itself (max 720 min). State sampling continues.
+
+## Power
+
+The point of the tool is to let disks sleep; it must not cost noticeable power itself.
+
+- **One wakeup every 2 s for the whole daemon.** A single ticker drives sampling, draining the trace buffer
+  (non-blocking reads of the binary per-CPU `trace_pipe_raw` buffers until `EAGAIN`), finalising wakes, pruning, and saving. No blocking
+  per-event reads: with all FUSE opcodes traced the host sees ~600 requests/s, and waking per event would keep a core out of deep idle.
+  The ring buffer (4 MB per CPU) holds far more than 2 s of events.
+- **Binary, not text.** Reading the text `trace_pipe` cost 6.6 µs of kernel time per event on a 4-core i3-9300T
+  (per-event merge across CPU buffers plus formatting): 7.6 % of a core at 8300 events/s. Decoding `trace_pipe_raw`
+  pages in user space brought the same workload to 0.67 % (5700 events/s) and context switches from 180/s to 15/s.
+  Field offsets and event ids are read from the kernel's `format` files at start, not hardcoded.
+- In-kernel filters keep block/xfs events to tracked devices only. Process lookups (`/proc`) happen only for tasks
+  that end up in an emitted access or a non-noise exec, not for every FUSE request. docker.sock is queried only on an unknown container id.
+- State file is written hourly only if something changed, and only to a non-rotational pool.
+- The page refreshes only while its tab is visible.
+- `/api/state` reports the daemon's own CPU seconds (`cpu_s`) so the cost is visible. Target on a 4-core N-series
+  box: under 0.5 % of one core when the array is idle (~600 FUSE requests/s); idle figure still to be measured.
+
+## Persistence
+
+`state.json`, top-level keys (`transitions`, `wakes`, `notes`, `wake_seq`, `last_seen`) and
+unknown fields are preserved, so older state files keep loading (the page renders the older `attribution` shape too). Temp file + rename.
+`DATA_DIR` default: `/mnt/<first non-rotational pool in disks.ini>/appdata/spinuptracer`. Paths under `/mnt/user` or
+`/mnt/disk<N>` are refused (they can touch array disks). With no usable pool, state lives in memory only until the user sets a directory (the flash drive is not written to).
+
+## Daemon and API
+
+`spinuptracerd` — Go, standard library only, `CGO_ENABLED=0 GOOS=linux GOARCH=amd64`. Runs as root, listens on the
+unix socket `/var/run/spinuptracer.sock` (0600), no TCP. The API is served by a ~100-line HTTP/1.0 handler
+(`internal/httpd`) instead of `net/http`, and docker names are fetched with a raw request: dropping `net/http` and
+`regexp` took the stripped binary from 7.6 MB to 3.7 MB.
+
+| | |
+|---|---|
+| `GET /api/state` | `{now, uptime_s, cpu_s, paused, paused_until, trace_ok, trace_lag_s, fuse_tracepoints, events, disks:{name:{state, since, reads, writes, type}}, wakes_total}` |
+| `GET /api/wakes?disk=&since=&limit=` | `{wakes:[...]}` newest first |
+| `GET /api/wakes/<id>` | one record |
+| `GET /api/stats?days=7` | `{stats:{disk:{date:{asleep_min, awake_min, asleep_pct, wakes, sleeps, longest_sleep_min}}}}` |
+| `GET /api/notes` | |
+| `POST /api/pause?minutes=N`, `POST /api/resume`, `POST /api/note?text=&minutes=` | |
+
+Wake record: `{id, t, observed, disk, paused, reads, writes, had_io, note, expected, attribution}` with
+`attribution = {trigger: Access|null, clients:[{proc, container, cmd, via, kernel, ops:{name:count}, n, read_kb, write_kb}], files:[{dev, ino, path, rw, n}], dirtiers:[same as clients], execs:[{exe, container, n}], block_kb:{R, W}}`
+(`null` while paused). `clients` sorted trigger first, then by count.
+
+## Plugin (`plugin/`)
+
+- `spinuptracer.plg`: install/remove; package `spinuptracer-<version>.txz` unpacks to `/usr/local/emhttp/plugins/spinuptracer/` (binary included).
+- `event/disks_mounted` starts, `event/unmounting_disks` stops, via `scripts/rc.spinuptracer start|stop|restart|status`
+  (pid file; stops only what it started). No watchdog loops.
+- `SpinupTracer.page` under Tools: disk cards + tracing health, recent wake-ups, sleep share per day, pause/resume, and the two settings.
+- `api.php`: relays the table above to the socket (path whitelist + parameter validation); POST protected by Unraid's `csrf_token`.
+- Settings (`/boot/config/plugins/spinuptracer/spinuptracer.cfg`): `SERVICE=enable|disable`, `DATA_DIR`.
+- `build.sh`: compile, package, fill the checksum into the plg; output in `dist/`.
+
+## Not doing (until someone needs it)
+
+File-level events on ZFS/btrfs array disks (block layer and direct access still work), LUKS specifics, SMB/NFS
+client addresses, dashboard tile, translations, Community Apps listing, CI, arming tracing only while a disk is asleep.
+
+## Work split
+
+| Package | Content | Depends on |
+|---|---|---|
+| `internal/trace` | `ParseLine`; tracefs instance setup / filters / on-off / cleanup; non-blocking drain; self-test | `event.go` (fixed) |
+| `internal/attrib` | `Correlator`; real `Resolver`; fd-based path lookup | `event.go`, `access.go` (fixed) |
+| `internal/monitor` | disk list, sampling, wakes, stats, persistence, HTTP API | `access.go` |
+| `plugin/`, `build.sh`, `README.md` | above | API table |
+| `cmd/spinuptracerd` | wiring; install and measure on a real box | all |

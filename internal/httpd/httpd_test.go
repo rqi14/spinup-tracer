@@ -1,0 +1,96 @@
+package httpd
+
+import (
+	"io"
+	"net"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+)
+
+var echo Handler = func(method, path string, q url.Values) (int, []byte) {
+	if path == "/missing" {
+		return 404, []byte(`{"error":"not found"}`)
+	}
+	return 200, []byte(`{"m":"` + method + `","p":"` + path + `","x":"` + q.Get("x") + `"}`)
+}
+
+// roundTrip feeds raw bytes through ServeConn over an in-memory pipe and returns everything written back.
+func roundTrip(t *testing.T, raw string) string {
+	t.Helper()
+	cl, sv := net.Pipe()
+	go ServeConn(sv, echo)
+	cl.SetDeadline(time.Now().Add(3 * time.Second))
+	go func() { io.WriteString(cl, raw) }()
+	b, _ := io.ReadAll(cl)
+	cl.Close()
+	return string(b)
+}
+
+func TestRequests(t *testing.T) {
+	cases := []struct{ name, raw, want string }{
+		{"php style HTTP/1.0 with Content-Length 0", "POST /api/pause?x=a%20b HTTP/1.0\r\nHost: spinuptracer\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+			`HTTP/1.0 200 OK`},
+		{"curl style HTTP/1.1", "GET /api/state HTTP/1.1\r\nHost: localhost\r\nUser-Agent: curl/8\r\nAccept: */*\r\n\r\n", `HTTP/1.0 200 OK`},
+		{"handler status passes through", "GET /missing HTTP/1.0\r\n\r\n", `HTTP/1.0 404 Not Found`},
+		{"body rejected", "POST /x HTTP/1.0\r\nContent-Length: 5\r\n\r\nhello", `HTTP/1.0 400 Bad Request`},
+		{"chunked rejected", "POST /x HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n", `HTTP/1.0 400 Bad Request`},
+		{"garbage", "hello\r\n\r\n", `HTTP/1.0 400 Bad Request`},
+		{"relative target", "GET api HTTP/1.0\r\n\r\n", `HTTP/1.0 400 Bad Request`},
+		{"bad query", "GET /x?a=%zz HTTP/1.0\r\n\r\n", `HTTP/1.0 400 Bad Request`},
+		{"header without colon", "GET /x HTTP/1.0\r\nbad\r\n\r\n", `HTTP/1.0 400 Bad Request`},
+		{"oversized headers", "GET /x HTTP/1.0\r\nX: " + strings.Repeat("a", 9000) + "\r\n\r\n", `HTTP/1.0 400 Bad Request`},
+	}
+	for _, c := range cases {
+		got := roundTrip(t, c.raw)
+		if !strings.HasPrefix(got, c.want) {
+			t.Errorf("%s: got %q", c.name, got)
+		}
+		if !strings.Contains(got, "Content-Type: application/json") || !strings.Contains(got, "Connection: close") {
+			t.Errorf("%s: missing headers in %q", c.name, got)
+		}
+	}
+	got := roundTrip(t, "POST /api/pause?x=a%20b HTTP/1.0\r\nContent-Length: 0\r\n\r\n")
+	if !strings.HasSuffix(got, `{"m":"POST","p":"/api/pause","x":"a b"}`) || !strings.Contains(got, "Content-Length: 39\r\n") {
+		t.Errorf("body/length: %q", got)
+	}
+}
+
+func TestIncompleteRequestTimesOutOrCloses(t *testing.T) {
+	cl, sv := net.Pipe()
+	done := make(chan struct{})
+	go func() { ServeConn(sv, echo); close(done) }()
+	io.WriteString(cl, "GET /x HTTP/1.0\r\n") // never finishes the headers
+	cl.Close()                                // client gives up
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("handler did not return after the client closed")
+	}
+}
+
+// Real listener: a unix socket where the platform supports it (Linux), else loopback TCP.
+func TestServeOverRealListener(t *testing.T) {
+	ln, err := net.Listen("unix", t.TempDir()+"/t.sock")
+	netw := "unix"
+	if err != nil {
+		ln, err = net.Listen("tcp", "127.0.0.1:0")
+		netw = "tcp"
+		if err != nil {
+			t.Skip(err)
+		}
+	}
+	defer ln.Close()
+	go Serve(ln, echo)
+	c, err := net.Dial(netw, ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	io.WriteString(c, "GET /api/state?x=1 HTTP/1.0\r\n\r\n")
+	b, _ := io.ReadAll(c)
+	if !strings.Contains(string(b), `"x":"1"`) {
+		t.Errorf("%s (%s): %q", netw, ln.Addr(), b)
+	}
+}

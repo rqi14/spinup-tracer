@@ -1,0 +1,168 @@
+Menu="UNRAID-OS"
+Title="Spinup Tracer"
+Tag="hdd-o"
+Markdown="false"
+---
+<?php
+$st_cfg = parse_plugin_cfg('spinuptracer');
+$st_service = $st_cfg['SERVICE'] ?? 'enable';
+$st_data = $st_cfg['DATA_DIR'] ?? '';
+?>
+<style>
+.dw-cards{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}
+.dw-card{border:1px solid rgba(128,128,128,.45);border-radius:6px;padding:8px 14px;min-width:150px}
+.dw-mut{opacity:.65}
+.dw-tag{border:1px solid rgba(128,128,128,.5);border-radius:4px;padding:0 5px;margin-left:4px;font-size:.9em}
+.dw-warn{border:1px solid;border-radius:6px;padding:8px 12px;margin:10px 0}
+table.dw-t{width:100%;border-collapse:collapse}
+table.dw-t th,table.dw-t td{text-align:left;vertical-align:top;padding:4px 8px;border-bottom:1px solid rgba(128,128,128,.3)}
+.dw-path{word-break:break-all}
+</style>
+
+<div id="dw-err" class="dw-warn red-text" hidden></div>
+<div id="dw-fuse" class="dw-warn orange-text" hidden>
+Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoints). On this kernel only sleep/wake state and direct disk access are recorded.
+</div>
+
+<h3>Disks <span id="dw-paused" class="dw-mut"></span></h3>
+<div id="dw-cards" class="dw-cards"></div>
+<p>
+<input type="button" value="Pause 30 min" onclick="dwAct('pause',{minutes:30})">
+<input type="button" value="Pause 2 h" onclick="dwAct('pause',{minutes:120})">
+<input type="button" value="Resume" onclick="dwAct('resume')">
+<span class="dw-mut">Pausing only stops the "who woke it" tracing; asleep/awake state is still recorded. Resumes automatically.</span>
+</p>
+
+<h3>Recent wake-ups</h3>
+<table class="dw-t" id="dw-wakes"></table>
+
+<h3>Sleep share per day</h3>
+<table class="dw-t" id="dw-stats"></table>
+
+<h3>Settings</h3>
+<form name="spinuptracer_settings" method="POST" action="/update.php" target="progressFrame">
+<input type="hidden" name="#file" value="spinuptracer/spinuptracer.cfg">
+<input type="hidden" name="#command" value="/usr/local/emhttp/plugins/spinuptracer/scripts/rc.spinuptracer">
+<input type="hidden" name="#arg[1]" value="restart">
+<dl>
+<dt>Enable Spinup Tracer:</dt>
+<dd><select name="SERVICE" size="1" class="narrow">
+<?=mk_option($st_service, "disable", "No")?>
+<?=mk_option($st_service, "enable", "Yes")?>
+</select></dd>
+<dt>Data directory:</dt>
+<dd><input type="text" name="DATA_DIR" class="wide" maxlength="255" value="<?=htmlspecialchars($st_data, ENT_QUOTES)?>" placeholder="/mnt/&lt;ssd pool&gt;/appdata/spinuptracer"></dd>
+</dl>
+<blockquote class="inline_help">
+Where history is stored. Leave empty to use appdata/spinuptracer on the first non-rotational pool. /mnt/user/* and /mnt/disk* are refused so the array disks are never touched. With no usable pool, history is written to the flash drive only when the service stops.
+</blockquote>
+<input type="submit" name="#apply" value="Apply"><input type="button" value="Done" onclick="done()">
+</form>
+
+<script>
+(function(){
+var API='/plugins/spinuptracer/api.php', timer=null, busy=false;
+function E(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+// Times are shown in the server's time zone, like the rest of the Unraid UI, not the browser's.
+var ST_TZ=<?=json_encode($var['timeZone'] ?? date_default_timezone_get())?>;
+function F(t){return t?new Date(t*1000).toLocaleString([],{timeZone:ST_TZ,month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}):'-'}
+function tag(s){return s?'<span class="dw-tag">'+E(s)+'</span>':''}
+function mut(s){return '<span class="dw-mut">'+s+'</span>'}
+
+function call(path,params,method){
+  var q='path='+encodeURIComponent(path);
+  for(var k in (params||{})) q+='&'+encodeURIComponent(k)+'='+encodeURIComponent(params[k]);
+  var h={};
+  if(method==='POST') h['X-CSRF-Token']=(typeof csrf_token!=='undefined')?csrf_token:'';
+  return fetch(API+'?'+q,{method:method||'GET',headers:h,credentials:'same-origin',cache:'no-store'}).then(function(r){
+    return r.json().catch(function(){return {error:'HTTP '+r.status}}).then(function(j){
+      if(!r.ok) throw new Error(j.error||('HTTP '+r.status)); return j;});
+  });
+}
+window.dwAct=function(what,params){call('/api/'+what,params,'POST').then(load,showErr)};
+function showErr(e){var d=document.getElementById('dw-err');d.textContent='Spinup Tracer: '+(e&&e.message||e);d.hidden=false}
+
+function chain(p){return (p&&p.length)?E(p.join(' \u2190 ')):''}
+function opsStr(ops){return Object.keys(ops||{}).map(function(k){return E(k)+'&times;'+E(ops[k])}).join(' ')}
+function clientHtml(c){
+  var bits=[];
+  if(c.n!=null) bits.push(E(c.n)+' req');
+  else if(c.total!=null) bits.push('hits '+E(c.hits)+'/'+E(c.total));   // old-format record
+  if(c.read_kb) bits.push('R '+E(c.read_kb)+' KB');
+  if(c.write_kb) bits.push('W '+E(c.write_kb)+' KB');
+  var via=c.via||(c.kernel?'kernel':'');
+  return E(c.proc||'?')+tag(c.container)+(via?tag(via):'')+'<br>'+mut(E(c.cmd||'')+(c.cmd?' ':'')+opsStr(c.ops)+(bits.length?' ['+bits.join(', ')+']':''))
+    +(c.parents&&c.parents.length?'<br>'+mut('started by '+chain(c.parents)):'');
+}
+function who(x){
+  if(x.paused) return mut('tracing paused, not attributed');
+  var a=x.attribution||{}, cl=a.clients||[], h='';
+  // New records carry a one-sentence root cause; the per-process details go beneath it in muted text.
+  var head=a.summary?'<b>'+E(a.summary)+'</b><br>':'';
+  if(head&&!cl.length&&!(a.dirtiers||[]).length&&(a.execs||[]).length)
+    return head+a.execs.slice(0,3).map(function(e){return mut(E(e.exe)+(e.container?' ['+E(e.container)+']':'')+(e.parents&&e.parents.length?' \u2190 '+chain(e.parents):''))}).join('<br>');
+  if(head&&!cl.length) return head;
+  if(cl.length){
+    h=head+cl.slice(0,3).map(clientHtml).join('<br>');
+    if(cl.length>3) h+='<br>'+mut('+'+(cl.length-3)+' more');
+    var first=cl[0], dirt=a.dirtiers||[];
+    if((first.kernel||first.via==='kernel')&&dirt.length)
+      h+='<br>'+mut('write-back; dirtied by:')+'<br>'+dirt.slice(0,3).map(clientHtml).join('<br>');
+    return h;
+  }
+  var ex=a.execs||[];
+  if(ex.length) return mut('no data I/O; programs started just before:')+'<br>'+ex.slice(0,3).map(function(e){return E(e.exe)+tag(e.container)}).join('<br>');
+  if(x.legacy) return mut('imported from the old log, no attribution recorded');
+  return mut('not captured');
+}
+function files(x){
+  var a=x.attribution||{};
+  var f=(a.files||[]).slice(0,3).map(function(i){
+    return '<span class="dw-path">'+(i.path?E(i.path):i.name?E(i.name):i.ino?'inode '+E(i.ino):'')+'</span>'+(i.rw?tag(i.rw):'')});
+  if(!f.length) f=(a.inodes||[]).slice(0,3).map(function(i){return 'inode '+E(i.ino)});   // old-format record
+  return f.join('<br>');
+}
+function wakeRow(x){
+  var a=x.attribution||{}, b=a.block_kb;
+  return '<tr><td>'+F(x.t)+'<td>'+E(x.disk)+'<td>'+(x.reads==null?'-':E(x.reads)+' / '+E(x.writes))+(b?'<br>'+mut('blk R '+E(b.R)+' W '+E(b.W)+' KB'):'')
+   +'<td>'+who(x)+(x.note?'<br>'+tag(x.note):'')+'<td>'+files(x);
+}
+
+function render(s,w,t){
+  var d=document;
+  d.getElementById('dw-err').hidden=true;
+  d.getElementById('dw-fuse').hidden=s.fuse_tracepoints!==false;
+  d.getElementById('dw-paused').textContent=s.paused?'(tracing paused until '+F(s.paused_until)+')':'';
+  var h=Object.keys(s.disks||{}).sort().map(function(n){
+    var k=s.disks[n], asleep=k.state==='asleep';
+    return '<div class="dw-card"><b>'+E(n)+'</b> '+mut(E(k.type||''))+'<br><span class="'+(asleep?'green-text':k.state==='awake'?'orange-text':'')+'">'+(asleep?'asleep':k.state==='awake'?'awake':'unknown')+'</span> '+mut('since '+F(k.since))+'<br>'+(k.reads==null?'':mut(E(k.reads)+' R / '+E(k.writes)+' W'))+'</div>';
+  }).join('');
+  var lag=s.trace_lag_s;
+  h+='<div class="dw-card"><b>Tracing</b><br><span class="'+(s.trace_ok?'green-text':'red-text')+'">'+(s.trace_ok?'working':'not working')+'</span><br>'
+    +mut('lag '+E(lag==null?'?':Number(lag).toFixed(1))+' s, '+E(s.events)+' events')+'<br>'+mut('daemon CPU '+(s.cpu_s!=null&&s.uptime_s>0?(100*s.cpu_s/s.uptime_s).toFixed(2)+'% avg':'?'))+'</div>';
+  d.getElementById('dw-cards').innerHTML=h;
+  d.getElementById('dw-wakes').innerHTML='<tr><th>Time<th>Disk<th>Reads / writes<th>Who<th>File</tr>'
+    +((w.wakes||[]).map(wakeRow).join('')||'<tr><td colspan=5>'+mut('none yet'));
+  var st=t.stats||{}, disks=Object.keys(st).sort();
+  var days=Object.keys(disks.reduce(function(m,k){Object.keys(st[k]).forEach(function(x){m[x]=1});return m},{})).sort().reverse();
+  var th='<tr><th>Day'+disks.map(function(k){return '<th>'+E(k)}).join('')+'</tr>';
+  d.getElementById('dw-stats').innerHTML=th+days.map(function(day){
+    return '<tr><td>'+E(day)+disks.map(function(k){var r=st[k][day];return '<td>'+(r?'asleep '+E(r.asleep_pct)+'% '+mut('('+E(r.wakes)+' wake-ups)'):'-')}).join('');
+  }).join('');
+}
+
+function load(){
+  if(busy) return; busy=true;
+  Promise.all([call('/api/state'),call('/api/wakes',{limit:40}),call('/api/stats',{days:7})])
+    .then(function(r){render(r[0],r[1],r[2])},showErr)
+    .then(function(){busy=false});
+}
+// Poll only while the tab is visible; nothing runs while it is hidden.
+function tick(){timer=null; if(document.visibilityState==='visible'){load(); timer=setTimeout(tick,15000)}}
+document.addEventListener('visibilitychange',function(){
+  if(timer){clearTimeout(timer);timer=null}
+  if(document.visibilityState==='visible') tick();
+});
+tick();
+})();
+</script>

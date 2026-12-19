@@ -1,0 +1,4 @@
+#!/bin/bash
+# Array stopping: stop the daemon so it saves its state before the disks go away.
+/usr/local/emhttp/plugins/spinuptracer/scripts/rc.spinuptracer stop >/dev/null 2>&1
+exit 0

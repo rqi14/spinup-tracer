@@ -1,0 +1,79 @@
+#!/bin/bash
+# Usage: rc.spinuptracer start|stop|restart|status
+# No loops or watchdogs: the daemon is the only long-running process.
+
+PLUGIN=spinuptracer
+BIN=/usr/local/emhttp/plugins/$PLUGIN/spinuptracerd
+PIDFILE=/var/run/$PLUGIN.pid
+SOCK=/var/run/$PLUGIN.sock
+CFG=/boot/config/plugins/$PLUGIN/$PLUGIN.cfg
+[ -f "$CFG" ] || CFG=/usr/local/emhttp/plugins/$PLUGIN/default.cfg
+
+# Read KEY="value" without sourcing the file.
+cfgval() { sed -n "s/^$1=\"\(.*\)\"[[:space:]]*\$/\1/p" "$CFG" 2>/dev/null | tail -n1; }
+
+# Print the daemon pid if the pid file points at a live process running our binary.
+running_pid() {
+	local pid exe
+	pid=$(cat "$PIDFILE" 2>/dev/null)
+	[[ $pid =~ ^[0-9]+$ ]] || return 1
+	exe=$(readlink "/proc/$pid/exe" 2>/dev/null) || return 1
+	exe=${exe% (deleted)}   # binary may have been replaced by an upgrade
+	[ "$exe" = "$BIN" ] || return 1
+	echo "$pid"
+}
+
+do_start() {
+	if [ "$(cfgval SERVICE)" != "enable" ]; then
+		echo "spinuptracer is disabled (SERVICE != enable)"
+		return 0
+	fi
+	if running_pid >/dev/null; then
+		echo "spinuptracer already running"
+		return 0
+	fi
+	if [ ! -x "$BIN" ]; then
+		echo "spinuptracer: $BIN missing or not executable" >&2
+		return 1
+	fi
+	rm -f "$PIDFILE"
+	ST_DATA=$(cfgval DATA_DIR)
+	export ST_DATA
+	export ST_SOCKET="$SOCK"
+	# Detached: own session, stdin/stdout/stderr off the caller; output goes to syslog.
+	# logger must not inherit our stdout: a caller reading it through a pipe (the plugin manager) would wait forever.
+	setsid "$BIN" </dev/null > >(logger -t spinuptracer >/dev/null 2>&1) 2>&1 &
+	echo $! > "$PIDFILE"
+	sleep 0.5
+	if running_pid >/dev/null; then
+		echo "spinuptracer started"
+	else
+		rm -f "$PIDFILE"
+		echo "spinuptracer failed to start (see syslog)" >&2
+		return 1
+	fi
+}
+
+do_stop() {
+	local pid i
+	pid=$(running_pid) || { rm -f "$PIDFILE"; echo "spinuptracer not running"; return 0; }
+	kill -TERM "$pid"
+	for ((i = 0; i < 50; i++)); do   # up to 10 s; the daemon saves state on SIGTERM
+		kill -0 "$pid" 2>/dev/null || break
+		sleep 0.2
+	done
+	if kill -0 "$pid" 2>/dev/null; then
+		echo "spinuptracer (pid $pid) did not exit within 10 s" >&2
+		return 1
+	fi
+	rm -f "$PIDFILE"
+	echo "spinuptracer stopped"
+}
+
+case "$1" in
+	start)   do_start ;;
+	stop)    do_stop ;;
+	restart) do_stop && do_start ;;
+	status)  if pid=$(running_pid); then echo "spinuptracer running (pid $pid)"; else echo "spinuptracer not running"; exit 3; fi ;;
+	*)       echo "Usage: $(basename "$0") start|stop|restart|status"; exit 1 ;;
+esac

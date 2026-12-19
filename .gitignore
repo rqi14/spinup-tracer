@@ -1,0 +1,32 @@
+# Build output (release artefacts are attached to GitHub releases, not committed)
+dist/
+*.txz
+*.tgz
+/spinuptracerd
+spinuptracerd
+!cmd/spinuptracerd/
+
+# Go
+*.test
+*.out
+*.prof
+coverage.*
+cover.out
+# vendor/ is not used (standard library only)
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Local reference material, environment, scratch
+.ref/
+.env
+.env.*
+*.local
+tmp/
+.tmp/
