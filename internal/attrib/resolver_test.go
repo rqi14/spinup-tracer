@@ -306,3 +306,146 @@ func TestNodeTableCapAndAging(t *testing.T) {
 		t.Fatalf("%+v", p)
 	}
 }
+
+func TestContainerFromShimID(t *testing.T) {
+	root := t.TempDir()
+	fakeProc(t, root, 250, 1, "/usr/bin/containerd-shim-runc-v2\x00-namespace\x00moby\x00-id\x00"+dockerID+"\x00-address\x00/run/containerd/containerd.sock\x00", "containerd-shim", "0::/\n", 0)
+	r := NewProcResolver(root, "")
+	r.names[dockerID] = "indexer"
+	// runc's init stage (re-exec of itself) and the container's sh are gone, and so is head
+	r.NoteFork(250, 260, "runc")
+	r.NoteExec(260, "/proc/self/fd/6")
+	r.NoteFork(260, 270, "runc")
+	r.NoteExec(270, "/bin/sh")
+	r.NoteFork(270, 300, "sh")
+	r.NoteExec(300, "/usr/bin/head")
+	p := r.Lookup(300, "")
+	if p.Container != "indexer" || p.Comm != "head" {
+		t.Fatalf("%+v", p)
+	}
+	if strings.Join(p.Parents, "|") != "/bin/sh" {
+		t.Fatalf("runtime noise not filtered: %v", p.Parents)
+	}
+	// lenient parsing, and no id: no container
+	if shimID([]byte("shim\x00-id="+dockerID+"\x00")) != dockerID || shimID([]byte("shim\x00-id\x00short\x00")) != "" {
+		t.Fatal("shimID")
+	}
+}
+
+func TestRuntimeNoise(t *testing.T) {
+	for _, l := range []string{"/proc/self/fd/6", "runc:[2:INIT]", "/usr/bin/runc init", "runc"} {
+		if !runtimeNoise(l) {
+			t.Errorf("%q should be noise", l)
+		}
+	}
+	if runtimeNoise("/bin/sh -c runc.sh") || runtimeNoise("/usr/bin/runcheck") {
+		t.Error("false positive")
+	}
+}
+
+func TestContainerInheritedThroughTable(t *testing.T) {
+	root := t.TempDir()
+	fakeProc(t, root, 270, 1, "/bin/sh\x00", "sh", dockerCg, 0)
+	r := NewProcResolver(root, "")
+	r.names[dockerID] = "indexer"
+	if p := r.Lookup(270, "sh"); p.Container != "indexer" { // resolved while alive
+		t.Fatalf("%+v", p)
+	}
+	r.NoteFork(270, 300, "sh")
+	r.NoteFork(300, 301, "sh")
+	r.NoteExec(301, "/usr/bin/head")
+	os.RemoveAll(filepath.Join(root, "270")) // everything is gone now
+	if p := r.Lookup(301, ""); p.Container != "indexer" {
+		t.Fatalf("inherited at fork: %+v", p)
+	}
+	// a dead ancestor that was resolved alive after its child forked still counts
+	r.NoteFork(999, 400, "x")
+	r.noteCont(999, 1, "other")
+	r.NoteExec(400, "/bin/true")
+	if p := r.Lookup(400, ""); p.Container != "other" {
+		t.Fatalf("learned from ancestor: %+v", p)
+	}
+}
+
+// fakeDirTree makes <root>/<tid>/{fd/N, fdinfo/N, cwd} as plain files/dirs and fakes readlink and st_dev.
+func fakeDirTree(t *testing.T, root string, tid int, fds map[int]string, isDir map[int]bool, cwd string, devOf map[string]uint32) {
+	t.Helper()
+	base := filepath.Join(root, strconv.Itoa(tid))
+	os.MkdirAll(filepath.Join(base, "fd"), 0o755)
+	os.MkdirAll(filepath.Join(base, "fdinfo"), 0o755)
+	os.MkdirAll(filepath.Join(base, "cwd"), 0o755)
+	links := map[string]string{filepath.Join(base, "cwd"): cwd}
+	for n, target := range fds {
+		s := strconv.Itoa(n)
+		os.WriteFile(filepath.Join(base, "fd", s), nil, 0o644)
+		fl := "0100000"
+		if isDir[n] {
+			fl = "02200000"
+		}
+		os.WriteFile(filepath.Join(base, "fdinfo", s), []byte("pos:\t0\nflags:\t"+fl+"\nmnt_id:\t5\n"), 0o644)
+		links[filepath.Join(base, "fd", s)] = target
+	}
+	oldL, oldD := readLink, devInoOf
+	t.Cleanup(func() { readLink, devInoOf = oldL, oldD })
+	readLink = func(p string) (string, error) {
+		if v, ok := links[p]; ok {
+			return v, nil
+		}
+		return "", os.ErrNotExist
+	}
+	devInoOf = func(fi os.FileInfo) (uint32, uint64, bool) {
+		n, ok := devOf[fi.Name()]
+		return n, 1, ok
+	}
+}
+
+func TestDirOfDirectScan(t *testing.T) {
+	root := t.TempDir()
+	fakeDirTree(t, root, 900,
+		map[int]string{
+			3: "/mnt/disk2/a", 5: "/mnt/disk2/a/b", 7: "/mnt/disk2/a/f.txt", // 7 is a file
+			8: "/mnt/disk1/x", // directory on another device
+			9: "/mnt/user/y",  // user share: must be skipped without a stat
+		},
+		map[int]bool{3: true, 5: true, 8: true, 9: true},
+		"/mnt/disk2", map[string]uint32{"3": dev91, "5": dev91, "7": dev91, "8": 9<<20 | 2, "9": dev91, "cwd": dev91})
+	r := NewProcResolver(root, "")
+	if got := r.DirOf(900, dev91); got != "/mnt/disk2/a/b" {
+		t.Fatalf("highest dir fd on the device should win: %q", got)
+	}
+	// without any directory fd the cwd is used
+	root2 := t.TempDir()
+	fakeDirTree(t, root2, 901, map[int]string{4: "/mnt/disk2/f"}, nil, "/mnt/disk2/work", map[string]uint32{"4": dev91, "cwd": dev91})
+	if got := NewProcResolver(root2, "").DirOf(901, dev91); got != "/mnt/disk2/work" {
+		t.Fatalf("cwd fallback: %q", got)
+	}
+	// cwd on another device: nothing
+	root3 := t.TempDir()
+	fakeDirTree(t, root3, 902, nil, nil, "/root", map[string]uint32{"cwd": 9<<20 | 7})
+	if got := NewProcResolver(root3, "").DirOf(902, dev91); got != "" {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestDirOfUserShareClient(t *testing.T) {
+	root := t.TempDir()
+	fakeDirTree(t, root, 500,
+		map[int]string{3: "/mnt/user/Media", 4: "/mnt/user/Media/Shows", 6: "/mnt/disk1/x", 7: "/mnt/user/Media/f.mkv"},
+		map[int]bool{3: true, 4: true, 6: true},
+		"/mnt/user/Media/cwd", nil) // no stat is allowed, so no st_dev either
+	r := NewProcResolver(root, "")
+	if got := r.DirOf(500, 0); got != "/mnt/user/Media/Shows" {
+		t.Fatalf("%q", got)
+	}
+	// cwd fallback, but only under /mnt/user
+	root2 := t.TempDir()
+	fakeDirTree(t, root2, 501, nil, nil, "/mnt/user/Media/cwd", nil)
+	if got := NewProcResolver(root2, "").DirOf(501, 0); got != "/mnt/user/Media/cwd" {
+		t.Fatalf("%q", got)
+	}
+	root3 := t.TempDir()
+	fakeDirTree(t, root3, 502, nil, nil, "/home/user", nil)
+	if got := NewProcResolver(root3, "").DirOf(502, 0); got != "" {
+		t.Fatalf("%q", got)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -35,11 +36,16 @@ type procEnt struct {
 type node struct {
 	ppid      int
 	comm, exe string
+	cont      string // container, when known: inherited at fork, or learned while the process was alive
 	exp       time.Time
 }
 type pathKey struct {
 	dev uint32
 	ino uint64
+}
+type dirKey struct {
+	tid int
+	dev uint32
 }
 type pathEnt struct {
 	path string
@@ -58,6 +64,7 @@ type ProcResolver struct {
 	names     map[string]string // docker container id -> name
 	lastFetch time.Time
 	paths     map[pathKey]pathEnt
+	dirs      map[dirKey]pathEnt
 	scanSec   int64
 	scans     int
 }
@@ -71,6 +78,7 @@ func NewProcResolver(procRoot, dockerSock string) *ProcResolver {
 		nodes: map[int]node{},
 		names: map[string]string{},
 		paths: map[pathKey]pathEnt{},
+		dirs:  map[dirKey]pathEnt{},
 	}
 }
 
@@ -108,8 +116,23 @@ func (r *ProcResolver) NoteFork(parent, child int, childComm string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	capMap(r.nodes, nodeCap, func(n node) bool { return now.After(n.exp) })
-	r.nodes[child] = node{ppid: parent, comm: childComm, exp: now.Add(nodeTTL)}
+	r.nodes[child] = node{ppid: parent, comm: childComm, cont: r.nodes[parent].cont, exp: now.Add(nodeTTL)}
 	delete(r.cache, child) // pid reuse: drop what we knew about the previous owner
+}
+
+// noteCont remembers a container learned while pid was alive, so a descendant that outlives it still gets one.
+func (r *ProcResolver) noteCont(pid, ppid int, cont string) {
+	if cont == "" {
+		return
+	}
+	r.mu.Lock()
+	n, ok := r.nodes[pid]
+	if !ok {
+		n.ppid = ppid
+	}
+	n.cont, n.exp = cont, r.now().Add(nodeTTL)
+	r.nodes[pid] = n
+	r.mu.Unlock()
 }
 
 func (r *ProcResolver) Lookup(tid int, comm string) Proc {
@@ -179,7 +202,7 @@ func (r *ProcResolver) read(tid int, comm string) Proc {
 		if !ok {
 			return p
 		}
-		p.Cmd = n.exe
+		p.Cmd, p.Container = n.exe, n.cont
 		if unknown {
 			p.Comm = n.comm // stale (the parent's name until exec), so exe wins below
 			if n.exe != "" {
@@ -187,7 +210,11 @@ func (r *ProcResolver) read(tid int, comm string) Proc {
 			}
 		}
 		// The dead process's cgroup is unreadable; its nearest living ancestor is in the same container.
-		p.Parents, p.Container = r.ancestry(n.ppid, p.Cmd, true)
+		var c string
+		p.Parents, c = r.ancestry(n.ppid, p.Cmd, p.Container == "")
+		if p.Container == "" {
+			p.Container = c
+		}
 		return p
 	}
 	cmd := cmdString(raw)
@@ -205,6 +232,7 @@ func (r *ProcResolver) read(tid int, comm string) Proc {
 		if cg, err := os.ReadFile(filepath.Join(dir, "cgroup")); err == nil {
 			p.Container = r.container(string(cg))
 		}
+		r.noteCont(tid, ppid, p.Container)
 		if ok {
 			p.Parents, _ = r.ancestry(ppid, p.Cmd, false)
 		}
@@ -214,6 +242,34 @@ func (r *ProcResolver) read(tid int, comm string) Proc {
 
 func isShim(name string) bool {
 	return strings.HasPrefix(name, "containerd-shim") || name == "conmon" || name == "runc"
+}
+
+// runtimeNoise: runc's re-exec of itself and its init stage say nothing about who started the work.
+func runtimeNoise(label string) bool {
+	first, _, _ := strings.Cut(label, " ")
+	return strings.HasPrefix(label, "/proc/self/fd/") || strings.HasPrefix(first, "runc:") || filepath.Base(first) == "runc"
+}
+
+// shimID finds the container id in a containerd shim's argv. UNVERIFIED on a real box: containerd-shim-runc-v2
+// is started as "-namespace moby -id <64 hex> -address ...", so any element after "-id" (or "-id=<id>") that
+// looks like a 64-hex id is taken.
+func shimID(raw []byte) string {
+	args := strings.Split(string(raw), "\x00")
+	for i, a := range args {
+		id := ""
+		switch {
+		case (a == "-id" || a == "--id") && i+1 < len(args):
+			id = args[i+1]
+		case strings.HasPrefix(a, "-id="):
+			id = a[4:]
+		case strings.HasPrefix(a, "--id="):
+			id = a[5:]
+		}
+		if len(id) == 64 && isHex(id) {
+			return id
+		}
+	}
+	return ""
 }
 
 // ancestry walks up from pid (the task's parent), nearest first. A live ancestor is read from /proc;
@@ -236,6 +292,11 @@ func (r *ProcResolver) ancestry(pid int, self string, wantContainer bool) (paren
 				comm = strings.TrimSpace(string(b))
 			}
 			if isShim(comm) {
+				if wantContainer {
+					if id := shimID(raw); id != "" {
+						container = r.dockerName(id)
+					}
+				}
 				break
 			}
 			label, next = cmdString(raw), ppid
@@ -247,6 +308,7 @@ func (r *ProcResolver) ancestry(pid int, self string, wantContainer bool) (paren
 				if cg, err := os.ReadFile(filepath.Join(dir, "cgroup")); err == nil {
 					container = r.container(string(cg))
 				}
+				r.noteCont(pid, ppid, container)
 			}
 		} else {
 			r.mu.Lock()
@@ -266,9 +328,12 @@ func (r *ProcResolver) ancestry(pid int, self string, wantContainer bool) (paren
 			if isShim(name) {
 				break
 			}
+			if wantContainer && n.cont != "" {
+				wantContainer, container = false, n.cont
+			}
 			next = n.ppid
 		}
-		if label = trunc(label, parentLen); label != "" && label != prev {
+		if label = trunc(label, parentLen); label != "" && label != prev && !runtimeNoise(label) {
 			parents = append(parents, label)
 			prev = label
 		}
@@ -403,14 +468,10 @@ func (r *ProcResolver) PathOf(serverTID int, dev uint32, ino uint64) string {
 		r.mu.Unlock()
 		return e.path
 	}
-	if sec := now.Unix(); sec != r.scanSec {
-		r.scanSec, r.scans = sec, 0
-	}
-	if r.scans >= maxScansPerSec {
+	if !r.scanBudget(now) {
 		r.mu.Unlock()
 		return ""
 	}
-	r.scans++
 	r.mu.Unlock()
 
 	p := r.scanFDs(serverTID, dev, ino)
@@ -422,6 +483,15 @@ func (r *ProcResolver) PathOf(serverTID int, dev uint32, ino uint64) string {
 	r.paths[k] = pathEnt{p, now.Add(pathTTL)}
 	r.mu.Unlock()
 	return p
+}
+
+// scanBudget caps fd scans per second (r.mu held).
+func (r *ProcResolver) scanBudget(now time.Time) bool {
+	if sec := now.Unix(); sec != r.scanSec {
+		r.scanSec, r.scans = sec, 0
+	}
+	r.scans++
+	return r.scans <= maxScansPerSec
 }
 
 func (r *ProcResolver) scanFDs(tid int, dev uint32, ino uint64) string {
@@ -454,4 +524,98 @@ func kernelDev(st uint64) uint32 {
 	major := (st >> 8) & 0xfff
 	minor := (st & 0xff) | ((st >> 12) & 0xfff00)
 	return uint32(major<<20 | minor)
+}
+
+var readLink = os.Readlink // tests replace it: symlinks need privileges on Windows
+
+func inUserShare(p string) bool { return p == "/mnt/user" || strings.HasPrefix(p, "/mnt/user/") }
+
+const oDirectory = 0o200000 // x86_64
+
+// isDirFD reports whether the fd was opened with O_DIRECTORY, from fdinfo: no stat, so no FUSE round trip.
+func isDirFD(info string) bool {
+	b, err := os.ReadFile(info)
+	if err != nil {
+		return false
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		if v, ok := strings.CutPrefix(l, "flags:"); ok {
+			n, err := strconv.ParseUint(strings.TrimSpace(v), 8, 64)
+			return err == nil && n&oDirectory != 0
+		}
+	}
+	return false
+}
+
+// DirOf names the directory a task is reading right now: the highest-numbered directory fd (the most
+// recently opened), else the cwd. dev != 0: the directory must live on that device (a direct scan of a disk);
+// dev == 0: it must be under /mnt/user (a client of the user share, whose server thread touches the disk).
+// Fds under /mnt/user are never stat'ed in the first mode, and none are in the second: a stat on a FUSE
+// file can turn into a request to the very disk that is spinning up. Cached for a few seconds.
+func (r *ProcResolver) DirOf(tid int, dev uint32) string {
+	now := r.now()
+	k := dirKey{tid, dev}
+	r.mu.Lock()
+	if e, ok := r.dirs[k]; ok && now.Before(e.exp) {
+		r.mu.Unlock()
+		return e.path
+	}
+	if !r.scanBudget(now) {
+		r.mu.Unlock()
+		return ""
+	}
+	r.mu.Unlock()
+
+	p := r.scanDirs(tid, dev)
+
+	r.mu.Lock()
+	if len(r.dirs) >= mapCap {
+		clear(r.dirs)
+	}
+	r.dirs[k] = pathEnt{p, now.Add(5 * time.Second)}
+	r.mu.Unlock()
+	return p
+}
+
+func (r *ProcResolver) scanDirs(tid int, dev uint32) string {
+	base := filepath.Join(r.root, strconv.Itoa(tid))
+	ok := func(link, target string) bool {
+		if inUserShare(target) != (dev == 0) {
+			return false
+		}
+		if dev == 0 {
+			return true
+		}
+		fi, err := os.Stat(link)
+		if err != nil {
+			return false
+		}
+		d, _, ok := devInoOf(fi)
+		return ok && d == dev
+	}
+	ents, _ := os.ReadDir(filepath.Join(base, "fd"))
+	var fds []int
+	for _, e := range ents {
+		if n, err := strconv.Atoi(e.Name()); err == nil {
+			fds = append(fds, n)
+		}
+	}
+	sort.Sort(sort.Reverse(sort.IntSlice(fds)))
+	if len(fds) > maxFDs {
+		fds = fds[:maxFDs]
+	}
+	for _, n := range fds {
+		s := strconv.Itoa(n)
+		link := filepath.Join(base, "fd", s)
+		target, err := readLink(link)
+		if err != nil || !isDirFD(filepath.Join(base, "fdinfo", s)) || !ok(link, target) {
+			continue
+		}
+		return target
+	}
+	link := filepath.Join(base, "cwd")
+	if target, err := readLink(link); err == nil && ok(link, target) {
+		return target
+	}
+	return ""
 }

@@ -91,7 +91,7 @@ function clientHtml(c){
   if(c.read_kb) bits.push('R '+E(c.read_kb)+' KB');
   if(c.write_kb) bits.push('W '+E(c.write_kb)+' KB');
   var via=c.via||(c.kernel?'kernel':'');
-  return E(c.proc||'?')+tag(c.container)+(via?tag(via):'')+'<br>'+mut(E(c.cmd||'')+(c.cmd?' ':'')+opsStr(c.ops)+(bits.length?' ['+bits.join(', ')+']':''))
+  return E(c.proc||'?')+(c.remote?' '+mut('for '+E(c.remote)):'')+tag(c.container)+(via?tag(via):'')+'<br>'+mut(E(c.cmd||'')+(c.cmd?' ':'')+opsStr(c.ops)+(bits.length?' ['+bits.join(', ')+']':''))
     +(c.parents&&c.parents.length?'<br>'+mut('started by '+chain(c.parents)):'');
 }
 function who(x){
@@ -100,7 +100,7 @@ function who(x){
   // New records carry a one-sentence root cause; the per-process details go beneath it in muted text.
   var head=a.summary?'<b>'+E(a.summary)+'</b><br>':'';
   if(head&&!cl.length&&!(a.dirtiers||[]).length&&(a.execs||[]).length)
-    return head+a.execs.slice(0,3).map(function(e){return mut(E(e.exe)+(e.container?' ['+E(e.container)+']':'')+(e.parents&&e.parents.length?' \u2190 '+chain(e.parents):''))}).join('<br>');
+    return head+a.execs.slice(0,6).map(function(e){return mut(E(e.exe)+(e.container?' ['+E(e.container)+']':'')+(e.parents&&e.parents.length?' \u2190 '+chain(e.parents):'')+(e.background?' (also runs regularly)':''))}).join('<br>');
   if(head&&!cl.length) return head;
   if(cl.length){
     h=head+cl.slice(0,3).map(clientHtml).join('<br>');

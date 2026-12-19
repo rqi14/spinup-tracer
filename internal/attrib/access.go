@@ -12,6 +12,9 @@ type Proc struct {
 	// ancestor is already gone), at most 6 entries, stopping before pid 1 and before a container's runtime shim.
 	// This is what tells a user WHICH script or cron job ran the `find` that woke the disk.
 	Parents []string `json:"parents,omitempty"`
+	// Remote is the network client behind a file-server process ("alice@laptop (192.0.2.7)" for an smbd
+	// session). It is filled in when a wake-up is finalized, never per event: it needs an external command.
+	Remote string `json:"remote,omitempty"`
 }
 
 // Resolver looks a task up. Implementations must never touch array disks (only /proc, docker.sock).

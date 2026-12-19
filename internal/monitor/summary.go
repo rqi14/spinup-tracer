@@ -25,7 +25,7 @@ func summarize(at *Attribution, parity bool) string {
 		if len(at.Clients) > 0 {
 			c = &at.Clients[0]
 		}
-		s = describe(t.Proc.Comm, t.Proc.Cmd, t.Proc.Container, t.Proc.Parents, t.Proc.PID) + ", " + action(t, c)
+		s = describe(t.Proc.Comm, t.Proc.Cmd, t.Proc.Container, t.Proc.Remote, t.Proc.Parents, t.Proc.PID) + ", " + action(t, c)
 		switch t.Via {
 		case "fuse":
 			s += " through the user share"
@@ -44,16 +44,29 @@ func summarize(at *Attribution, parity bool) string {
 
 func summarizeKernel(at *Attribution) string {
 	const base = "kernel write-back"
-	if len(at.Dirtiers) == 0 {
+	var users []Client
+	for _, d := range at.Dirtiers {
+		if !d.Kernel {
+			users = append(users, d)
+		}
+	}
+	if len(users) == 0 {
+		window := ""
+		if at.LookbackS > 0 {
+			window = fmt.Sprintf(" in the last %d s", at.LookbackS)
+		}
+		if len(at.Dirtiers) > 0 {
+			return fmt.Sprintf("%s; only kernel threads wrote; no user process was seen dirtying the disk%s", base, window)
+		}
 		return base + "; no process that dirtied this disk was seen in the look-back window"
 	}
-	d := at.Dirtiers[0]
+	d := users[0]
 	ago := "moments"
 	if secs := int(at.Trigger.T - d.T + 0.5); secs >= 1 {
 		ago = fmt.Sprintf("%d s", secs)
 	}
-	s := fmt.Sprintf("%s; the data was written %s earlier by %s", base, ago, describe(d.Proc, d.Cmd, d.Container, d.Parents, 0))
-	if n := len(at.Dirtiers) - 1; n > 0 {
+	s := fmt.Sprintf("%s; the data was written %s earlier by %s", base, ago, describe(d.Proc, d.Cmd, d.Container, d.Remote, d.Parents, 0))
+	if n := len(users) - 1; n > 0 {
 		s += fmt.Sprintf(" (and %d other %s)", n, plural(n, "process", "processes"))
 	}
 	return s
@@ -72,17 +85,24 @@ func summarizeNoIO(at *Attribution) string {
 		if e.Container != "" {
 			p += " (" + where(e.Container) + ")"
 		}
-		if i == 0 && len(e.Parents) > 0 {
+		if len(e.Parents) > 0 {
 			p += " [started by " + chain(e.Parents) + "]"
 		}
 		parts = append(parts, p)
 	}
-	return "no I/O seen; programs started just before: " + strings.Join(parts, ", ")
+	lead := "no I/O seen; programs started just before: "
+	if at.Execs[0].Background {
+		lead = "no I/O seen; only programs that also run regularly were started just before: "
+	}
+	return lead + strings.Join(parts, ", ")
 }
 
 // describe names a process: `cat in container "backup", started by /bin/bash /x.sh ← crond`.
-func describe(comm, cmd, container string, parents []string, pid int) string {
+func describe(comm, cmd, container, remote string, parents []string, pid int) string {
 	name := comm
+	if strings.HasPrefix(name, "smbd[") { // Samba renames a session process to smbd[<client address>], cut at 15 chars
+		name = "smbd"
+	}
 	if name == "" {
 		name, _, _ = strings.Cut(cmd, " ")
 	}
@@ -93,10 +113,14 @@ func describe(comm, cmd, container string, parents []string, pid int) string {
 		}
 		return name
 	}
-	if container == "" {
-		name += " (host)"
-	} else {
+	switch {
+	case container != "":
 		name += " " + where(container)
+	case remote == "":
+		name += " (host)"
+	}
+	if remote != "" {
+		name += " for " + remote
 	}
 	if len(parents) > 0 {
 		name += ", started by " + chain(parents)
@@ -130,6 +154,10 @@ func clip(s string, n int) string {
 
 // action says what the trigger access did, e.g. `read /mnt/disk2/a.jpg (1.4 MB)` or `listed a directory (looked up "x")`.
 func action(a *attrib.Access, c *Client) string {
+	dirOp := a.Via == "fuse" && (a.Op == 27 || a.Op == 28 || a.Op == 44)
+	if (dirOp || (a.Via == "direct" && a.Meta)) && a.Name == "" && a.Path != "" {
+		return "listed " + a.Path
+	}
 	name := ""
 	if a.Name != "" {
 		name = fmt.Sprintf(` (looked up %q)`, a.Name)

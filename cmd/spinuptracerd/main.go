@@ -34,6 +34,7 @@ func main() {
 	mon := monitor.New(monitor.Options{
 		DataDir:       dataDir(os.Getenv("ST_DATA")),
 		DirtyLookback: time.Duration(lookback) * time.Second,
+		Remote:        attrib.NewSmbStatus().Remote,
 	})
 	if err := mon.Discover(); err != nil {
 		log.Fatalf("spinuptracer: reading the disk list: %v", err)

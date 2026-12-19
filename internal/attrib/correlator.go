@@ -45,7 +45,14 @@ type thread struct {
 	lastEnd  float64
 	lastSend send
 	hasLast  bool
+	// Metadata through the user share names no file; while the disk spins up, the client's open
+	// directory (found at Flush) is the best answer. Reset when the request ends.
+	stalled  bool // a block event arrived while the device was asleep
+	dirTried bool
+	dir      string
 }
+
+func (th *thread) resetStall() { th.stalled, th.dirTried, th.dir = false, false, "" }
 
 type lastFile struct {
 	t   float64
@@ -66,6 +73,10 @@ type pathMemo struct {
 	t float64
 }
 
+type dirFinder interface {
+	DirOf(tid int, dev uint32) string // dev 0: a directory under /mnt/user
+}
+
 type pathFinder interface {
 	PathOf(serverTID int, dev uint32, ino uint64) string
 }
@@ -74,6 +85,7 @@ type pathFinder interface {
 type Correlator struct {
 	r       Resolver
 	pf      pathFinder // optional capability of r
+	df      dirFinder  // likewise
 	sends   map[key]send
 	servers map[int]*thread
 	srvComm map[string]bool      // comms of known server threads (new threads of the same pool are recognised)
@@ -96,6 +108,7 @@ func New(r Resolver) *Correlator {
 		paths:   make(map[pathKey]pathMemo),
 	}
 	c.pf, _ = r.(pathFinder)
+	c.df, _ = r.(dirFinder)
 	return c
 }
 
@@ -164,6 +177,9 @@ func (c *Correlator) disk(ev trace.Event) []Access {
 	}
 	if th != nil {
 		th.lastAct = ev.T
+		if ev.Kind == trace.KindBlock && !th.stalled && c.asleep != nil && c.asleep(ev.Dev) {
+			th.stalled = true
+		}
 		if th.hasLast && ev.T <= th.lastEnd {
 			return c.group([]diskEv{d}, th.lastSend, ev.TID)
 		}
@@ -201,6 +217,10 @@ func (c *Correlator) disk(ev trace.Event) []Access {
 	case trace.KindXfsMeta:
 		a.Disk, a.Write, a.Meta = false, true, true
 	}
+	if a.Meta && a.Disk && !p.Kernel && c.df != nil && c.asleep != nil && c.asleep(ev.Dev) {
+		// The task is blocked on the spin-up, so what it has open right now is what it is reading.
+		a.Path = c.df.DirOf(ev.TID, ev.Dev)
+	}
 	if a.Ino == 0 {
 		if ll, ok := c.looks[ev.TID]; ok && ll.dev == ev.Dev && ev.T >= ll.t && ev.T-ll.t <= lastFileWindow {
 			a.Name, a.Ino = ll.name, ll.ino
@@ -235,9 +255,12 @@ func (c *Correlator) end(ev trace.Event) []Access {
 	th.pend = keep
 	c.npend -= len(c.scratch)
 	if len(c.scratch) == 0 {
+		th.resetStall()
 		return nil
 	}
-	return c.group(c.scratch, s, ev.TID)
+	acc := c.group(c.scratch, s, ev.TID)
+	th.resetStall()
+	return acc
 }
 
 // Flush applies the timeouts; call it once per tick.
@@ -253,6 +276,10 @@ func (c *Correlator) Flush(now float64) []Access {
 			c.npend -= len(th.pend)
 			out = append(out, c.group(th.pend, send{}, tid)...)
 			th.pend = th.pend[:0]
+			th.resetStall()
+		} else if th.stalled && !th.dirTried && now-th.firstT > 1 {
+			th.dirTried = true
+			c.findClientDir(th, now)
 		} else if len(th.pend) == 0 && now-th.lastAct > idleThread {
 			delete(c.servers, tid)
 		}
@@ -273,6 +300,28 @@ func (c *Correlator) Flush(now float64) []Access {
 		}
 	}
 	return out
+}
+
+// findClientDir guesses the client of a request that has been stuck behind a spin-up: the sends still
+// unanswered that were issued before the thread's first disk event. Only a single client is believed;
+// with several stalled clients the pairing with this thread is unknowable.
+func (c *Correlator) findClientDir(th *thread, now float64) {
+	if c.df == nil {
+		return
+	}
+	tid := 0
+	for _, s := range c.sends {
+		if s.tid == 0 || s.t > th.firstT || now-s.t <= 1 {
+			continue
+		}
+		if tid != 0 && tid != s.tid {
+			return
+		}
+		tid = s.tid
+	}
+	if tid != 0 {
+		th.dir = c.df.DirOf(tid, 0)
+	}
 }
 
 // group merges the disk-side events of one FUSE request into Accesses.
@@ -331,6 +380,11 @@ func (c *Correlator) group(evs []diskEv, s send, srv int) []Access {
 			}
 		} else if m, ok := c.paths[pathKey{a.Dev, a.Ino}]; ok {
 			a.Path = m.p
+		}
+		if a.Meta && a.Path == "" {
+			if th := c.servers[srv]; th != nil {
+				a.Path = th.dir
+			}
 		}
 	}
 	return out

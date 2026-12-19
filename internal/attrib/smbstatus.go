@@ -1,0 +1,95 @@
+package attrib
+
+import (
+	"context"
+	"os/exec"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	smbTimeout = 3 * time.Second
+	smbTTL     = 30 * time.Second
+)
+
+// SmbStatus maps a Samba session process id to "user@machine" by running `smbstatus -p`. It is only called
+// when a wake-up is finalized and smbd is involved, never per trace event; the parsed table is cached for 30 s
+// (failures too, so a missing or hanging binary is tried once per interval).
+type SmbStatus struct {
+	run func(ctx context.Context) ([]byte, error) // replaced by tests
+	now func() time.Time
+
+	mu    sync.Mutex
+	at    time.Time
+	table map[int]string
+}
+
+func NewSmbStatus() *SmbStatus {
+	return &SmbStatus{
+		run: func(ctx context.Context) ([]byte, error) { return exec.CommandContext(ctx, "smbstatus", "-p").Output() },
+		now: time.Now,
+	}
+}
+
+// Remote returns e.g. "alice@laptop (192.0.2.7)" for the smbd process pid, or "" if unknown.
+func (s *SmbStatus) Remote(pid int) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if now := s.now(); s.table == nil || now.Sub(s.at) >= smbTTL {
+		ctx, cancel := context.WithTimeout(context.Background(), smbTimeout)
+		out, err := s.run(ctx)
+		cancel()
+		s.table, s.at = map[int]string{}, now
+		if err == nil {
+			s.table = parseSmbstatus(string(out))
+		}
+	}
+	return s.table[pid]
+}
+
+// parseSmbstatus reads the text form of `smbstatus -p` (the JSON form is missing on older Samba):
+//
+//	PID     Username     Group        Machine                          Protocol Version ...
+//	12345   alice        users        192.0.2.7 (ipv4:192.0.2.7:50123) SMB3_11 ...
+//
+// Lines whose first field is not a number (banner, header, dashes) are skipped.
+func parseSmbstatus(out string) map[int]string {
+	t := map[int]string{}
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 4 {
+			continue
+		}
+		pid, err := strconv.Atoi(f[0])
+		if err != nil {
+			continue
+		}
+		who := f[1] + "@" + f[3]
+		if len(f) > 4 {
+			if addr := parenAddr(f[4]); addr != "" && addr != f[3] {
+				who += " (" + addr + ")"
+			}
+		}
+		t[pid] = who
+	}
+	return t
+}
+
+// parenAddr extracts ADDR from "(ipv4:ADDR:PORT)" or "(ipv6:[ADDR]:PORT)".
+func parenAddr(s string) string {
+	s = strings.TrimSuffix(strings.TrimPrefix(s, "("), ")")
+	_, rest, ok := strings.Cut(s, ":")
+	if !ok {
+		return ""
+	}
+	if strings.HasPrefix(rest, "[") {
+		a, _, _ := strings.Cut(rest[1:], "]")
+		return a
+	}
+	if i := strings.LastIndexByte(rest, ':'); i > 0 {
+		return rest[:i]
+	}
+	return rest
+}

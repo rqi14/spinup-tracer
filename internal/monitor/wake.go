@@ -3,25 +3,30 @@ package monitor
 import (
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"path"
 	"sort"
+	"strings"
 
 	"spinuptracer/internal/attrib"
 )
 
 // Attribution is what we store in Wake.Attribution for wakes recorded by this version.
 type Attribution struct {
-	Trigger  *attrib.Access   `json:"trigger"`
-	Clients  []Client         `json:"clients"`
-	Files    []File           `json:"files"`
-	Dirtiers []Client         `json:"dirtiers"`
-	Execs    []ExecCount      `json:"execs"`
-	BlockKB  map[string]int64 `json:"block_kb"`
-	Summary  string           `json:"summary"` // one plain-English sentence naming the root cause
+	Trigger   *attrib.Access   `json:"trigger"`
+	Clients   []Client         `json:"clients"`
+	Files     []File           `json:"files"`
+	Dirtiers  []Client         `json:"dirtiers"`
+	Execs     []ExecCount      `json:"execs"`
+	BlockKB   map[string]int64 `json:"block_kb"`
+	LookbackS int              `json:"lookback_s,omitempty"` // dirtier look-back used, for the summary text
+	Summary   string           `json:"summary"`              // one plain-English sentence naming the root cause
 }
 
 type Client struct {
 	Proc      string         `json:"proc"`
+	PID       int            `json:"pid,omitempty"`
+	Remote    string         `json:"remote,omitempty"` // network client behind an smbd session
 	Container string         `json:"container"`
 	Cmd       string         `json:"cmd"`
 	Via       string         `json:"via"`
@@ -44,10 +49,11 @@ type File struct {
 }
 
 type ExecCount struct {
-	Exe       string   `json:"exe"`
-	Container string   `json:"container"`
-	Parents   []string `json:"parents,omitempty"`
-	N         int      `json:"n"`
+	Exe        string   `json:"exe"`
+	Container  string   `json:"container"`
+	Parents    []string `json:"parents,omitempty"`
+	N          int      `json:"n"`
+	Background bool     `json:"background,omitempty"` // also runs regularly outside the wake window
 }
 
 // Windows around the moment the state flip was observed (disks.ini lags the real spin-up by up to ~15 s).
@@ -82,10 +88,18 @@ func devString(d uint32) string { return fmt.Sprintf("%d:%d", d>>20, d&0xfffff) 
 type clientKey struct {
 	proc, container, cmd, via string
 	kernel                    bool
+	pid                       int // only for smbd: every session process is a different user
+}
+
+func smbPID(comm string, pid int) int {
+	if isSmbd(comm) {
+		return pid
+	}
+	return 0
 }
 
 func keyOf(a attrib.Access) clientKey {
-	return clientKey{a.Proc.Comm, a.Proc.Container, a.Proc.Cmd, a.Via, a.Proc.Kernel}
+	return clientKey{a.Proc.Comm, a.Proc.Container, a.Proc.Cmd, a.Via, a.Proc.Kernel, smbPID(a.Proc.Comm, a.Proc.PID)}
 }
 
 // groupClients sums accesses per process. The trigger's group (if any) is listed first, then by count.
@@ -96,7 +110,7 @@ func groupClients(list []attrib.Access, trigger *attrib.Access) []Client {
 		k := keyOf(a)
 		c := idx[k]
 		if c == nil {
-			c = &Client{Proc: k.proc, Container: k.container, Cmd: k.cmd, Via: k.via, Kernel: k.kernel, Ops: map[string]int{},
+			c = &Client{Proc: k.proc, Container: k.container, Cmd: k.cmd, Via: k.via, Kernel: k.kernel, PID: k.pid, Ops: map[string]int{},
 				Parents: a.Proc.Parents, T: a.T}
 			idx[k] = c
 			cs = append(cs, c)
@@ -114,11 +128,14 @@ func groupClients(list []attrib.Access, trigger *attrib.Access) []Client {
 		tk = keyOf(*trigger)
 	}
 	first := func(c *Client) bool {
-		return trigger != nil && (clientKey{c.Proc, c.Container, c.Cmd, c.Via, c.Kernel}) == tk
+		return trigger != nil && (clientKey{c.Proc, c.Container, c.Cmd, c.Via, c.Kernel, c.PID}) == tk
 	}
 	sort.SliceStable(cs, func(i, j int) bool {
 		if fi, fj := first(cs[i]), first(cs[j]); fi != fj {
 			return fi
+		}
+		if trigger == nil && cs[i].Kernel != cs[j].Kernel {
+			return !cs[i].Kernel // dirtiers: a user process is the actionable culprit, kernel threads come last
 		}
 		return cs[i].N > cs[j].N
 	})
@@ -159,6 +176,8 @@ func (m *Monitor) finalizeLocked(id int) {
 		return
 	}
 	delete(m.pend, id)
+	floor := m.floors[id]
+	delete(m.floors, id)
 	m.dirty = true
 	var w *Wake
 	for i := len(m.wakes) - 1; i >= 0; i-- {
@@ -180,21 +199,24 @@ func (m *Monitor) finalizeLocked(id int) {
 	if w.Paused || d == nil {
 		return // attribution stays null: tracing was off
 	}
-	at := m.attribute(d, w.Observed)
+	at := m.attribute(d, w.Observed, floor)
 	if at.Trigger != nil {
 		w.T = at.Trigger.T
 	}
+	m.resolveRemotes(at)
 	at.Summary = summarize(at, d.typ == "Parity")
 	if b, err := json.Marshal(at); err == nil {
 		w.Attribution = b
 	}
 }
 
-func (m *Monitor) attribute(d *disk, flip float64) *Attribution {
+// attribute builds the record for a wake observed at flip. Nothing before floor (the moment the disk was seen
+// going to sleep) may count: the disk was awake then. The dirtier look-back is the one exception, see below.
+func (m *Monitor) attribute(d *disk, flip, floor float64) *Attribution {
 	devs, writesOnly := m.devSet(d)
 	var in []attrib.Access
 	for _, a := range m.acc {
-		if a.Disk && devs[a.Dev] && a.T >= flip-winBefore && a.T <= flip+winAfter && (a.Write || !writesOnly) {
+		if a.Disk && devs[a.Dev] && a.T >= max(flip-winBefore, floor) && a.T <= flip+winAfter && (a.Write || !writesOnly) {
 			in = append(in, a)
 		}
 	}
@@ -262,31 +284,149 @@ func (m *Monitor) attribute(d *disk, flip float64) *Attribution {
 				}
 			}
 			at.Dirtiers = groupClients(dirt, nil)
+			at.LookbackS = int(lb)
 		}
 		return at
 	}
-	// No data access at all (e.g. a SMART command): list programs started around the flip.
-	type ek struct{ exe, ctr string }
-	counts, order := map[ek]*ExecCount{}, []*ExecCount{}
-	for _, e := range m.execs {
-		if e.T < flip-execWinBefore || e.T > flip+winAfter {
-			continue
+	// No data access at all (e.g. a SMART command): list programs started around the flip, most unusual first.
+	at.Execs = m.rankExecs(max(flip-execWinBefore, floor), flip+winAfter)
+	return at
+}
+
+// rankExecs lists the programs started in [lo, hi], ranked by how unusual they are. The retained exec ring
+// outside the window tells what runs all the time (Unraid's own polls, cron-like loops): a program seen
+// outside the window at a similar rate is background and must not bury a one-off such as smartctl.
+// Order: interesting non-background programs, then programs seen only inside the window, then the rest by
+// ascending background rate. At most 6 are returned.
+func (m *Monitor) rankExecs(lo, hi float64) []ExecCount {
+	// The starter is part of the identity: smartctl run by a user's script is a different thing from the
+	// smartctl Unraid itself runs after every spin-up.
+	type ek struct{ exe, ctr, by string }
+	starter := func(e attrib.ExecRec) string {
+		if len(e.Proc.Parents) > 0 {
+			return e.Proc.Parents[0]
 		}
-		k := ek{path.Base(e.Exe), e.Proc.Container}
-		c := counts[k]
+		return ""
+	}
+	// Started by Unraid's own management daemon: its polls (sdspin/hdparm, smartctl, btrfs) follow disk state
+	// rather than cause it, and come in bursts right after a spin-down or spin-up.
+	system := func(c *ExecCount) bool {
+		for _, p := range c.Parents {
+			if strings.HasSuffix(strings.Fields(p + " x")[0], "/emhttpd") {
+				return true
+			}
+		}
+		return false
+	}
+	type stat struct {
+		ExecCount
+		out   int
+		first float64
+	}
+	stats, order := map[ek]*stat{}, []*stat{}
+	for _, e := range m.execs {
+		k := ek{path.Base(e.Exe), e.Proc.Container, starter(e)}
+		c := stats[k]
 		if c == nil {
-			c = &ExecCount{Exe: k.exe, Container: k.ctr, Parents: e.Proc.Parents}
-			counts[k] = c
+			c = &stat{ExecCount: ExecCount{Exe: k.exe, Container: k.ctr, Parents: e.Proc.Parents}, first: e.T}
+			stats[k] = c
 			order = append(order, c)
 		}
-		c.N++
+		if e.T >= lo && e.T <= hi {
+			if c.N == 0 {
+				c.first, c.Parents = e.T, e.Proc.Parents
+			}
+			c.N++
+		} else {
+			c.out++
+		}
 	}
-	sort.SliceStable(order, func(i, j int) bool { return order[i].N > order[j].N })
-	for i, c := range order {
+	inSpan := max(hi-lo, 1)
+	outSpan := max(ringSeconds-inSpan, 1)
+	rate := func(c *stat) float64 { return float64(c.out) / outSpan }
+	var win []*stat
+	for _, c := range order {
+		if c.N == 0 {
+			continue
+		}
+		c.Background = system(&c.ExecCount) || (c.out > 0 && float64(c.N)/inSpan < 2*rate(c))
+		win = append(win, c)
+	}
+	tier := func(c *stat) int {
+		switch {
+		case interestingExec[c.Exe] && !c.Background:
+			return 0
+		case c.out == 0 && !c.Background:
+			return 1
+		}
+		return 2
+	}
+	sort.SliceStable(win, func(i, j int) bool {
+		a, b := win[i], win[j]
+		if ta, tb := tier(a), tier(b); ta != tb {
+			return ta < tb
+		}
+		if tier(a) == 2 && rate(a) != rate(b) {
+			return rate(a) < rate(b)
+		}
+		if a.N != b.N { // a one-off before something that ran six times in the window
+			return a.N < b.N
+		}
+		return a.first < b.first
+	})
+	out := make([]ExecCount, 0, 6)
+	for i, c := range win {
 		if i == 6 {
 			break
 		}
-		at.Execs = append(at.Execs, *c)
+		out = append(out, c.ExecCount)
 	}
-	return at
+	return out
+}
+
+// isSmbd matches the Samba file server and its per-session processes, which rename themselves smbd[<client ip>].
+func isSmbd(comm string) bool { return comm == "smbd" || strings.HasPrefix(comm, "smbd[") }
+
+// commAddr returns the client address from a comm like "smbd[192.0.2.7]" (comm is cut at 15 characters, so
+// a long address is incomplete and rejected by the parser).
+func commAddr(comm string) string {
+	rest, ok := strings.CutPrefix(comm, "smbd[")
+	if !ok {
+		return ""
+	}
+	a, _, ok := strings.Cut(rest, "]")
+	if _, err := netip.ParseAddr(a); !ok || err != nil {
+		return ""
+	}
+	return a
+}
+
+// resolveRemotes names the network client behind every smbd process that will be shown in the record. It runs
+// at finalize time, off the per-event path, because the lookup runs an external command.
+func (m *Monitor) resolveRemotes(at *Attribution) {
+	if m.o.Remote == nil {
+		return
+	}
+	memo := map[int]string{}
+	look := func(comm string, pid int) string {
+		if !isSmbd(comm) {
+			return ""
+		}
+		r, ok := memo[pid]
+		if !ok {
+			if r = m.o.Remote(pid); r == "" {
+				r = commAddr(comm)
+			}
+			memo[pid] = r
+		}
+		return r
+	}
+	if at.Trigger != nil {
+		at.Trigger.Proc.Remote = look(at.Trigger.Proc.Comm, at.Trigger.Proc.PID)
+	}
+	for _, list := range [][]Client{at.Clients, at.Dirtiers} {
+		for i := range list {
+			list[i].Remote = look(list[i].Proc, list[i].PID)
+		}
+	}
 }

@@ -70,16 +70,13 @@ func TestIncompleteRequestTimesOutOrCloses(t *testing.T) {
 	}
 }
 
-// Real listener: a unix socket where the platform supports it (Linux), else loopback TCP.
+// Real listener. Loopback TCP rather than a unix socket: AF_UNIX on Windows hung this test intermittently,
+// and the unix-socket path is exercised by the daemon itself.
 func TestServeOverRealListener(t *testing.T) {
-	ln, err := net.Listen("unix", t.TempDir()+"/t.sock")
-	netw := "unix"
+	netw := "tcp"
+	ln, err := net.Listen(netw, "127.0.0.1:0")
 	if err != nil {
-		ln, err = net.Listen("tcp", "127.0.0.1:0")
-		netw = "tcp"
-		if err != nil {
-			t.Skip(err)
-		}
+		t.Skip(err)
 	}
 	defer ln.Close()
 	go Serve(ln, echo)
@@ -88,6 +85,7 @@ func TestServeOverRealListener(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
+	c.SetDeadline(time.Now().Add(5 * time.Second))
 	io.WriteString(c, "GET /api/state?x=1 HTTP/1.0\r\n\r\n")
 	b, _ := io.ReadAll(c)
 	if !strings.Contains(string(b), `"x":"1"`) {

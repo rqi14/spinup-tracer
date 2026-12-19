@@ -570,3 +570,75 @@ func TestNoScanWithoutSetAsleep(t *testing.T) {
 		t.Fatalf("%v", r.calls)
 	}
 }
+
+type dirRes struct {
+	*fakeRes
+	calls []dirCall
+	dirs  map[int]string
+}
+type dirCall struct {
+	tid int
+	dev uint32
+}
+
+func (d *dirRes) DirOf(tid int, dev uint32) string {
+	d.calls = append(d.calls, dirCall{tid, dev})
+	return d.dirs[tid]
+}
+
+func TestDirectScanPath(t *testing.T) {
+	r := &dirRes{fakeRes: newFake(), dirs: map[int]string{900: "/mnt/disk2/backup"}}
+	r.comms[900] = "find"
+	c := New(r)
+	asleep := false
+	c.SetAsleep(func(uint32) bool { return asleep })
+	if acc := feed(c, blk(1, 900, "find", 4096)); len(acc) != 1 || acc[0].Path != "" || len(r.calls) != 0 {
+		t.Fatalf("awake: %+v %v", acc, r.calls)
+	}
+	asleep = true
+	acc := feed(c, blk(5, 900, "find", 4096))
+	if len(acc) != 1 || !acc[0].Meta || acc[0].Path != "/mnt/disk2/backup" || len(r.calls) != 1 || r.calls[0] != (dirCall{900, dev91}) {
+		t.Fatalf("asleep: %+v %v", acc, r.calls)
+	}
+	// a block that belongs to a file read does not scan directories
+	r.calls = nil
+	acc = feed(c, xread(10, 900, 0x5), blk(10.01, 900, "find", 4096))
+	if len(acc) != 1 || acc[0].Meta || len(r.calls) != 0 {
+		t.Fatalf("%+v %v", acc, r.calls)
+	}
+}
+
+func TestClientDirForStalledMetadataRequest(t *testing.T) {
+	r := &dirRes{fakeRes: newFake(), dirs: map[int]string{500: "/mnt/user/Media/Shows"}}
+	r.comms[500] = "ls"
+	c := warm(New(r), 10, 11)
+	c.SetAsleep(func(uint32) bool { return true })
+
+	feed(c, send_(100, 500, 1, 28), blk(100.2, 10, "shfs", 4096))
+	c.Flush(100.5) // too early: the request is not "stuck" yet
+	if len(r.calls) != 0 {
+		t.Fatalf("%v", r.calls)
+	}
+	c.Flush(102.2)
+	c.Flush(104.2) // asked once per request
+	if len(r.calls) != 1 || r.calls[0] != (dirCall{500, 0}) {
+		t.Fatalf("%v", r.calls)
+	}
+	acc := feed(c, end_(112, 10, 1))
+	if len(acc) != 1 || !acc[0].Meta || acc[0].Path != "/mnt/user/Media/Shows" || acc[0].Proc.Comm != "ls" {
+		t.Fatalf("%+v", acc)
+	}
+	// state is per request: the next one starts clean
+	acc = feed(c, send_(200, 500, 2, 28), blk(200.1, 10, "shfs", 4096), end_(200.2, 10, 2))
+	if len(acc) != 1 || acc[0].Path != "" {
+		t.Fatalf("%+v", acc)
+	}
+
+	// two clients stuck at the same time: the pairing is unknowable, so no guess
+	r.calls = nil
+	feed(c, send_(300, 500, 3, 28), send_(300.01, 501, 4, 28), blk(300.2, 10, "shfs", 4096))
+	c.Flush(303)
+	if len(r.calls) != 0 {
+		t.Fatalf("guessed among several clients: %v", r.calls)
+	}
+}

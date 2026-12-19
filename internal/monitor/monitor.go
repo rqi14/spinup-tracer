@@ -47,13 +47,14 @@ func setOf(s ...string) map[string]bool {
 }
 
 type Options struct {
-	DataDir       string         // "" = don't persist
-	DisksIni      string         // default /var/local/emhttp/disks.ini
-	Mdstat        string         // default /proc/mdstat
-	SysClassBlock string         // default /sys/class/block
-	DirtyLookback time.Duration  // default 60s
-	Defer         time.Duration  // default 20s; 0 or negative = finalize wake attribution synchronously (tests)
-	Clock         func() float64 // unix seconds; default time.Now
+	DataDir       string               // "" = don't persist
+	DisksIni      string               // default /var/local/emhttp/disks.ini
+	Mdstat        string               // default /proc/mdstat
+	SysClassBlock string               // default /sys/class/block
+	DirtyLookback time.Duration        // default 60s
+	Defer         time.Duration        // default 20s; 0 or negative = finalize wake attribution synchronously (tests)
+	Clock         func() float64       // unix seconds; default time.Now
+	Remote        func(pid int) string // user@machine behind a Samba (smbd) process; nil = feature off
 }
 
 // Counters are the cumulative md read/write counts of one array disk.
@@ -142,6 +143,7 @@ type disk struct {
 	ctr               Counters
 	hasCtr            bool
 	firstAct, lastAct float64
+	asleepAt          float64 // when this process saw the disk go to sleep; 0 = unknown (e.g. it was already asleep at start)
 	pendR, pendW      int64
 }
 
@@ -159,6 +161,7 @@ type Monitor struct {
 	wakeSeq     int
 	lastSeen    float64
 	pend        map[int]float64 // wake id -> time at which its attribution is finalized
+	floors      map[int]float64 // wake id -> earliest time that may count for it (the disk was awake before that)
 
 	acc   []attrib.Access
 	execs []attrib.ExecRec
@@ -203,7 +206,7 @@ func New(o Options) *Monitor {
 	if o.Clock == nil {
 		o.Clock = func() float64 { return float64(time.Now().UnixNano()) / 1e9 }
 	}
-	m := &Monitor{o: o, loc: time.Local, disks: map[string]*disk{}, pend: map[int]float64{},
+	m := &Monitor{o: o, loc: time.Local, disks: map[string]*disk{}, pend: map[int]float64{}, floors: map[int]float64{},
 		iniBuf: make([]byte, 0, 8192), mdBuf: make([]byte, 0, 4096)}
 	m.started = o.Clock()
 	m.lastSave = m.started
@@ -633,6 +636,14 @@ func (m *Monitor) Observe(counters map[string]Counters, states map[string]string
 		prev := d.state
 		d.state, d.since = st, now
 		flipped = true
+		if st == "asleep" {
+			// Whatever happened before the spin-down belongs to the previous awake period, not to the next wake.
+			d.asleepAt = 0
+			if prev != "" {
+				d.asleepAt = now
+			}
+			d.firstAct, d.lastAct, d.pendR, d.pendW = 0, 0, 0, 0
+		}
 		tr := Transition{T: now, Disk: name, To: st}
 		if prev == "" {
 			// Just started: keep "since" from history if this is still the state the disk last changed into,
@@ -673,6 +684,7 @@ func (m *Monitor) recordWake(d *disk, now float64) {
 		m.wakes = append([]Wake(nil), m.wakes[200:]...)
 	}
 	m.pend[w.ID] = now + m.o.Defer.Seconds()
+	m.floors[w.ID] = d.asleepAt
 	if m.o.Defer <= 0 {
 		m.finalizeLocked(w.ID)
 	}
