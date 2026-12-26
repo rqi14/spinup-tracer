@@ -175,7 +175,7 @@ The Tracing card shows the daemon's own cost on your hardware: CPU over the last
 
 ## Limitations
 
-- No file-level events on ZFS or btrfs array disks. Block-layer and direct-access attribution still work.
+- Built for and tested on XFS array disks. On btrfs array disks file names are usually missing, because the file-level events come from XFS. On ZFS array disks the process may be missing too, because ZFS does its disk I/O in its own kernel threads. Neither has been tested.
 - SSD pool activity comes from per-process counters. Writes are counted when a program hands them over, not when they reach the SSD; I/O of a process that has just exited is shown under its parent; kernel threads are left out. Checked on a btrfs pool only.
 - No special handling for LUKS.
 - NFS clients are not identified: nfsd is a kernel thread and carries no client, so a remote NFS user shows up as the server-side thread. SMB clients are named (see How it works) when `smbstatus` can map the session.
