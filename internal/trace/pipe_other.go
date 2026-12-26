@@ -14,11 +14,6 @@ type pipe struct{ f *os.File }
 
 func openPipe(path string) (pipe, error) {
 	f, err := os.Open(path)
-	if errors.Is(err, os.ErrNotExist) { // fake trees may not have created it yet
-		if err = os.WriteFile(path, nil, 0o644); err == nil {
-			f, err = os.Open(path)
-		}
-	}
 	return pipe{f}, err
 }
 

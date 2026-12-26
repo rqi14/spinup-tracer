@@ -32,6 +32,10 @@ func fakeTree(t *testing.T, events ...string) string {
 	}
 	for _, c := range []string{"cpu0", "cpu1"} {
 		os.MkdirAll(filepath.Join(inst, "per_cpu", c), 0o755)
+		// An empty file reads like an empty pipe.
+		if err := os.WriteFile(filepath.Join(inst, "per_cpu", c, "trace_pipe_raw"), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return root
 }

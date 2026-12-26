@@ -6,6 +6,8 @@ Spinning array disks are supposed to sleep, but something keeps touching them: a
 
 It is one small static daemon on the host, a page under **Tools**, a dashboard tile that shows when each disk was awake or asleep (a timeline bar per disk, like a history graph), and a command line that prints the same data as text. It has a single purpose: observe and report. It never moves files and never reads from or writes to the disks it watches.
 
+![The Spinup Tracer page: disk states, SSD pool activity, timeline, top causes and recent wake-ups (made-up data)](https://raw.githubusercontent.com/rqi14/spinup-tracer/main/docs/screenshot.png)
+
 ## What a wake record looks like
 
 The page lists recent wake-ups, newest first. The examples below are made up, but show the shape of a record:
