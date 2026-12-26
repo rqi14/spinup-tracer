@@ -6,8 +6,8 @@ type Kind uint8
 
 const (
 	KindBlock     Kind = iota + 1 // block:block_bio_queue — a bio really queued to a tracked device
-	KindXfsRead                   // xfs:xfs_file_buffered_read / xfs_file_direct_read
-	KindXfsWrite                  // xfs:xfs_file_buffered_write / xfs_file_direct_write (page cache dirtied; disk not necessarily touched yet)
+	KindXfsRead                   // xfs:xfs_file_buffered_read / xfs_file_direct_read; btrfs: filemap:mm_filemap_get_pages
+	KindXfsWrite                  // xfs:xfs_file_buffered_write / xfs_file_direct_write (page cache dirtied; disk not necessarily touched yet); btrfs: writeback:writeback_mark_inode_dirty
 	KindXfsMeta                   // xfs:xfs_trans_commit — metadata dirtied (journal write will follow later from a kernel thread)
 	KindFuseSend                  // fuse:fuse_request_send — emitted in the CLIENT task's context
 	KindFuseEnd                   // fuse:fuse_request_end — emitted in the FUSE SERVER thread (e.g. shfs) that answered the request

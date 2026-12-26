@@ -42,11 +42,14 @@ func main() {
 		log.Fatalf("spinuptracer: reading the disk list: %v", err)
 	}
 
+	btrfs, mounts := mon.Btrfs()
+	res.SetMounts(mounts)
+
 	// Tracing is optional at runtime: without it the daemon still records sleep/wake state.
 	var sess *trace.Session
 	if devs := mon.Devs(); len(devs) == 0 {
 		log.Print("spinuptracer: no tracked device numbers; state tracking only")
-	} else if s, err := trace.Open(trace.Config{Devs: devs, Instance: env("ST_INSTANCE", "spinuptracerd")}); err != nil {
+	} else if s, err := trace.Open(trace.Config{Devs: devs, Btrfs: btrfs, Instance: env("ST_INSTANCE", "spinuptracerd")}); err != nil {
 		log.Printf("spinuptracer: tracing unavailable, state tracking only: %v", err)
 	} else {
 		sess = s

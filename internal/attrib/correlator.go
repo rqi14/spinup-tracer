@@ -94,7 +94,7 @@ type Correlator struct {
 	looks   map[int]lastLook     // direct readers: last name looked up
 	paths   map[pathKey]pathMemo // eagerly resolved paths, see SetAsleep
 	asleep  func(dev uint32) bool
-	share   func(server, tid int, write bool, bytes int64)
+	share   func(server, tid int, write, tracked bool, bytes int64)
 	npend   int
 	scratch []diskEv
 }
@@ -127,15 +127,17 @@ const (
 	writeReqHdr  = 40 + 40 // struct fuse_in_header + struct fuse_write_in
 )
 
-// SetShare installs a callback for every file read or write through a user share that did not touch a tracked
-// (spinning) device: server is the thread that answered, tid the client that asked. nil = off. It runs per
-// request and must be cheap.
-func (c *Correlator) SetShare(fn func(server, tid int, write bool, bytes int64)) { c.share = fn }
+// SetShare installs a callback for every file read or write through a FUSE file system such as /mnt/user: server is
+// the thread that answered, tid the client that asked, tracked whether the file is on a tracked (spinning) device.
+// nil = off. It runs per request and must be cheap.
+func (c *Correlator) SetShare(fn func(server, tid int, write, tracked bool, bytes int64)) {
+	c.share = fn
+}
 
-// shareIO reports the finished request s if it moved file data and no tracked device was involved. Reads and
-// writes of a file on a tracked XFS disk always leave an event (even when served from the page cache).
+// shareIO reports the finished request s if it moved file data. Reads and writes of a file on a tracked disk always
+// leave an event of their own (even when served from the page cache).
 func (c *Correlator) shareIO(s send, end trace.Event) {
-	if c.share == nil || s.tid == 0 || len(c.scratch) > 0 {
+	if c.share == nil || s.tid == 0 {
 		return
 	}
 	n, write := end.Bytes-readReplyHdr, false
@@ -147,7 +149,7 @@ func (c *Correlator) shareIO(s send, end trace.Event) {
 		return
 	}
 	if n > 0 {
-		c.share(end.TID, s.tid, write, n)
+		c.share(end.TID, s.tid, write, len(c.scratch) > 0, n)
 	}
 }
 

@@ -82,6 +82,7 @@ type ProcResolver struct {
 	ssh        map[int]sshEnt // sshd session pid -> client, see ssh.go
 	readlink   func(string) (string, error)
 	readFile   func(string) ([]byte, error) // os.ReadFile; tests count calls
+	mounts     map[uint32]string            // see SetMounts
 	scanSec    int64
 	scans      int
 }
@@ -547,6 +548,18 @@ func (r *ProcResolver) fetchNames() map[string]string {
 	return m
 }
 
+// SetMounts tells where the file systems are mounted whose files do not report the block device they live on:
+// every btrfs subvolume has a device number of its own. Call it before use.
+func (r *ProcResolver) SetMounts(m map[uint32]string) { r.mounts = m }
+
+// onDev reports whether a file with device number d, open under the name target, lives on block device dev.
+func (r *ProcResolver) onDev(d, dev uint32, target string) bool {
+	if m, ok := r.mounts[dev]; ok {
+		return target == m || strings.HasPrefix(target, m+"/")
+	}
+	return d == dev
+}
+
 // PathOf finds the path of (dev, ino) among the open fds of a FUSE server process, best effort.
 // stat() through /proc/<tid>/fd/N reaches the open inode without a path walk, so no disk I/O.
 // /proc/<tid>/fd of a thread shows the shared fd table, so the tgid is not needed.
@@ -600,8 +613,8 @@ func (r *ProcResolver) scanFDs(tid int, dev uint32, ino uint64) string {
 		if err != nil {
 			continue
 		}
-		if d, n, ok := devInoOf(fi); ok && n == ino && d == dev {
-			if t, err := os.Readlink(p); err == nil {
+		if d, n, ok := devInoOf(fi); ok && n == ino {
+			if t, err := os.Readlink(p); err == nil && r.onDev(d, dev, t) {
 				return t
 			}
 		}
@@ -682,7 +695,7 @@ func (r *ProcResolver) scanDirs(tid int, dev uint32) string {
 			return false
 		}
 		d, _, ok := devInoOf(fi)
-		return ok && d == dev
+		return ok && r.onDev(d, dev, target)
 	}
 	ents, _ := os.ReadDir(filepath.Join(base, "fd"))
 	var fds []int

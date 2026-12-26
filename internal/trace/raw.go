@@ -87,6 +87,7 @@ type evDef struct {
 	conn, unique, opcode  int
 	fname, pid, buf       int
 	ppid                  int
+	last                  int
 	need                  int // payload bytes required before any field is read
 }
 
@@ -95,6 +96,7 @@ type layout struct {
 	dataOff  int
 	defs     []*evDef // indexed by event id
 	comms    map[string]string
+	btrfs    []Btrfs
 	onPrint  func(buf []byte) // set only by SelfTest
 }
 
@@ -117,7 +119,7 @@ func (l *layout) add(name, text string) error {
 	if err != nil {
 		return err
 	}
-	d := &evDef{dev: -1, ino: -1, count: -1, nsec: -1, rwbs: -1, comm: -1, conn: -1, unique: -1, opcode: -1, fname: -1, pid: -1, buf: -1, ppid: -1}
+	d := &evDef{dev: -1, ino: -1, count: -1, nsec: -1, rwbs: -1, comm: -1, conn: -1, unique: -1, opcode: -1, fname: -1, pid: -1, buf: -1, ppid: -1, last: -1}
 	var missing string
 	get := func(n string, dst *int) {
 		fl, ok := f.fields[n]
@@ -172,6 +174,17 @@ func (l *layout) add(name, text string) error {
 		get("dev", &d.dev)
 		get("dp_ino", &d.ino)
 		get("name", &d.fname)
+	case btrfsRead:
+		d.kind = KindXfsRead
+		get("s_dev", &d.dev)
+		get("i_ino", &d.ino)
+		get("index", &d.count)
+		get("last_index", &d.last)
+	case btrfsDirty:
+		d.kind = KindXfsWrite
+		get("name", &d.comm)
+		get("ino", &d.ino)
+		d.commLen = f.fields["name"].size
 	case "ftrace/print":
 		d.print = true
 		get("buf", &d.buf)
@@ -299,6 +312,9 @@ func (l *layout) event(p []byte, ts uint64) (Event, bool) {
 		return Event{}, false
 	}
 	e := Event{T: float64(ts) / 1e9, Kind: d.kind, TID: int(int32(le.Uint32(p[4:])))}
+	if d.last >= 0 || d.kind == KindXfsWrite && d.commLen > 0 {
+		return l.btrfsEvent(d, p, e)
+	}
 	switch d.kind {
 	case KindBlock:
 		e.Dev = le.Uint32(p[d.dev:])
@@ -352,6 +368,34 @@ func (l *layout) event(p []byte, ts uint64) (Event, bool) {
 		e.Name = l.intern(str)
 	}
 	return e, true
+}
+
+// btrfsEvent fills in the two events that stand in for the XFS ones. They name the file system by its own device
+// number or its writeback device, so translate that to the block device everything else uses.
+func (l *layout) btrfsEvent(d *evDef, p []byte, e Event) (Event, bool) {
+	e.Ino = le.Uint64(p[d.ino:])
+	if d.last >= 0 {
+		e.Bytes = int64(le.Uint64(p[d.last:])-le.Uint64(p[d.count:])) * 4096
+		sdev := le.Uint32(p[d.dev:])
+		for _, b := range l.btrfs {
+			if b.SDev == sdev {
+				e.Dev = b.Dev
+				return e, true
+			}
+		}
+		return Event{}, false
+	}
+	name := cstr(p[d.comm : d.comm+d.commLen])
+	for _, b := range l.btrfs {
+		if b.BDI == string(name) {
+			e.Dev, e.Bytes = b.Dev, 4096 // ponytail: one page per event; low with large folios
+			if e.Ino == btrfsBtreeIno {
+				e.Kind, e.Ino, e.Bytes = KindXfsMeta, 0, 0
+			}
+			return e, true
+		}
+	}
+	return Event{}, false
 }
 
 // dataLoc resolves a __data_loc field (offset in the low 16 bits, length in the high 16) to its string.

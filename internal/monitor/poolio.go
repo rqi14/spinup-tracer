@@ -17,8 +17,8 @@ import (
 // deliberately not traced: a busy SSD would cost CPU and could push array events out of the trace buffer.
 //
 // The counters do not say which device was used, so what is known to be on a spinning disk is taken off again
-// (onAccess). Recent Unraid versions let a program read and write the file behind a user share itself
-// (FUSE passthrough), so it is counted like any other I/O; where shfs does it, OnShare names the clients.
+// (onAccess), and I/O done by shfs is replaced by the clients that asked for it (OnShare). Shares with exclusive
+// access bypass shfs: /mnt/user/<share> is a link to the pool there, so programs do that I/O themselves.
 
 const (
 	poolWatch = 10.0
@@ -36,7 +36,7 @@ type poolIO struct {
 	until float64 // watched until; 0 = off
 
 	share map[int]rw // client tid -> bytes through user shares, not on a tracked disk
-	array map[int]rw // tid -> bytes it moved itself on a tracked disk
+	array map[int]rw // tid -> bytes in its counters that are not pool I/O: moved on a tracked disk, or written to FUSE
 
 	prevT    float64 // 0 = no baseline yet
 	prevProc map[int]rw
@@ -97,13 +97,17 @@ func addRW(m map[int]rw, tid int, write bool, n int64) {
 	m[tid] = x
 }
 
-// OnShare is told about file data that client tid moved through a FUSE file system without touching a tracked
-// disk. Only shfs counts: what another server delivers may come from anywhere, a network mount for example.
-func (m *Monitor) OnShare(server, tid int, write bool, n int64) {
+// OnShare is told about file data that client tid moved through a FUSE file system; tracked: the file is on a
+// tracked disk. Only shfs counts: what another server delivers may come from anywhere, a network mount for example.
+func (m *Monitor) OnShare(server, tid int, write, tracked bool, n int64) {
 	m.mu.Lock()
 	on := m.pool.until != 0
+	if on && write {
+		// The kernel has already put a write to any FUSE file on the client's own counter (measured; reads are not).
+		addRW(m.pool.array, tid, true, n)
+	}
 	m.mu.Unlock()
-	if !on || m.o.Resolver.Lookup(server, "").Comm != "shfs" {
+	if !on || tracked || m.o.Resolver.Lookup(server, "").Comm != "shfs" {
 		return
 	}
 	m.mu.Lock()

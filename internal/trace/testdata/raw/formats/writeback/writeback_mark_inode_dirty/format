@@ -1,0 +1,14 @@
+name: writeback_mark_inode_dirty
+ID: 422
+format:
+	field:unsigned short common_type;	offset:0;	size:2;	signed:0;
+	field:unsigned char common_flags;	offset:2;	size:1;	signed:0;
+	field:unsigned char common_preempt_count;	offset:3;	size:1;	signed:0;
+	field:int common_pid;	offset:4;	size:4;	signed:1;
+
+	field:char name[32];	offset:8;	size:32;	signed:0;
+	field:ino_t ino;	offset:40;	size:8;	signed:0;
+	field:unsigned long state;	offset:48;	size:8;	signed:0;
+	field:unsigned long flags;	offset:56;	size:8;	signed:0;
+
+print fmt: "bdi %s: ino=%lu state=%s flags=%s", REC->name, (unsigned long)REC->ino, __print_flags(REC->state, "|", {I_DIRTY_SYNC, "I_DIRTY_SYNC"}, {I_DIRTY_DATASYNC, "I_DIRTY_DATASYNC"}, {I_DIRTY_PAGES, "I_DIRTY_PAGES"}, {I_NEW, "I_NEW"}, {I_WILL_FREE, "I_WILL_FREE"}, {I_FREEING, "I_FREEING"}, {I_CLEAR, "I_CLEAR"}, {I_SYNC, "I_SYNC"}, {I_DIRTY_TIME, "I_DIRTY_TIME"}, {I_REFERENCED, "I_REFERENCED"}, {I_LINKABLE, "I_LINKABLE"}, {I_WB_SWITCH, "I_WB_SWITCH"}, {I_OVL_INUSE, "I_OVL_INUSE"}, {I_CREATING, "I_CREATING"}, {I_DONTCACHE, "I_DONTCACHE"}, {I_SYNC_QUEUED, "I_SYNC_QUEUED"}, {I_PINNING_NETFS_WB, "I_PINNING_NETFS_WB"}, {I_LRU_ISOLATING, "I_LRU_ISOLATING"} ), __print_flags(REC->flags, "|", {I_DIRTY_SYNC, "I_DIRTY_SYNC"}, {I_DIRTY_DATASYNC, "I_DIRTY_DATASYNC"}, {I_DIRTY_PAGES, "I_DIRTY_PAGES"}, {I_NEW, "I_NEW"}, {I_WILL_FREE, "I_WILL_FREE"}, {I_FREEING, "I_FREEING"}, {I_CLEAR, "I_CLEAR"}, {I_SYNC, "I_SYNC"}, {I_DIRTY_TIME, "I_DIRTY_TIME"}, {I_REFERENCED, "I_REFERENCED"}, {I_LINKABLE, "I_LINKABLE"}, {I_WB_SWITCH, "I_WB_SWITCH"}, {I_OVL_INUSE, "I_OVL_INUSE"}, {I_CREATING, "I_CREATING"}, {I_DONTCACHE, "I_DONTCACHE"}, {I_SYNC_QUEUED, "I_SYNC_QUEUED"}, {I_PINNING_NETFS_WB, "I_PINNING_NETFS_WB"}, {I_LRU_ISOLATING, "I_LRU_ISOLATING"} )

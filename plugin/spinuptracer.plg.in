@@ -22,6 +22,10 @@
 <CHANGES>
 ##&name;
 ###&version;
+- New: file names, directory listings and the writer behind delayed writes on btrfs array disks.
+- Fixed: SSD pool activity counted writes through normal user shares twice, and included writes to array disks through user shares.
+
+###2026.12.26
 - New: SSD pool activity on the Tools page: which containers and processes read and write the SSD pools, and how fast. Measured only while the page is open.
 - New: setting to hide the dashboard tile.
 - Timeline details are shown in a clearly visible pop-up; the text line below the bar is gone.
@@ -55,7 +59,8 @@ done
 <FILE Run="/bin/bash">
 <INLINE>
 set -e
-if ! upgradepkg --install-new --reinstall "&pkgPath;"; then
+# Without a terminal type installpkg cannot tell the line width and prints "expr: syntax error".
+if ! TERM=${TERM:-dumb} upgradepkg --install-new --reinstall "&pkgPath;"; then
 	echo "ERROR: could not install &pkg;. Installation aborted."
 	exit 1
 fi

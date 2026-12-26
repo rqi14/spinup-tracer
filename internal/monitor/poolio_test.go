@@ -39,7 +39,7 @@ func TestPoolIO(t *testing.T) {
 	must(t, m.Discover())
 	m.SetTraceStatus(true, 0, true)
 
-	m.OnShare(20, 50, true, 1<<40) // nobody is looking: not counted
+	m.OnShare(20, 50, true, false, 1<<40) // nobody is looking: not counted
 	io(10, 5000, 0)
 	io(20, 0, 0)
 	io(30, 0, 0)
@@ -71,8 +71,11 @@ func TestPoolIO(t *testing.T) {
 	must(t, os.RemoveAll(filepath.Join(proc, "71")))
 	io(70, 1<<40+6000, 0)
 	stat(1<<20, 2<<20)
-	m.OnShare(20, 50, true, 400000)
-	m.OnShare(60, 50, false, 1<<40) // another FUSE server
+	m.OnShare(20, 50, true, false, 400000)
+	m.OnShare(20, 50, true, true, 700000)  // to an array disk
+	m.OnShare(20, 50, false, true, 1<<40)  // from an array disk
+	m.OnShare(60, 50, false, false, 1<<40) // another FUSE server
+	io(50, 0, 1100000)                     // the kernel counts both writes for the client
 	m.OnAccess(attrib.Access{T: c.t, Dev: trace.MkDev(9, 1), Disk: true, Bytes: 40000, Proc: attrib.Proc{PID: 41}, Via: "direct"})
 	m.OnAccess(attrib.Access{T: c.t, Dev: trace.MkDev(9, 1), Write: true, Bytes: 50000, Proc: attrib.Proc{PID: 40}, Via: "direct"})
 	c.t += 2

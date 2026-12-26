@@ -17,10 +17,24 @@ type Config struct {
 	Instance string   // default "spinuptracer"
 	Devs     []uint32 // kernel dev_t values (MkDev); required — an empty filter would trace every disk
 
+	Btrfs []Btrfs // btrfs file systems on Devs: their file events are generic kernel events with their own filters
+
 	uptime func() (float64, error) // test hook; default reads /proc/uptime
 }
 
+// Btrfs identifies a mounted btrfs file system in the events that carry its files. btrfs has no counterpart to
+// the xfs tracepoints that carries a device number, but the page cache and writeback events do name it.
+type Btrfs struct {
+	Dev  uint32 // the tracked block device it is reported as
+	SDev uint32 // the file system's own (anonymous) device number, as in /proc/self/mountinfo
+	BDI  string // its writeback device, e.g. "btrfs-3"
+}
+
 const (
+	btrfsRead     = "filemap/mm_filemap_get_pages"         // a buffered read; cached or not, like the xfs event
+	btrfsDirty    = "writeback/writeback_mark_inode_dirty" // in the context of the writer, once per dirtied folio
+	btrfsBtreeIno = 1                                      // the inode that holds the file system's metadata
+
 	// One Drain decodes at most this many pages (8 MB of raw data) across all CPUs, so a flood cannot
 	// starve the daemon's other 2 s duties or balloon memory; the rest is picked up by the next Drain.
 	maxDrainPages = 2048
@@ -93,7 +107,7 @@ func Open(cfg Config) (*Session, error) {
 	if err := os.MkdirAll(s.inst, 0o755); err != nil {
 		return nil, err
 	}
-	if err := s.configure(cfg.Devs); err != nil {
+	if err := s.configure(cfg.Devs, cfg.Btrfs); err != nil {
 		return nil, err
 	}
 	// Open the buffers before enabling so nothing is missed.
@@ -120,7 +134,7 @@ func (s *Session) read(rel string) (string, error) {
 	return string(b), err
 }
 
-func (s *Session) configure(devs []uint32) error {
+func (s *Session) configure(devs []uint32, btrfs []Btrfs) error {
 	if err := s.write("tracing_on", "0"); err != nil {
 		return err
 	}
@@ -147,7 +161,20 @@ func (s *Session) configure(devs []uint32) error {
 	}
 	devFilter := strings.Join(parts, " || ")
 
-	for _, tp := range tracepoints {
+	filters := map[string]string{}
+	tps := tracepoints
+	if len(btrfs) > 0 { // not even enabled otherwise
+		var r, w []string
+		for _, b := range btrfs {
+			r = append(r, "s_dev == "+strconv.FormatUint(uint64(b.SDev), 10))
+			w = append(w, `name == "`+b.BDI+`"`)
+		}
+		filters[btrfsRead], filters[btrfsDirty] = strings.Join(r, " || "), strings.Join(w, " || ")
+		tps = append(tps[:len(tps):len(tps)], tpDef{btrfsRead, true, false}, tpDef{btrfsDirty, true, false})
+		s.l.btrfs = btrfs
+	}
+
+	for _, tp := range tps {
 		dir := "events/" + tp.name
 		// A problem with an optional event just leaves it out of Active().
 		fail := func(err error) error {
@@ -165,6 +192,9 @@ func (s *Session) configure(devs []uint32) error {
 			flt := "0"
 			if tp.filtered {
 				flt = devFilter
+			}
+			if f, ok := filters[tp.name]; ok {
+				flt = f
 			}
 			if err = s.write(dir+"/filter", flt); err == nil {
 				err = s.write(dir+"/enable", "1")

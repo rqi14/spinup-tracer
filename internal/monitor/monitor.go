@@ -51,6 +51,7 @@ type Options struct {
 	DisksIni      string               // default /var/local/emhttp/disks.ini
 	Mdstat        string               // default /proc/mdstat
 	SysClassBlock string               // default /sys/class/block
+	SysFsBtrfs    string               // default /sys/fs/btrfs
 	DirtyLookback time.Duration        // default 60s
 	Defer         time.Duration        // default 20s; 0 or negative = finalize wake attribution synchronously (tests)
 	Clock         func() float64       // unix seconds; default time.Now
@@ -201,6 +202,9 @@ func New(o Options) *Monitor {
 	}
 	if o.SysClassBlock == "" {
 		o.SysClassBlock = "/sys/class/block"
+	}
+	if o.SysFsBtrfs == "" {
+		o.SysFsBtrfs = "/sys/fs/btrfs"
 	}
 	if o.Proc == "" {
 		o.Proc = "/proc"
