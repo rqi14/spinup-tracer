@@ -592,3 +592,24 @@ func TestAPIInputValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestOldRecordsAreMaskedOnLoad(t *testing.T) {
+	dir := t.TempDir()
+	state := filepath.Join(dir, "state.json")
+	must(t, os.WriteFile(state, []byte(`{"wakes":[
+{"id":7,"t":999000,"disk":"disk1","attribution":{"n":12345678901234567890,"summary":"curl (curl -u bob:hunter2 https://h/)","trigger":{"path":"/a token=keep","who":{"cmd":"app --password hunter2","parents":["bash -c X_TOKEN=hunter2 app"]}}}},
+{"id":8,"t":999001,"disk":"disk1","attribution":{"z":1,"summary":"find"}}]}`), 0o600))
+	e := newEnv(t, dir)
+	e.m.Tick()
+	b, err := os.ReadFile(state)
+	must(t, err)
+	s := string(b)
+	if strings.Contains(s, "hunter2") || strings.Count(s, "***") != 3 {
+		t.Errorf("not masked: %s", s)
+	}
+	for _, keep := range []string{"12345678901234567890", "token=keep", `{"z":1,"summary":"find"}`} {
+		if !strings.Contains(s, keep) {
+			t.Errorf("lost %s in %s", keep, s)
+		}
+	}
+}

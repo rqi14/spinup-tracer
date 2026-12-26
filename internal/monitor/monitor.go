@@ -763,6 +763,7 @@ type stateFile struct {
 	Notes       []Note       `json:"notes"`
 	WakeSeq     int          `json:"wake_seq"`
 	LastSeen    float64      `json:"last_seen"`
+	Masked      bool         `json:"masked"` // written by a version that masks passwords
 }
 
 func (m *Monitor) load() {
@@ -782,13 +783,58 @@ func (m *Monitor) load() {
 		m.dirty, m.lastSave = true, 0 // written by a version before 2026.12.26b, readable by others: replace it on the next tick
 	}
 	m.transitions, m.wakes, m.notes, m.wakeSeq = s.Transitions, s.Wakes, s.Notes, s.WakeSeq
-	for _, w := range m.wakes {
+	for i := range m.wakes {
+		w := &m.wakes[i]
 		m.wakeSeq = max(m.wakeSeq, w.ID)
+		if s.Masked {
+			continue
+		}
+		if b, ok := maskAttribution(w.Attribution); ok { // recorded before masking existed
+			w.Attribution = b
+			m.dirty, m.lastSave = true, 0
+		}
 	}
 	m.lastSeen = s.LastSeen
 	if m.lastSeen == 0 && len(m.transitions) > 0 {
 		m.lastSeen = m.transitions[len(m.transitions)-1].T
 	}
+}
+
+// maskAttribution masks passwords in the command lines of a stored attribution; ok is false when there is nothing to change.
+func maskAttribution(raw json.RawMessage) (masked json.RawMessage, ok bool) {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber() // keep numbers exactly as written
+	var root any
+	if d.Decode(&root) != nil {
+		return nil, false
+	}
+	var walk func(v any, cmd bool) any
+	walk = func(v any, cmd bool) any {
+		switch v := v.(type) {
+		case map[string]any:
+			for k, x := range v {
+				v[k] = walk(x, k == "cmd" || k == "parents" || k == "summary")
+			}
+		case []any:
+			for i, x := range v {
+				v[i] = walk(x, cmd)
+			}
+		case string:
+			if cmd {
+				if s := attrib.MaskSecrets(v); s != v {
+					ok = true
+					return s
+				}
+			}
+		}
+		return v
+	}
+	root = walk(root, false)
+	if !ok {
+		return nil, false
+	}
+	b, err := json.Marshal(root)
+	return b, err == nil
 }
 
 // Save writes state.json atomically (temp file + rename). The history holds other
@@ -803,7 +849,7 @@ func (m *Monitor) Save() error {
 	m.mu.Lock()
 	now := m.clock()
 	m.lastSave, m.dirty = now, false
-	b, err := json.Marshal(stateFile{m.transitions, m.wakes, m.notes, m.wakeSeq, now})
+	b, err := json.Marshal(stateFile{m.transitions, m.wakes, m.notes, m.wakeSeq, now, true})
 	m.mu.Unlock()
 	if err != nil {
 		return err

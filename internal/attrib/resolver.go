@@ -189,11 +189,34 @@ func trunc(s string, n int) string {
 	return s
 }
 
+// The same few programs are looked up over and over, and masking is the expensive part.
+var (
+	cmdMu    sync.Mutex
+	cmdCache = map[string]string{}
+)
+
+// cmdString turns /proc/<pid>/cmdline into text, with passwords masked. Every recorded command line comes from here.
 func cmdString(raw []byte) string {
-	if len(raw) > 400 {
-		raw = raw[:400]
+	cmdMu.Lock()
+	s, ok := cmdCache[string(raw)]
+	cmdMu.Unlock()
+	if ok {
+		return s
 	}
-	return strings.ToValidUTF8(strings.TrimSpace(strings.ReplaceAll(string(raw), "\x00", " ")), "")
+	key := string(raw)
+	if len(raw) > 2000 { // longer than what is kept: a secret cut in half may not be recognized
+		raw = raw[:2000]
+	}
+	s = trunc(strings.ToValidUTF8(strings.TrimSpace(maskArgs(strings.TrimRight(string(raw), "\x00"))), ""), 400)
+	if len(key) <= 4096 {
+		cmdMu.Lock()
+		if len(cmdCache) >= 256 {
+			clear(cmdCache)
+		}
+		cmdCache[key] = s
+		cmdMu.Unlock()
+	}
+	return s
 }
 
 // readStat parses /proc/<tid>/stat (comm, ppid, task flags). comm may contain spaces and ')', so parse from the last ')'.
