@@ -29,6 +29,8 @@ t('stats', target('GET', '/api/stats', ['days' => '90']) === '/api/stats?days=90
 t('stats days 91', target('GET', '/api/stats', ['days' => '91']) === 'ERR400');
 t('stats days 0', target('GET', '/api/stats', ['days' => '0']) === 'ERR400');
 t('notes', target('GET', '/api/notes') === '/api/notes');
+t('pool-io', target('GET', '/api/pool-io') === '/api/pool-io');
+t('pool-io w/ junk param', target('GET', '/api/pool-io', ['x' => '1']) === 'ERR400');
 t('pause', target('POST', '/api/pause', ['minutes' => '30']) === '/api/pause?minutes=30');
 t('pause GET', target('GET', '/api/pause', ['minutes' => '30']) === 'ERR405');
 t('pause no minutes', target('POST', '/api/pause') === 'ERR400');

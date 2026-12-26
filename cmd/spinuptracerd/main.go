@@ -31,10 +31,12 @@ func main() {
 	runtime.GOMAXPROCS(1)   // one P: no idle-P spinning, no parallel GC workers; the load is a few events a second
 	debug.SetGCPercent(100) // 400 let the process grow to ~190 MB under load (measured); a normal target costs little CPU
 	lookback, _ := strconv.Atoi(env("ST_DIRTY_LOOKBACK", "60"))
+	res := attrib.NewProcResolver("/proc", "/var/run/docker.sock")
 	mon := monitor.New(monitor.Options{
 		DataDir:       dataDir(os.Getenv("ST_DATA")),
 		DirtyLookback: time.Duration(lookback) * time.Second,
 		Remote:        attrib.NewSmbStatus().Remote,
+		Resolver:      res,
 	})
 	if err := mon.Discover(); err != nil {
 		log.Fatalf("spinuptracer: reading the disk list: %v", err)
@@ -51,8 +53,10 @@ func main() {
 		defer sess.Close()
 		log.Printf("spinuptracer: tracing %d devices, events: %v", len(devs), sess.Active())
 	}
-	corr := attrib.New(attrib.NewProcResolver("/proc", "/var/run/docker.sock"))
+	corr := attrib.New(res)
 	corr.SetAsleep(mon.DevAsleep) // lock-free; lets the correlator resolve paths while the disk is still spinning up
+
+	corr.SetShare(mon.OnShare)
 
 	sock := env("ST_SOCKET", "/var/run/spinuptracer.sock")
 	os.Remove(sock) // stale socket from an unclean exit

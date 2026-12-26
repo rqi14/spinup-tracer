@@ -120,7 +120,7 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, string, []byte) {
 	var want string
 	switch {
 	case p == "/api/state", p == "/api/wakes", strings.HasPrefix(p, "/api/wakes/"), p == "/api/stats", p == "/api/notes",
-		p == "/api/culprits", p == "/api/timeline":
+		p == "/api/culprits", p == "/api/timeline", p == "/api/pool-io":
 		want = "GET"
 	case p == "/api/pause", p == "/api/resume", p == "/api/note":
 		want = "POST"
@@ -247,6 +247,8 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, string, []byte) {
 		m.mu.Unlock()
 		tl := Timeline(trs, ws, names, m.clock(), hours)
 		return out(tl, func() string { return m.textTimeline(tl) })
+	case p == "/api/pool-io":
+		return reply(200, m.PoolIO())
 	case p == "/api/notes":
 		m.mu.Lock()
 		n := m.notes

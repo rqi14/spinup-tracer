@@ -76,12 +76,13 @@ The page shows:
 
 - one card per spinning disk (array disks and HDD pools): asleep or awake, since when, read and write counters;
 - a **Tracing** card: whether tracing is working, the tracing lag, and what the daemon itself costs: events per second, CPU use over the last 60 seconds (percent of one core), resident memory and events the kernel buffer dropped;
-- a **Timeline**: one bar per disk for the last 24 hours, 3 days or 7 days, showing when it was awake, asleep or not observed (while the daemon was not running), with a tick for each wake-up. Hover a segment (or tap it on a touch screen) to see its start, end and duration, for example `Asleep · 2026-12-19 14:05:12 → 16:40:03 · 2h 34m 51s`; hover or tap a tick to see the wake-up;
+- **SSD pool activity**: read and write speed of each device of the non-rotational pools, and which containers and processes are behind it, refreshed every 4 seconds. It is measured only while the page is open and visible;
+- a **Timeline**: one bar per disk for the last 24 hours, 3 days or 7 days, showing when it was awake, asleep or not observed (while the daemon was not running), with a tick for each wake-up. Hover a segment (or tap it on a touch screen) to see its start, end and duration, for example `Asleep · 2h 34m 51s`, `2026-12-19 14:05:12 → 16:40:03`; hover or tap a tick to see the wake-up;
 - **Top causes**: the recurring reasons the disks woke up in the last 7 days, with counts and the hours of day they happen at;
 - recent wake-ups with the responsible process, container or VM, and the files involved;
 - the share of each day each disk spent asleep, with the number of wake-ups.
 
-The plugin also adds a **dashboard tile** (Unraid 6.12 and later): per disk its state, a 24-hour awake/asleep bar, wake-ups today and the latest wake-up, refreshed every 30 seconds while the dashboard tab is visible.
+The plugin also adds a **dashboard tile** (Unraid 6.12 and later): per disk its state, a 24-hour awake/asleep bar, wake-ups today and the latest wake-up, refreshed every 30 seconds while the dashboard tab is visible. The gear opens the page. The tile can be turned off in the settings.
 
 Terms:
 
@@ -98,6 +99,7 @@ Settings are on the page and saved to `/boot/config/plugins/spinuptracer/spinupt
 |---|---|
 | `SERVICE` | `enable` or `disable`. |
 | `DATA_DIR` | Where the history (`state.json`) is kept. Empty means `appdata/spinuptracer` on the first non-rotational pool. Paths under `/mnt/user` or `/mnt/disk<N>` are refused, so the array disks are never touched. With no usable pool, history is kept in memory only. |
+| `DASHBOARD` | `enable` or `disable`: show the dashboard tile. Takes effect when the dashboard is reloaded; the daemon is not restarted. |
 
 The state file is written hourly, and only if something changed. The daemon listens on a unix socket (`/var/run/spinuptracer.sock`, mode 0600) and has no TCP port; the web UI reaches it through a PHP relay that uses Unraid's login and CSRF protection.
 
@@ -145,6 +147,7 @@ The same data is available from the daemon's unix socket (`/var/run/spinuptracer
 | `GET /api/wakes/<id>` | `verbose`, `format` | One wake-up. |
 | `GET /api/timeline` | `hours` 1..720 (24), `disk`, `format` | Per disk: segments `{t0,t1,state}` with state `awake`, `asleep` or `unknown` (time the daemon was not running is never guessed), and the wake-ups in the window. |
 | `GET /api/stats` | `days` 1..90 (7), `format` | Per disk and day: minutes asleep and awake, asleep share, wake-ups, longest sleep. |
+| `GET /api/pool-io` | | SSD pool activity: bytes per second per device and per container or process. The first request starts the measurement (`ready` is false for a few seconds); it stops 10 seconds after the last request. |
 | `GET /api/notes` | | Notes and pauses. |
 | `POST /api/pause`, `/api/resume`, `/api/note` | `minutes` 1..720; `text` 1..200 characters | Pause tracing, resume, or mark the next minutes as expected activity. |
 
@@ -157,6 +160,7 @@ The point of the tool is to let disks sleep, so it is built to cost very little.
 - One timer. A single 2-second ticker drives sampling, draining the trace buffer, finishing wake records, pruning and saving. There are no per-event wake-ups and no blocking reads.
 - Binary trace buffers. Events are decoded from the per-CPU binary buffers rather than the text pipe; field offsets are read from the kernel's `format` files at start.
 - It never reads from or writes to array disks.
+- SSD pools are not traced. While the page is open, the I/O counters in `/proc/<pid>/io` are read every 4 seconds; on the server below, with about 500 processes, that added about 0.6 % of one core.
 
 Measured on a 4-core Intel i3-9300T, while the server was busy (a video transcode and a library scan running, so about 5,000 to 11,500 kernel trace events per second):
 
@@ -172,6 +176,7 @@ The Tracing card shows the daemon's own cost on your hardware: CPU over the last
 ## Limitations
 
 - No file-level events on ZFS or btrfs array disks. Block-layer and direct-access attribution still work.
+- SSD pool activity comes from per-process counters. Writes are counted when a program hands them over, not when they reach the SSD; I/O of a process that has just exited is shown under its parent; kernel threads are left out. Checked on a btrfs pool only.
 - No special handling for LUKS.
 - NFS clients are not identified: nfsd is a kernel thread and carries no client, so a remote NFS user shows up as the server-side thread. SMB clients are named (see How it works) when `smbstatus` can map the session.
 - Some kernel-internal metadata I/O has no user process behind it, so a wake-up can be attributed to a kernel thread with nothing to link it to.

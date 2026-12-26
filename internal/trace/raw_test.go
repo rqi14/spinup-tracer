@@ -231,7 +231,9 @@ func TestDecodeSyntheticPaths(t *testing.T) {
 	if lost != 1 {
 		t.Errorf("missed flag: lost=%d", lost)
 	}
-	stored := page(4096, 1, missedEvents|missedStored, rec(1, fuseEndPayload(endID, 1, 1, 1)), u64(42))
+	// As in the kernel: the count follows the data and commit does not cover it.
+	stored := page(4096, 1, missedEvents|missedStored, rec(1, fuseEndPayload(endID, 1, 1, 1)))
+	copy(stored[16+int(binary.LittleEndian.Uint64(stored[8:])&commitMask):], u64(42))
 	evs, lost = l.decodePage(stored, nil)
 	if lost != 42 || len(evs) != 1 {
 		t.Errorf("stored count: lost=%d events=%d", lost, len(evs))

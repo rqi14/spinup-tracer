@@ -55,6 +55,8 @@ type Options struct {
 	Defer         time.Duration        // default 20s; 0 or negative = finalize wake attribution synchronously (tests)
 	Clock         func() float64       // unix seconds; default time.Now
 	Remote        func(pid int) string // user@machine behind a Samba (smbd) process; nil = feature off
+	Proc          string               // default /proc
+	Resolver      attrib.Resolver      // names the processes in the pool activity; nil = feature off
 }
 
 // Counters are the cumulative md read/write counts of one array disk.
@@ -181,6 +183,7 @@ type Monitor struct {
 	events      int64
 	lost        uint64 // events the kernel trace buffer dropped (cumulative)
 	usage       usageRing
+	pool        poolIO
 	dataDirErr  error
 
 	traceOK     bool
@@ -198,6 +201,9 @@ func New(o Options) *Monitor {
 	}
 	if o.SysClassBlock == "" {
 		o.SysClassBlock = "/sys/class/block"
+	}
+	if o.Proc == "" {
+		o.Proc = "/proc"
 	}
 	if o.DirtyLookback <= 0 {
 		o.DirtyLookback = 60 * time.Second
@@ -372,8 +378,12 @@ func (m *Monitor) Discover() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	next, order := map[string]*disk{}, []string(nil)
+	m.pool.devs = nil
 	for _, s := range parseINI(string(b)) {
 		kv := s.kv
+		if kv["type"] == "Cache" && kv["rotational"] == "0" && kv["device"] != "" {
+			m.pool.devs = append(m.pool.devs, poolDev{s.name, kv["device"]})
+		}
 		if kv["rotational"] != "1" || kv["device"] == "" || kv["type"] == "Flash" {
 			continue
 		}
@@ -461,6 +471,7 @@ func (m *Monitor) OnAccess(a attrib.Access) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.events++
+	m.pool.onAccess(a)
 	for i := len(m.acc) - 1; i >= 0 && i >= len(m.acc)-4; i-- {
 		p := &m.acc[i]
 		if p.Proc.PID == a.Proc.PID && p.Dev == a.Dev && p.Ino == a.Ino && p.Disk == a.Disk && p.Write == a.Write &&
@@ -836,6 +847,7 @@ func (m *Monitor) Tick() {
 	}
 	m.housekeep()
 	m.sampleUsage()
+	m.samplePool()
 	m.mu.Lock()
 	due := m.dirty && m.clock()-m.lastSave >= saveEvery
 	m.mu.Unlock()

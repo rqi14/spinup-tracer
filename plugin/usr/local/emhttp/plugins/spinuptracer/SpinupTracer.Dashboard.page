@@ -1,5 +1,5 @@
 Menu="Dashboard:0"
-Cond="version_compare(parse_ini_file('/etc/unraid-version')['version'],'6.11.9','>')"
+Cond="version_compare(parse_ini_file('/etc/unraid-version')['version'],'6.11.9','>') && (parse_plugin_cfg('spinuptracer')['DASHBOARD'] ?? '') != 'disable'"
 ---
 <?php
 $pluginname = "spinuptracer";
@@ -28,7 +28,7 @@ $mytiles[$pluginname]['column2'] = <<<EOT
         </span>
         <span class="tile-header-right">
           <span class="tile-header-right-controls">
-            <a href="/Tools/SpinupTracer" title="Open Spinup Tracer">
+            <a href="/Tools/SpinupTracer" title="Details and settings">
               <i class="fa fa-fw fa-cog control"></i>
             </a>
           </span>
@@ -39,7 +39,6 @@ $mytiles[$pluginname]['column2'] = <<<EOT
   <tr>
     <td>
       <div id="st-dash-body"></div>
-      <div id="st-dash-more"><a href="/Tools/SpinupTracer">Details</a></div>
     </td>
   </tr>
 </tbody>

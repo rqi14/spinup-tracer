@@ -19,7 +19,7 @@ var le = binary.LittleEndian
 const (
 	commitMask   = 1<<30 - 1
 	missedEvents = 1 << 31 // page follows a gap: events were overwritten
-	missedStored = 1 << 30 // ... and the count is stored in the last 8 bytes counted by commit
+	missedStored = 1 << 30 // ... and the count is stored in the 8 bytes right after the data (commit does not include them)
 
 	typePadding = 29
 	typeExtend  = 30
@@ -152,10 +152,12 @@ func (l *layout) add(name, text string) error {
 		get("connection", &d.conn)
 		get("unique", &d.unique)
 		get("opcode", &d.opcode)
+		d.count = optional(f, "len")
 	case "fuse/fuse_request_end":
 		d.kind = KindFuseEnd
 		get("connection", &d.conn)
 		get("unique", &d.unique)
+		d.count = optional(f, "len")
 	case "sched/sched_process_exec":
 		d.kind = KindExec
 		get("filename", &d.fname)
@@ -189,6 +191,14 @@ func (l *layout) add(name, text string) error {
 	return nil
 }
 
+// optional returns the offset of a u32 field the event can do without, or -1.
+func optional(f format, name string) int {
+	if fl, ok := f.fields[name]; ok && fl.size == 4 {
+		return fl.off
+	}
+	return -1
+}
+
 func (l *layout) xfsFile(d *evDef, f format, get func(string, *int)) {
 	get("dev", &d.dev)
 	get("ino", &d.ino)
@@ -211,8 +221,7 @@ func (l *layout) decodePage(page []byte, dst []Event) ([]Event, uint64) {
 	var lost uint64
 	if commit&missedEvents != 0 {
 		lost = 1 // count unknown unless the kernel stored it
-		if commit&missedStored != 0 && size >= 8 && l.dataOff+size <= len(page) {
-			size -= 8
+		if commit&missedStored != 0 && l.dataOff+size+8 <= len(page) {
 			lost = le.Uint64(page[l.dataOff+size:])
 		}
 	}
@@ -314,6 +323,9 @@ func (l *layout) event(p []byte, ts uint64) (Event, bool) {
 		e.Req = le.Uint64(p[d.unique:])
 		if d.kind == KindFuseSend {
 			e.Op = int(le.Uint32(p[d.opcode:]))
+		}
+		if d.count >= 0 && d.count+4 <= len(p) {
+			e.Bytes = int64(le.Uint32(p[d.count:]))
 		}
 	case KindExec:
 		str, ok := dataLoc(p, d.fname)

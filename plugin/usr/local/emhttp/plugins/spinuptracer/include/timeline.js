@@ -3,8 +3,7 @@
  * Colours come from currentColor and the webGui's own green-text / orange-text / red-text classes, so light and
  * dark themes both work. The styles are injected once so both consumers look the same.
  *
- * Details: hovering a bar (mouse) shows a tooltip next to the pointer; tapping or clicking shows the same text in
- * an info line under the bar until another segment is tapped or the same one is tapped again. Segments and wake
+ * Details: hovering a bar, or tapping it on a touch screen, shows a pop-up next to the pointer. Segments and wake
  * ticks are found from the pointer position, not from tiny child elements, so a 1 px segment is still reachable. */
 (function(){
 var css=
@@ -18,9 +17,8 @@ var css=
 '.stl-tick{position:absolute;top:0;bottom:0;width:3px;margin-left:-1px;background:currentColor}'+
 '.stl-live>*{pointer-events:none}'+
 '.stl-cursor{position:absolute;top:0;bottom:0;width:1px;background:currentColor;opacity:.7;pointer-events:none}'+
-'.stl-info{margin-top:3px;font-size:.9em;opacity:.9;word-break:break-word}'+
-'.stl-info[hidden]{display:none}'+
-'.stl-tip{position:fixed;z-index:10000;max-width:min(90vw,520px);padding:4px 8px;border-radius:4px;background:rgba(32,32,32,.95);color:#fff;font-size:.9em;line-height:1.35;pointer-events:none}'+
+'.stl-tip{position:fixed;inset:auto;margin:0;z-index:10000;box-sizing:border-box;max-width:min(90vw,420px);padding:8px 12px;border:1px solid #999;border-radius:6px;background:#fff;color:#222;box-shadow:0 4px 16px rgba(0,0,0,.45);font-size:1.2rem;line-height:1.5;word-break:break-word;pointer-events:none}'+
+'.stl-tip b{display:block}'+
 '.stl-axis{position:relative;height:18px;font-size:.85em}'+
 '.stl-axis span{position:absolute;transform:translateX(-50%);white-space:nowrap;opacity:.7}';
 if(typeof document!=='undefined'&&document.head&&!document.getElementById('stl-style')){
@@ -71,22 +69,24 @@ function rangeText(t0,t1,tz){
   var a=parts(t0,tz), b=parts(t1,tz);
   return a.date+' '+a.time+' \u2192 '+(b.date!==a.date?b.date+' ':'')+b.time;
 }
-function segText(g,tz){return (LABEL[g.state]||g.state)+' \u00b7 '+rangeText(g.t0,g.t1,tz)+' \u00b7 '+durLong(g.t1-g.t0)}
-function tickText(w,tz){var p=parts(w.t,tz);return 'Wake-up #'+w.id+' \u00b7 '+p.date+' '+p.time+(w.summary?' \u00b7 '+clip(w.summary,160):'')}
+// Details as lines: the first is the heading of the pop-up.
+function segLines(g,tz){return [(LABEL[g.state]||g.state)+' \u00b7 '+durLong(g.t1-g.t0),rangeText(g.t0,g.t1,tz)]}
+function tickLines(w,tz){var p=parts(w.t,tz);return ['Wake-up #'+w.id,p.date+' '+p.time].concat(w.summary?[clip(w.summary,160)]:[])}
 
-// The bar of one disk: segments and wake ticks positioned in percent of [from,to], plus a hidden info line.
+// The bar of one disk: segments and wake ticks positioned in percent of [from,to].
 // Children keep a native title as a fallback for when attach() was not called.
 function barHtml(dk,from,to,tz,thin,name){
   var span=to-from;
   if(!(span>0)) return '';
   var segs=(dk.segments||[]).map(function(g){
     var cls=g.state==='asleep'?'green-text':g.state==='awake'?'orange-text':'stl-seg-unknown';
-    return '<i class="stl-seg '+cls+'" style="left:'+((g.t0-from)/span*100).toFixed(4)+'%;width:'+((g.t1-g.t0)/span*100).toFixed(4)+'%" title="'+esc(segText(g,tz))+'"></i>';
+    return '<i class="stl-seg '+cls+'" style="left:'+((g.t0-from)/span*100).toFixed(4)+'%;width:'+((g.t1-g.t0)/span*100).toFixed(4)+'%" title="'+esc(segLines(g,tz).join('\n'))+'"></i>';
   }).join('');
   var ticks=(dk.wakes||[]).map(function(w){
-    return '<a class="stl-tick red-text" style="left:'+((w.t-from)/span*100).toFixed(4)+'%" title="'+esc(tickText(w,tz))+'"></a>';
+    return '<a class="stl-tick red-text" style="left:'+((w.t-from)/span*100).toFixed(4)+'%" title="'+esc(tickLines(w,tz).join('\n'))+'"></a>';
   }).join('');
-  return '<div class="stl-wrap"><div class="stl-bar'+(thin?' stl-thin':'')+'" data-disk="'+esc(name||'')+'">'+segs+ticks+'</div><div class="stl-info" hidden></div></div>';
+  // The empty title keeps the browser from showing the title of the dashboard tile on top of the pop-up.
+  return '<div class="stl-wrap" title=""><div class="stl-bar'+(thin?' stl-thin':'')+'" data-disk="'+esc(name||'')+'">'+segs+ticks+'</div></div>';
 }
 // Time axis with labels at round hours of the server time zone; indent = px of the name column to skip.
 function axisHtml(from,to,tz,indent){
@@ -127,8 +127,7 @@ function hit(dk,from,to,x,width){
   }
   return thin||wide;
 }
-function hitText(h,tz){return h.kind==='tick'?tickText(h.w,tz):segText(h.g,tz)}
-function hitKey(h){return h.kind==='tick'?'t'+h.w.id:'s'+h.i}
+function hitLines(h,tz){return h.kind==='tick'?tickLines(h.w,tz):segLines(h.g,tz)}
 
 // ---- interaction
 var tip=null;
@@ -137,11 +136,12 @@ function tipEl(){
   return tip;
 }
 function hideTip(){if(tip) tip.hidden=true}
-function showTip(text,cx,cy){
-  var t=tipEl(); t.textContent=text; t.hidden=false;
-  var w=window.innerWidth||1024;
+function showTip(lines,cx,cy){
+  var t=tipEl(); t.textContent=''; t.hidden=false;
+  lines.forEach(function(s,i){var e=document.createElement(i?'div':'b');e.textContent=s;t.appendChild(e)});
+  var w=window.innerWidth, h=window.innerHeight;
   t.style.left=Math.max(4,Math.min(cx+12,w-t.offsetWidth-4))+'px';
-  t.style.top=(cy+18)+'px';
+  t.style.top=(cy+18+t.offsetHeight>h?Math.max(4,cy-t.offsetHeight-12):cy+18)+'px';   // above the pointer near the bottom edge
 }
 function cursorEl(bar){
   var c=bar.querySelector('.stl-cursor');
@@ -162,7 +162,7 @@ function onMove(root,ev){
   if(!d||!d.h){hideTip();return}
   cursorEl(d.bar).style.left=Math.round(d.x)+'px';
   cursorEl(d.bar).style.display='block';
-  showTip(hitText(d.h,d.tz),ev.clientX,ev.clientY);
+  showTip(hitLines(d.h,d.tz),ev.clientX,ev.clientY);
 }
 function onOut(root,ev){
   var to=ev.relatedTarget;
@@ -172,16 +172,9 @@ function onOut(root,ev){
 }
 function onClick(root,ev){
   var d=barData(root,ev);
-  if(!d) return;
-  var info=d.bar.parentNode&&d.bar.parentNode.querySelector('.stl-info');
-  if(root.querySelectorAll) root.querySelectorAll('.stl-info').forEach(function(i){if(i!==info){i.hidden=true;i.textContent=''}});
-  if(!d.h){if(info){info.hidden=true;info.textContent='';d.bar._stlShown=''}return}
-  var key=hitKey(d.h);
-  if(info){
-    if(d.bar._stlShown===key&&!info.hidden){info.hidden=true;info.textContent='';d.bar._stlShown=''}
-    else{info.textContent=hitText(d.h,d.tz);info.hidden=false;d.bar._stlShown=key}
-  }
-  if(d.h.kind==='tick'&&root._stl.opts.onWake) root._stl.opts.onWake(d.h.w.id);
+  if(!d||!d.h){hideTip();return}
+  if(d.h.kind==='tick'&&root._stl.opts.onWake){hideTip();root._stl.opts.onWake(d.h.w.id);return}
+  showTip(hitLines(d.h,d.tz),ev.clientX,ev.clientY);
 }
 // Bind the interaction to a container whose innerHTML was produced by rowsHtml/barHtml. Call it again after every
 // re-render with the fresh data; the listeners are bound only once. opts.onWake(id) is called when a tick is tapped.
@@ -194,10 +187,12 @@ function attach(root,tl,tz,opts){
   root.addEventListener('pointermove',function(ev){onMove(root,ev)});
   root.addEventListener('pointerout',function(ev){onOut(root,ev)});
   root.addEventListener('click',function(ev){onClick(root,ev)});
+  document.addEventListener('click',function(ev){if(!(ev.target.closest&&ev.target.closest('.stl-bar'))) hideTip()});
+  window.addEventListener('scroll',hideTip,{passive:true,capture:true});
   document.addEventListener('keydown',function(ev){if(ev.key==='Escape') hideTip()});
   if(typeof window.addEventListener==='function') window.addEventListener('blur',hideTip);
 }
 
-window.SpinupTimeline={esc:esc,dur:dur,durLong:durLong,fmt:fmt,parts:parts,tzOff:tzOff,dayStart:dayStart,rangeText:rangeText,segText:segText,tickText:tickText,
-  hit:hit,hitText:hitText,barHtml:barHtml,axisHtml:axisHtml,rowsHtml:rowsHtml,attach:attach};
+window.SpinupTimeline={esc:esc,dur:dur,durLong:durLong,fmt:fmt,parts:parts,tzOff:tzOff,dayStart:dayStart,rangeText:rangeText,segLines:segLines,tickLines:tickLines,
+  hit:hit,hitLines:hitLines,barHtml:barHtml,axisHtml:axisHtml,rowsHtml:rowsHtml,attach:attach};
 })();

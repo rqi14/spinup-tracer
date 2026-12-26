@@ -111,6 +111,8 @@ func ParseLine(line string) (Event, bool) {
 			return Event{}, false
 		}
 		e.Conn, e.Req = uint32(conn), req
+		n, _ := numField(args, " len ")
+		e.Bytes = int64(n)
 		if e.Kind == KindFuseSend {
 			op, _ := numField(args, " opcode ")
 			e.Op = int(op)

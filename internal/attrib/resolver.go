@@ -141,6 +141,13 @@ func (r *ProcResolver) NoteFork(parent, child int, childComm string) {
 	delete(r.cache, child) // pid reuse: drop what we knew about the previous owner
 }
 
+// Parent returns who forked pid (for a thread: the thread that created it) if the fork was seen recently, else 0.
+func (r *ProcResolver) Parent(pid int) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.nodes[pid].ppid
+}
+
 // noteCont remembers a container learned while pid was alive, so a descendant that outlives it still gets one.
 func (r *ProcResolver) noteCont(pid, ppid int, cont string) {
 	if cont == "" {

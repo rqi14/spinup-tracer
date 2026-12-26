@@ -22,6 +22,7 @@ type send struct {
 	comm string
 	op   int
 	t    float64
+	len  int64
 }
 
 // diskEv is the part of a disk-side trace.Event needed for merging.
@@ -93,6 +94,7 @@ type Correlator struct {
 	looks   map[int]lastLook     // direct readers: last name looked up
 	paths   map[pathKey]pathMemo // eagerly resolved paths, see SetAsleep
 	asleep  func(dev uint32) bool
+	share   func(server, tid int, write bool, bytes int64)
 	npend   int
 	scratch []diskEv
 }
@@ -118,6 +120,37 @@ func New(r Resolver) *Correlator {
 // ends. Otherwise no fd is ever scanned. fn runs once per file-data event and must be cheap.
 func (c *Correlator) SetAsleep(fn func(dev uint32) bool) { c.asleep = fn }
 
+const (
+	fuseRead     = 15
+	fuseWrite    = 16
+	readReplyHdr = 16      // struct fuse_out_header
+	writeReqHdr  = 40 + 40 // struct fuse_in_header + struct fuse_write_in
+)
+
+// SetShare installs a callback for every file read or write through a user share that did not touch a tracked
+// (spinning) device: server is the thread that answered, tid the client that asked. nil = off. It runs per
+// request and must be cheap.
+func (c *Correlator) SetShare(fn func(server, tid int, write bool, bytes int64)) { c.share = fn }
+
+// shareIO reports the finished request s if it moved file data and no tracked device was involved. Reads and
+// writes of a file on a tracked XFS disk always leave an event (even when served from the page cache).
+func (c *Correlator) shareIO(s send, end trace.Event) {
+	if c.share == nil || s.tid == 0 || len(c.scratch) > 0 {
+		return
+	}
+	n, write := end.Bytes-readReplyHdr, false
+	switch s.op {
+	case fuseRead:
+	case fuseWrite:
+		n, write = s.len-writeReqHdr, true
+	default:
+		return
+	}
+	if n > 0 {
+		c.share(end.TID, s.tid, write, n)
+	}
+}
+
 func (c *Correlator) eager(ev trace.Event) {
 	if c.asleep == nil || c.pf == nil || ev.Ino == 0 || !c.asleep(ev.Dev) {
 		return
@@ -139,7 +172,7 @@ func (c *Correlator) Stats() (sends, pending int) { return len(c.sends), c.npend
 func (c *Correlator) Feed(ev trace.Event) (acc []Access, exec *ExecRec) {
 	switch ev.Kind {
 	case trace.KindFuseSend:
-		c.sends[key{ev.Conn, ev.Req}] = send{ev.TID, ev.Comm, ev.Op, ev.T}
+		c.sends[key{ev.Conn, ev.Req}] = send{ev.TID, ev.Comm, ev.Op, ev.T, ev.Bytes}
 	case trace.KindFuseEnd:
 		return c.end(ev), nil
 	case trace.KindExec:
@@ -254,6 +287,7 @@ func (c *Correlator) end(ev trace.Event) []Access {
 	}
 	th.pend = keep
 	c.npend -= len(c.scratch)
+	c.shareIO(s, ev)
 	if len(c.scratch) == 0 {
 		th.resetStall()
 		return nil

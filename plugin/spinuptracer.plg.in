@@ -22,7 +22,11 @@
 <CHANGES>
 ##&name;
 ###&version;
-- Release build.
+- New: SSD pool activity on the Tools page: which containers and processes read and write the SSD pools, and how fast. Measured only while the page is open.
+- New: setting to hide the dashboard tile.
+- Timeline details are shown in a clearly visible pop-up; the text line below the bar is gone.
+- Dashboard tile: removed the Details link, the gear opens the same page.
+- Fixed: the number of dropped trace events could be absurdly large, and one event was skipped after each gap.
 </CHANGES>
 
 <!--

@@ -7,6 +7,7 @@ Markdown="false"
 $st_cfg = parse_plugin_cfg('spinuptracer');
 $st_service = $st_cfg['SERVICE'] ?? 'enable';
 $st_data = $st_cfg['DATA_DIR'] ?? '';
+$st_dash = $st_cfg['DASHBOARD'] ?? 'enable';
 ?>
 <style>
 .dw-cards{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}
@@ -34,6 +35,14 @@ Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoin
 <input type="button" value="Resume" onclick="dwAct('resume')">
 <span class="dw-mut">Pausing only stops the "who woke it" tracing; asleep/awake state is still recorded. Resumes automatically.</span>
 </p>
+
+<div id="dw-pool" hidden>
+<h3>SSD pool activity <span id="dw-pool-state" class="dw-mut"></span></h3>
+<div id="dw-pool-devs" class="dw-cards"></div>
+<table class="dw-t" id="dw-pool-procs"></table>
+<p class="dw-mut">Measured only while this page is open. Writes count when a program hands them to the system; the SSD gets them a little later, and a mirrored pool writes them to each device. Reads through a user share may come from memory instead of the SSD.
+<span id="dw-pool-untraced" class="orange-text" hidden>Tracing is off, so reads and writes on array disks are included.</span></p>
+</div>
 
 <h3>Timeline
 <select id="dw-tl-range">
@@ -70,6 +79,18 @@ Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoin
 <blockquote class="inline_help">
 Where history is stored. Leave empty to use appdata/spinuptracer on the first non-rotational pool. /mnt/user/* and /mnt/disk* are refused so the array disks are never touched. With no usable pool, history is written to the flash drive only when the service stops.
 </blockquote>
+<input type="submit" name="#apply" value="Apply"><input type="button" value="Done" onclick="done()">
+</form>
+
+<form name="spinuptracer_dashboard" method="POST" action="/update.php" target="progressFrame">
+<input type="hidden" name="#file" value="spinuptracer/spinuptracer.cfg">
+<dl>
+<dt>Show the dashboard tile:</dt>
+<dd><select name="DASHBOARD" size="1" class="narrow">
+<?=mk_option($st_dash, "disable", "No")?>
+<?=mk_option($st_dash, "enable", "Yes")?>
+</select></dd>
+</dl>
 <input type="submit" name="#apply" value="Apply"><input type="button" value="Done" onclick="done()">
 </form>
 
@@ -169,7 +190,7 @@ function causesHtml(c){
 }
 function jumpToWake(id){
   var row=document.getElementById('dw-wake-'+id);
-  if(!row) return;   // older than the latest 40 wake-ups in the table; the bar's info line already shows it
+  if(!row) return;   // older than the latest 40 wake-ups in the table; hovering the tick still shows it
   row.scrollIntoView({block:'center'});
   row.classList.add('dw-hl');
   setTimeout(function(){row.classList.remove('dw-hl')},2500);
@@ -230,12 +251,36 @@ function load(){
     .then(function(r){render(r[0],r[1],r[2],r[3],r[4])},showErr)
     .then(function(){busy=false});
 }
+// ---- SSD pool activity: the daemon measures it only while this keeps asking
+var ioTimer=null;
+function rate(b){return b>=1e6?(b/1e6).toFixed(1)+' MB/s':b>=1e3?Math.round(b/1e3)+' KB/s':b>0?'<1 KB/s':'-'}
+function renderPool(p){
+  var d=document, devs=p.devices||[], procs=p.procs||[];
+  d.getElementById('dw-pool').hidden=!devs.length;
+  d.getElementById('dw-pool-state').textContent=p.ready?'':'(measuring...)';
+  d.getElementById('dw-pool-untraced').hidden=p.traced!==false;
+  if(!p.ready) return;
+  d.getElementById('dw-pool-devs').innerHTML=devs.map(function(x){
+    return '<div class="dw-card"><b>'+E(x.name)+'</b> '+mut(E(x.device))+'<br>read '+rate(x.read_bps)+'<br>write '+rate(x.write_bps)+'</div>'}).join('');
+  d.getElementById('dw-pool-procs').innerHTML='<tr><th>Who<th>Read<th>Write</tr>'+(procs.map(function(x){
+    return '<tr><td>'+E(x.who)+(x.container?tag('container'):'')+'<br><span class="dw-mut dw-path">'+E(x.cmd||'')+'</span><td>'+rate(x.read_bps)+'<td>'+rate(x.write_bps)}).join('')
+    ||'<tr><td colspan=3>'+mut('nothing above 1 KB/s'));
+}
+function ioTick(){
+  ioTimer=null;
+  if(document.visibilityState!=='visible') return;
+  call('/api/pool-io').then(renderPool,function(){}).then(function(){   // load() already reports a daemon that is down
+    if(!ioTimer) ioTimer=setTimeout(ioTick,4000)});
+}
+
 // Poll only while the tab is visible; nothing runs while it is hidden.
 function tick(){timer=null; if(document.visibilityState==='visible'){load(); timer=setTimeout(tick,15000)}}
 document.addEventListener('visibilitychange',function(){
   if(timer){clearTimeout(timer);timer=null}
-  if(document.visibilityState==='visible') tick();
+  if(ioTimer){clearTimeout(ioTimer);ioTimer=null}
+  if(document.visibilityState==='visible'){tick();ioTick()}
 });
 tick();
+ioTick();
 })();
 </script>

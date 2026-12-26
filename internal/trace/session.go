@@ -354,11 +354,11 @@ func (l *layout) hasPrint() bool {
 	return false
 }
 
-// Lost is the total ring-buffer overrun (events overwritten before we read them) across CPUs, plus
-// events flagged as missed on pages we did read. The two can overlap; both only matter when nonzero.
+// Lost is the number of events overwritten before we read them. The kernel reports it twice, as the overrun
+// counter of each CPU buffer and as a flag on the page after a gap, so take the larger instead of the sum.
 func (s *Session) Lost() uint64 {
 	files, _ := filepath.Glob(filepath.Join(s.inst, "per_cpu", "cpu*", "stats"))
-	total := s.missed
+	var total uint64
 	for _, f := range files {
 		b, err := os.ReadFile(f)
 		if err != nil {
@@ -371,7 +371,7 @@ func (s *Session) Lost() uint64 {
 			}
 		}
 	}
-	return total
+	return max(total, s.missed)
 }
 
 func (s *Session) Close() error {
