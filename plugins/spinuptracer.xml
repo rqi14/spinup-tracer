@@ -1,6 +1,6 @@
 <Plugin>
   <Name>Spinup Tracer</Name>
-  <Overview>Records when your spinning disks wake up and what woke them: the process and its command line, the Docker container or VM, the script or scheduled job that started it, the file or directory involved, and for SMB the user and machine. Works from kernel tracing (block layer and FUSE request ids), so delayed write-back and parity wake-ups are attributed too. One small daemon with a single 2-second timer; it never reads from or writes to the disks it watches.</Overview>
+  <Overview>Records when your spinning disks wake up and what woke them: the process and its command line, the Docker container or VM, the script or scheduled job that started it, the file or directory involved, and for SMB and SSH the user and the address or machine they came from. Works from kernel tracing (block layer and FUSE request ids), so delayed write-back and parity wake-ups are attributed too. One small daemon with a single 2-second timer; it never reads from or writes to the disks it watches.</Overview>
   <PluginURL>https://github.com/rqi14/spinup-tracer/releases/latest/download/spinuptracer.plg</PluginURL>
   <PluginAuthor>Spinup Tracer contributors</PluginAuthor>
   <Support>https://github.com/rqi14/spinup-tracer/issues</Support>

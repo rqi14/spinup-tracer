@@ -778,6 +778,9 @@ func (m *Monitor) load() {
 		_ = os.Rename(p, p+".corrupt")
 		return
 	}
+	if fi, err := os.Lstat(p); err == nil && fi.Mode().Perm()&0o077 != 0 {
+		m.dirty, m.lastSave = true, 0 // written by a version before 2026.12.26b, readable by others: replace it on the next tick
+	}
 	m.transitions, m.wakes, m.notes, m.wakeSeq = s.Transitions, s.Wakes, s.Notes, s.WakeSeq
 	for _, w := range m.wakes {
 		m.wakeSeq = max(m.wakeSeq, w.ID)

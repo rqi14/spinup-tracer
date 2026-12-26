@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -434,6 +435,40 @@ func TestPythonStateFileLoadsAndRoundTrips(t *testing.T) {
 	rr := get(e.m, "/api/wakes/7")
 	if rr.Code != 200 || !strings.Contains(rr.Body.String(), `"hits":6`) {
 		t.Errorf("api: %d %s", rr.Code, rr.Body)
+	}
+}
+
+// The history holds command lines (possibly passwords), and appdata is writable by others.
+func TestStateFileIsPrivateAndLinksAreNotFollowed(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs POSIX permissions")
+	}
+	dir := filepath.Join(t.TempDir(), "data")
+	e := newEnv(t, dir)
+	must(t, e.m.Save())
+	state := filepath.Join(dir, "state.json")
+	perm := func(p string) os.FileMode {
+		fi, err := os.Lstat(p)
+		must(t, err)
+		return fi.Mode().Perm()
+	}
+	if perm(dir) != 0o700 || perm(state) != 0o600 {
+		t.Errorf("dir %o file %o, want 700 600", perm(dir), perm(state))
+	}
+
+	victim := filepath.Join(t.TempDir(), "victim")
+	must(t, os.WriteFile(victim, []byte("keep"), 0o644))
+	must(t, os.Symlink(victim, state+".tmp"))
+	must(t, e.m.Save())
+	if b, _ := os.ReadFile(victim); string(b) != "keep" {
+		t.Errorf("wrote through a planted link: %q", b)
+	}
+
+	// A file left by an older version is replaced on the first tick, not an hour later.
+	must(t, os.Chmod(state, 0o644))
+	newEnv(t, dir).m.Tick()
+	if perm(state) != 0o600 {
+		t.Errorf("old state.json still %o after a tick", perm(state))
 	}
 }
 

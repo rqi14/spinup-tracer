@@ -22,6 +22,9 @@
 <CHANGES>
 ##&name;
 ###&version;
+- Security: the history file (state.json) can contain command lines, which may include passwords. Only root can read it now, and it is never written through a link. Found by the Community Applications review.
+
+###2026.12.26a
 - New: file names, directory listings and the writer behind delayed writes on btrfs array disks.
 - Fixed: SSD pool activity counted writes through normal user shares twice, and included writes to array disks through user shares.
 

@@ -100,7 +100,7 @@ Settings are on the page and saved to `/boot/config/plugins/spinuptracer/spinupt
 | Key | Meaning |
 |---|---|
 | `SERVICE` | `enable` or `disable`. |
-| `DATA_DIR` | Where the history (`state.json`) is kept. Empty means `appdata/spinuptracer` on the first non-rotational pool. Paths under `/mnt/user` or `/mnt/disk<N>` are refused, so the array disks are never touched. With no usable pool, history is kept in memory only. |
+| `DATA_DIR` | Where the history (`state.json`) is kept. Empty means `appdata/spinuptracer` on the first non-rotational pool. Paths under `/mnt/user` or `/mnt/disk<N>` are refused, so the array disks are never touched. With no usable pool, history is kept in memory only. Only root can read the file, because command lines can contain passwords. |
 | `DASHBOARD` | `enable` or `disable`: show the dashboard tile. Takes effect when the dashboard is reloaded; the daemon is not restarted. |
 
 The state file is written hourly, and only if something changed. The daemon listens on a unix socket (`/var/run/spinuptracer.sock`, mode 0600) and has no TCP port; the web UI reaches it through a PHP relay that uses Unraid's login and CSRF protection.
