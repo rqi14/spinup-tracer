@@ -788,7 +788,8 @@ func (m *Monitor) load() {
 	}
 }
 
-// Save writes state.json atomically (temp file + rename).
+// Save writes state.json atomically (temp file + rename). The history holds other
+// processes' command lines, so the file is readable by root only.
 func (m *Monitor) Save() error {
 	if m.dataDirErr != nil {
 		return m.dataDirErr
@@ -804,11 +805,15 @@ func (m *Monitor) Save() error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(m.o.DataDir, 0o755); err != nil {
+	if err := os.MkdirAll(m.o.DataDir, 0o700); err != nil {
 		return err
 	}
 	tmp := filepath.Join(m.o.DataDir, "state.json.tmp")
-	f, err := os.Create(tmp)
+	// Appdata is often writable by others: never open a file or symlink that is already there.
+	if err := os.Remove(tmp); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
