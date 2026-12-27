@@ -100,7 +100,7 @@ Settings are on the page and saved to `/boot/config/plugins/spinuptracer/spinupt
 | Key | Meaning |
 |---|---|
 | `SERVICE` | `enable` or `disable`. |
-| `DATA_DIR` | Where the history (`state.json`) is kept. Empty means `appdata/spinuptracer` on the first non-rotational pool. Paths under `/mnt/user` or `/mnt/disk<N>` are refused, so the array disks are never touched. With no usable pool, history is kept in memory only. Only root can read the file, because command lines can contain passwords. Recognizable passwords, tokens and keys are replaced with `***` before anything is stored or shown (for example `--password x`, `DB_PASSWORD=x`, `curl -u user:x`, `https://user:x@host`, `Authorization:` headers). This is best effort: a password in an unusual place is not recognized, so look before you post a record publicly. |
+| `DATA_DIR` | Where the history (`state.json`) is kept. Empty means `appdata/spinuptracer` on the SSD pool that holds the `appdata` share (on the first SSD pool if the share is on the array). Paths under `/mnt/user` or `/mnt/disk<N>` are refused, so the array disks are never touched. If the share is on a hard disk pool or there is no SSD pool, history is kept in memory only. Only root can read the file, because command lines can contain passwords. Recognizable passwords, tokens and keys are replaced with `***` before anything is stored or shown (for example `--password x`, `DB_PASSWORD=x`, `curl -u user:x`, `https://user:x@host`, `Authorization:` headers). This is best effort: a password in an unusual place is not recognized, so look before you post a record publicly. |
 | `DASHBOARD` | `enable` or `disable`: show the dashboard tile. Takes effect when the dashboard is reloaded; the daemon is not restarted. |
 
 The state file is written hourly, and only if something changed. The daemon listens on a unix socket (`/var/run/spinuptracer.sock`, mode 0600) and has no TCP port; the web UI reaches it through a PHP relay that uses Unraid's login and CSRF protection.
@@ -168,7 +168,7 @@ Measured on a 4-core Intel i3-9300T in normal use (disks awake, load average abo
 
 | Scenario | Version | CPU (share of one core) | Resident memory |
 |---|---|---|---|
-| Normal use, 15 minutes, about 500 events/s | current | 0.7 % | 39 MB (after 75 minutes of running) |
+| Normal use, 15 minutes, about 500 events/s | current | 0.7 % | 39 MB (46 MB after 107 minutes of running) |
 | The same 15 minutes | 2026.12.26c | 1.1 % | 51 MB peak, 34 MB after (just started) |
 | 20 seconds of three programs reading 4 KB at a time through a user share | current | about 2 % | 10 MB |
 | The same 20 seconds | 2026.12.26c | about 4 % | 83 MB peak, 49 MB after |

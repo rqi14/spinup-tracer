@@ -156,11 +156,17 @@ func main() {
 	}
 }
 
-// dataDir picks where state.json lives. An explicit setting wins; otherwise the first non-rotational pool,
-// so the state file never lands on (or wakes) a spinning disk. "" means no usable place: keep state in memory.
+// dataDir picks where state.json lives. An explicit setting wins; otherwise the SSD pool with the appdata
+// share, so the state file never lands on (or wakes) a spinning disk. "" means no usable place: keep state in memory.
 func dataDir(explicit string) string {
 	if explicit != "" {
 		return explicit
 	}
-	return monitor.DefaultDataDir("/var/local/emhttp/disks.ini")
+	dir, old := monitor.DefaultDataDir("/var/local/emhttp/disks.ini", "/boot/config/shares/appdata.cfg")
+	if dir == "" {
+		log.Print("spinuptracer: the appdata share is not on an SSD pool; the history is kept in memory until a data directory is set")
+	} else if old != "" {
+		monitor.MoveDataDir(old, dir)
+	}
+	return dir
 }

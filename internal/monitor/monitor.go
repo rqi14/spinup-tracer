@@ -262,21 +262,6 @@ func ValidateDataDir(p string) error {
 	return nil
 }
 
-// DefaultDataDir returns /mnt/<pool>/appdata/spinuptracer for the first mounted non-rotational pool in
-// disks.ini, or "" if there is none (then nothing is persisted unless the user sets a directory).
-func DefaultDataDir(disksIni string) string {
-	b, err := os.ReadFile(disksIni)
-	if err != nil {
-		return ""
-	}
-	for _, s := range parseINI(string(b)) {
-		if s.kv["type"] == "Cache" && s.kv["rotational"] == "0" && s.kv["fsStatus"] == "Mounted" {
-			return "/mnt/" + s.name + "/appdata/spinuptracer"
-		}
-	}
-	return ""
-}
-
 func (m *Monitor) clock() float64 { return m.o.Clock() }
 
 // ---------------------------------------------------------------- disks.ini / mdstat / sysfs

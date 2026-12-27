@@ -125,7 +125,8 @@ The point of the tool is to let disks sleep; it must not cost noticeable power i
 
 `state.json`, top-level keys (`transitions`, `wakes`, `notes`, `wake_seq`, `last_seen`) and
 unknown fields are preserved, so older state files keep loading (the page renders the older `attribution` shape too). Temp file + rename.
-`DATA_DIR` default: `/mnt/<first non-rotational pool in disks.ini>/appdata/spinuptracer`. Paths under `/mnt/user` or
+`DATA_DIR` default: `/mnt/<pool>/appdata/spinuptracer` on the non-rotational pool named in `/boot/config/shares/appdata.cfg`
+(the first one if the share is on the array): a folder on another pool would end the share's exclusive access. History left on the first pool by older versions is moved. Paths under `/mnt/user` or
 `/mnt/disk<N>` are refused (they can touch array disks). With no usable pool, state lives in memory only until the user sets a directory (the flash drive is not written to).
 
 ## Daemon and API
