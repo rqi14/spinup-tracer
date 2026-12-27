@@ -168,7 +168,7 @@ Measured on a 4-core Intel i3-9300T in normal use (disks awake, load average abo
 
 | Scenario | Version | CPU (share of one core) | Resident memory |
 |---|---|---|---|
-| Normal use, 15 minutes, about 500 events/s | current | 0.7 % | 39 MB (up to 56 MB while copying to the array) |
+| Normal use, 15 minutes, about 500 events/s | current | 0.7 % | 39 MB (up to 61 MB while copying to the array) |
 | The same 15 minutes | 2026.12.26c | 1.1 % | 51 MB peak, 34 MB after (just started) |
 | 20 seconds of three programs reading 4 KB at a time through a user share | current | about 2 % | 10 MB |
 | The same 20 seconds | 2026.12.26c | about 4 % | 83 MB peak, 49 MB after |
