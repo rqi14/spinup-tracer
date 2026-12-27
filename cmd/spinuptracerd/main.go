@@ -96,9 +96,12 @@ func main() {
 	var lost uint64
 	var lostLogged time.Time
 
-	// One ticker for everything: the whole daemon wakes once every 2 seconds. Only while events pour in fast enough
-	// to fill the kernel's buffer does it read them more often.
-	var again <-chan time.Time
+	// One ticker for everything: the whole daemon wakes once every 2 seconds. Only when events pour in fast enough
+	// to fill the kernel's buffer does the kernel wake it earlier, to read them before they are overwritten.
+	var filling <-chan struct{}
+	if sess != nil {
+		filling = sess.Filling()
+	}
 	tick := true
 	tk := time.NewTicker(2 * time.Second)
 	defer tk.Stop()
@@ -135,8 +138,8 @@ func main() {
 				log.Printf("spinuptracer: the kernel dropped %d trace events before they were read; a wake-up around now may lack its cause", n-lost)
 				lost, lostLogged = n, time.Now()
 			}
-			if again = nil; sess.Busy() {
-				again = time.After(250 * time.Millisecond)
+			if !tick { // answers the signal below
+				sess.Drained()
 			}
 		} else {
 			mon.SetTraceStatus(false, 0, false)
@@ -150,7 +153,7 @@ func main() {
 			return
 		case <-tk.C:
 			tick = true
-		case <-again:
+		case <-filling:
 			tick = false
 		}
 	}

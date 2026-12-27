@@ -7,7 +7,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -38,6 +37,7 @@ const (
 	btrfsBtreeIno = 1                                      // the inode that holds the file system's metadata
 
 	bufferKB     = 4096 // kernel trace buffer per CPU
+	fillPercent  = 25
 	maxQueue     = 1024 // events; one page holds fewer
 	offsetEvery  = time.Minute
 	selfTestWait = time.Second
@@ -74,14 +74,15 @@ type Session struct {
 	offset   float64 // unix seconds minus boot-clock seconds
 	offsetAt time.Time
 
-	l      *layout
-	pipes  []pipe    // per_cpu/cpuN/trace_pipe_raw
-	page   []byte    // read buffer, one page
-	cpuEvs [][]Event // decoded, not yet delivered; each CPU's stream is time-ordered
-	idx    []int     // merge cursors into cpuEvs
-	done   []bool    // Drain: this CPU's buffer is empty
-	pages  []int     // pages the last Drain read, per CPU
-	missed uint64    // events the kernel flagged as lost on pages we read
+	l       *layout
+	pipes   []pipe    // per_cpu/cpuN/trace_pipe_raw
+	page    []byte    // read buffer, one page
+	cpuEvs  [][]Event // decoded, not yet delivered; each CPU's stream is time-ordered
+	idx     []int     // merge cursors into cpuEvs
+	done    []bool    // Drain: this CPU's buffer is empty
+	filling chan struct{}
+	rearm   chan struct{}
+	missed  uint64 // events the kernel flagged as lost on pages we read
 }
 
 func Open(cfg Config) (*Session, error) {
@@ -125,6 +126,10 @@ func Open(cfg Config) (*Session, error) {
 		s.closePipes()
 		return nil, err
 	}
+	rearm := make(chan struct{}, 1)
+	if s.filling = watchPipes(s.pipes, rearm); s.filling != nil {
+		s.rearm = rearm
+	}
 	return s, nil
 }
 
@@ -147,7 +152,8 @@ func (s *Session) configure(devs []uint32, btrfs []Btrfs) error {
 	if err := s.write("buffer_size_kb", strconv.Itoa(bufferKB)); err != nil {
 		return err
 	}
-	_ = s.write("events/enable", "0") // best effort: a reused instance may still have events on
+	_ = s.write("buffer_percent", strconv.Itoa(fillPercent)) // when Filling fires; without it the kernel uses 50
+	_ = s.write("events/enable", "0")                        // best effort: a reused instance may still have events on
 
 	hp, err := s.read("events/header_page")
 	if err != nil {
@@ -234,7 +240,6 @@ func (s *Session) openPipes() error {
 	s.cpuEvs = make([][]Event, len(s.pipes))
 	s.idx = make([]int, len(s.pipes))
 	s.done = make([]bool, len(s.pipes))
-	s.pages = make([]int, len(s.pipes))
 	return nil
 }
 
@@ -294,7 +299,7 @@ func (s *Session) refreshOffset() error {
 
 // readPage appends the next page of CPU c's buffer to its queue. more is false when the buffer is empty.
 //
-// There is deliberately no select/poll/blocking read: the daemon wakes once per tick for power reasons,
+// There is deliberately no select/poll/blocking read for this: the daemon wakes once per tick for power reasons,
 // and polling a trace pipe waits on buffer_percent (default 50), which once delivered events minutes late.
 // Non-blocking reads until EAGAIN need neither. Each read returns one whole page; `commit` in the page
 // header says how much of it is valid.
@@ -321,7 +326,6 @@ func (s *Session) Drain(fn func(Event)) (n int, err error) {
 		cutoff = up
 	}
 	clear(s.done)
-	clear(s.pages)
 	// k-way merge; k is the CPU count, so a linear scan for the minimum is cheapest.
 	for {
 		best := -1
@@ -335,9 +339,7 @@ func (s *Session) Drain(fn func(Event)) (n int, err error) {
 				if e != nil {
 					err = e
 				}
-				if s.done[c] = !more; more {
-					s.pages[c]++
-				}
+				s.done[c] = !more
 			}
 			if s.idx[c] == len(s.cpuEvs[c]) {
 				continue
@@ -358,10 +360,17 @@ func (s *Session) Drain(fn func(Event)) (n int, err error) {
 	}
 }
 
-// Busy reports that the last Drain found a CPU's buffer at least a quarter full: at this rate the next one should
-// not wait the usual interval, or the kernel may overwrite events.
-func (s *Session) Busy() bool {
-	return len(s.pages) > 0 && slices.Max(s.pages)*s.l.pageSize >= bufferKB*1024/4
+// Filling signals that some CPU's buffer is a quarter full, so the next Drain should not wait for its usual time: a
+// single process can fill one in well under a second. The kernel does the waking; nothing runs until then.
+// After each signal the caller drains and calls Drained. nil (never ready) if the kernel cannot do it.
+func (s *Session) Filling() <-chan struct{} { return s.filling }
+
+// Drained re-arms Filling.
+func (s *Session) Drained() {
+	select {
+	case s.rearm <- struct{}{}:
+	default:
+	}
 }
 
 // SelfTest writes a unique marker and waits for it to come out of the buffers, proving that tracing is

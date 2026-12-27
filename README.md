@@ -159,7 +159,7 @@ Culprit kinds: `user-share` (a process reached the disk through a user share), `
 
 The point of the tool is to let disks sleep, so it is built to cost very little.
 
-- One timer. A single 2-second ticker drives sampling, draining the trace buffer, finishing wake records, pruning and saving. There are no per-event wake-ups and no blocking reads. Only while a CPU's trace buffer fills by a quarter or more between reads is it read again after 0.25 seconds.
+- One timer. A single 2-second ticker drives sampling, draining the trace buffer, finishing wake records, pruning and saving. There are no per-event wake-ups and no blocking reads. Only when a CPU's trace buffer is a quarter full does the kernel wake the daemon earlier, so that a burst is read before it is overwritten.
 - Binary trace buffers. Events are decoded from the per-CPU binary buffers rather than the text pipe; field offsets are read from the kernel's `format` files at start.
 - It never reads from or writes to array disks.
 - SSD pools are not traced. While the page is open, the I/O counters in `/proc/<pid>/io` are read every 4 seconds; on the server below, with about 500 processes, that added about 0.6 % of one core.
@@ -168,7 +168,7 @@ Measured on a 4-core Intel i3-9300T in normal use (disks awake, load average abo
 
 | Scenario | Version | CPU (share of one core) | Resident memory |
 |---|---|---|---|
-| Normal use, 15 minutes, about 500 events/s | current | 0.7 % | 39 MB (46 MB after 107 minutes of running) |
+| Normal use, 15 minutes, about 500 events/s | current | 0.7 % | 39 MB (up to 56 MB while copying to the array) |
 | The same 15 minutes | 2026.12.26c | 1.1 % | 51 MB peak, 34 MB after (just started) |
 | 20 seconds of three programs reading 4 KB at a time through a user share | current | about 2 % | 10 MB |
 | The same 20 seconds | 2026.12.26c | about 4 % | 83 MB peak, 49 MB after |

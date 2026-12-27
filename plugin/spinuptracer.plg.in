@@ -22,6 +22,9 @@
 <CHANGES>
 ##&name;
 ###&version;
+- Fixed: a sudden burst of disk activity could still overwrite trace events before they were read. The kernel now wakes the daemon when its buffer is a quarter full.
+
+###2026.12.27
 - Fixed: the history was always kept on the first SSD pool. If your appdata share is on another pool, that created a second appdata folder and ended the share's exclusive access. It now goes to the pool of the appdata share; existing history is moved and the leftover folder removed if it is empty.
 - Memory no longer grows with bursts of disk activity (about 45 MB on a busy server, where it had reached 140 MB), and bursts take about half the CPU.
 - Fewer dropped trace events in long bursts. If some are dropped, the page and the log say when.

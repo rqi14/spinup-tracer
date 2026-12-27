@@ -90,8 +90,8 @@ func TestOpenFilters(t *testing.T) {
 	if got := len(s.Active()); got != 5 {
 		t.Errorf("active = %v", s.Active())
 	}
-	if _, err := os.Stat(filepath.Join(root, "instances", "spinuptracer", "buffer_percent")); err == nil {
-		t.Error("buffer_percent must not be touched")
+	if got := readf(t, root, "buffer_percent"); got != "25" {
+		t.Errorf("buffer_percent = %q", got)
 	}
 }
 
@@ -344,11 +344,5 @@ func TestDrainBacklogMemory(t *testing.T) {
 	}
 	if got := b.TotalAlloc - a.TotalAlloc; got > 1<<20 {
 		t.Errorf("drain allocated %d KB", got>>10)
-	}
-	if !s.Busy() {
-		t.Error("a full buffer must count as busy")
-	}
-	if s.Drain(func(Event) {}); s.Busy() {
-		t.Error("an empty buffer must not")
 	}
 }

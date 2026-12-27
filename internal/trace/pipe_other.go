@@ -25,6 +25,8 @@ func (p pipe) read(b []byte) (int, error) {
 	return n, err
 }
 
+func watchPipes([]pipe, <-chan struct{}) chan struct{} { return nil }
+
 func (p pipe) close() { p.f.Close() }
 
 func mountTracefs(string) error { return errors.New("tracefs needs Linux") }

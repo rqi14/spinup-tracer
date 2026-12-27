@@ -31,6 +31,35 @@ func (p pipe) read(b []byte) (int, error) {
 	}
 }
 
+// watchPipes signals when any pipe is filled to buffer_percent, then waits for rearm. It lives as long as the process.
+func watchPipes(pipes []pipe, rearm <-chan struct{}) chan struct{} {
+	ep, err := syscall.EpollCreate1(syscall.EPOLL_CLOEXEC)
+	if err != nil {
+		return nil
+	}
+	for _, p := range pipes {
+		if err := syscall.EpollCtl(ep, syscall.EPOLL_CTL_ADD, p.fd, &syscall.EpollEvent{Events: syscall.EPOLLIN, Fd: int32(p.fd)}); err != nil {
+			syscall.Close(ep)
+			return nil // e.g. the plain files of the tests
+		}
+	}
+	ch := make(chan struct{})
+	go func() {
+		evs := make([]syscall.EpollEvent, 1)
+		for {
+			n, err := syscall.EpollWait(ep, evs, -1)
+			if err == syscall.EINTR {
+				continue
+			} else if err != nil || n == 0 {
+				return
+			}
+			ch <- struct{}{}
+			<-rearm
+		}
+	}()
+	return ch
+}
+
 func (p pipe) close() { syscall.Close(p.fd) }
 
 func mountTracefs(root string) error {
