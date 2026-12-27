@@ -158,7 +158,7 @@ Wake record: `{id, t, observed, disk, paused, reads, writes, had_io, note, expec
 ## Not doing (until someone needs it)
 
 File-level events on ZFS/btrfs array disks (block layer and direct access still work), LUKS specifics, SMB/NFS
-client addresses, dashboard tile, translations, Community Apps listing, CI, arming tracing only while a disk is asleep.
+client addresses, dashboard tile, translations, CI, arming tracing only while a disk is asleep.
 
 ## Work split
 

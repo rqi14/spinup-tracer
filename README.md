@@ -184,7 +184,7 @@ The Tracing card shows the daemon's own cost on your hardware: CPU over the last
 - NFS clients are not identified: nfsd is a kernel thread and carries no client, so a remote NFS user shows up as the server-side thread. SMB clients are named (see How it works) when `smbstatus` can map the session.
 - Some kernel-internal metadata I/O has no user process behind it, so a wake-up can be attributed to a kernel thread with nothing to link it to.
 - Path names are best-effort: they exist only when the file was open in the FUSE server at the time. Otherwise you get an inode number.
-- No translations, not listed in Community Apps, no CI yet.
+- No translations, no CI yet.
 - Tracing is on continuously (except while paused); arming it only while a disk is asleep is not implemented.
 
 ## Similar tools
