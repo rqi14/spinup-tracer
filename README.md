@@ -105,6 +105,10 @@ Settings are on the page and saved to `/boot/config/plugins/spinuptracer/spinupt
 
 The state file is written hourly, and only if something changed. The daemon listens on a unix socket (`/var/run/spinuptracer.sock`, mode 0600) and has no TCP port; the web UI reaches it through a PHP relay that uses Unraid's login and CSRF protection.
 
+### If something does not work
+
+The page says why the daemon does not run and shows its log. **Diagnostic report** (above the settings) shows the same at any time: versions, status, the log of this and the previous run, and related kernel messages. Use **Copy report** and paste it into an [issue](https://github.com/rqi14/spinup-tracer/issues); look through it first. The log is `/var/log/spinuptracer.log`, which Unraid keeps in memory, so it is gone after a reboot.
+
 ## Command line and API
 
 The plugin installs a `spinuptracer` command (a symlink in `/usr/local/sbin`) so that scripts and agents working over ssh do not need to talk to the socket themselves. Text is the default output, `--json` prints the raw API JSON. All times are server-local.

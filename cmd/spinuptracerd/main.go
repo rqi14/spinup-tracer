@@ -27,7 +27,6 @@ func env(k, def string) string {
 }
 
 func main() {
-	log.SetFlags(0)         // syslog adds the time
 	runtime.GOMAXPROCS(1)   // one P: no idle-P spinning, no parallel GC workers; the load is a few events a second
 	debug.SetGCPercent(100) // 400 let the process grow to ~190 MB under load (measured); a normal target costs little CPU
 	lookback, _ := strconv.Atoi(env("ST_DIRTY_LOOKBACK", "60"))
@@ -56,6 +55,7 @@ func main() {
 		defer sess.Close()
 		log.Printf("spinuptracer: tracing %d devices, events: %v", len(devs), sess.Active())
 	}
+	log.Printf("spinuptracer: started, pid %d", os.Getpid())
 	corr := attrib.New(res)
 	corr.SetAsleep(mon.DevAsleep) // lock-free; lets the correlator resolve paths while the disk is still spinning up
 
@@ -134,8 +134,8 @@ func main() {
 			mon.SetTraceStatus(traceOK, lag, sess.FuseTracepoints())
 			n := sess.Lost()
 			mon.SetLostEvents(n)
-			if n > lost && time.Since(lostLogged) > time.Minute {
-				log.Printf("spinuptracer: the kernel dropped %d trace events before they were read; a wake-up around now may lack its cause", n-lost)
+			if n > lost && time.Since(lostLogged) > time.Hour { // the log is in RAM: keep it small
+				log.Printf("spinuptracer: the kernel dropped %d trace events before they were read; wake-ups at that time may lack their cause", n-lost)
 				lost, lostLogged = n, time.Now()
 			}
 			if !tick { // answers the signal below
@@ -150,6 +150,7 @@ func main() {
 		select {
 		case <-ctx.Done():
 			mon.Stop()
+			log.Print("spinuptracer: stopped") // no such line at the end of a log means it crashed or was killed
 			return
 		case <-tk.C:
 			tick = true

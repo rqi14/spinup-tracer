@@ -22,6 +22,12 @@
 <CHANGES>
 ##&name;
 ###&version;
+- Fixed: the background program could be killed by its own next log message, because it logged through a helper process that may have ended. The page then only said "spinuptracer unavailable".
+- New: if it does not run, the page says why, shows its log and offers a restart and a report to copy. The same report is under "Diagnostic report" at any time.
+- The log is now /var/log/spinuptracer.log (in memory, not on a disk).
+- Fixed: if the old version took more than 10 seconds to stop during an update, the new one was not started.
+
+###2026.12.27b
 - Fixed: a sudden burst of disk activity could still overwrite trace events before they were read. The kernel now wakes the daemon when its buffer is a quarter full.
 
 ###2026.12.27
@@ -88,7 +94,7 @@ mkdir -p /boot/config/plugins/&name;
 # Read the one value; sourcing var.ini would execute whatever is in it.
 mdState=$(sed -n 's/^mdState="\(.*\)"/\1/p' /var/local/emhttp/var.ini 2>/dev/null)
 if [ "$mdState" = "STARTED" ]; then
-	"$D/scripts/rc.&name;" start || echo "WARNING: &name; did not start, see syslog."
+	"$D/scripts/rc.&name;" start || echo "WARNING: &name; did not start, see /var/log/&name;.log."
 fi
 echo ""
 echo "-----------------------------------------------------------"

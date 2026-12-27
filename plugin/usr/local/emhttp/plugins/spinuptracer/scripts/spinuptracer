@@ -39,7 +39,7 @@ call() {
 	shift 2
 	TMP=$(mktemp) || die "cannot create a temporary file" 1
 	code=$(curl -sS --max-time 20 --unix-socket "$SOCK" -X "$method" --get -o "$TMP" -w '%{http_code}' "$@" "http://spinuptracer$path" 2>/dev/null) ||
-		die "cannot reach the daemon on $SOCK (is the plugin enabled and the array started?)" 2
+		die "cannot reach the daemon on $SOCK (is the plugin enabled and the array started? log: /var/log/spinuptracer.log)" 2
 	if [ "$code" != 200 ]; then
 		cat -- "$TMP" >&2
 		echo >&2

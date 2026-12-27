@@ -19,10 +19,21 @@ table.dw-t{width:100%;border-collapse:collapse}
 table.dw-t th,table.dw-t td{text-align:left;vertical-align:top;padding:4px 8px;border-bottom:1px solid rgba(128,128,128,.3)}
 .dw-path{word-break:break-all}
 tr.dw-hl td{background:rgba(255,190,0,.3)}
+.dw-rep{max-height:320px;overflow:auto;white-space:pre-wrap;word-break:break-word;margin:8px 0 0}
 button.dw-more{font:inherit;font-size:.9em;padding:0 6px;margin:0 2px;cursor:pointer}
 </style>
 
 <div id="dw-err" class="dw-warn red-text" hidden></div>
+<div id="dw-diag" class="dw-warn" hidden>
+<form method="POST" action="/update.php" target="progressFrame">
+<input type="hidden" name="#command" value="/usr/local/emhttp/plugins/spinuptracer/scripts/rc.spinuptracer">
+<input type="hidden" name="#arg[1]" value="restart">
+<input type="submit" value="Restart Spinup Tracer"><input type="button" value="Copy report" onclick="dwCopy(this)">
+<a href="https://github.com/rqi14/spinup-tracer/issues" target="_blank" rel="noopener">Report a problem</a>
+<span class="dw-mut">Paste the report into the issue. It contains versions, status and the log; look through it before you post it.</span>
+</form>
+<pre id="dw-report" class="dw-rep"></pre>
+</div>
 <div id="dw-fuse" class="dw-warn orange-text" hidden>
 Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoints). On this kernel only sleep/wake state and direct disk access are recorded.
 </div>
@@ -61,6 +72,8 @@ Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoin
 
 <h3>Sleep share per day</h3>
 <table class="dw-t" id="dw-stats"></table>
+
+<p><input type="button" value="Diagnostic report" onclick="dwDiag()"></p>
 
 <h3>Settings</h3>
 <form name="spinuptracer_settings" method="POST" action="/update.php" target="progressFrame">
@@ -112,11 +125,33 @@ function call(path,params,method){
   if(method==='POST') h['X-CSRF-Token']=(typeof csrf_token!=='undefined')?csrf_token:'';
   return fetch(API+'?'+q,{method:method||'GET',headers:h,credentials:'same-origin',cache:'no-store'}).then(function(r){
     return r.json().catch(function(){return {error:'HTTP '+r.status}}).then(function(j){
-      if(!r.ok) throw new Error(j.error||('HTTP '+r.status)); return j;});
+      if(!r.ok) {var x=new Error(j.error||('HTTP '+r.status)); x.status=r.status; throw x} return j;});
   });
 }
 window.dwAct=function(what,params){call('/api/'+what,params,'POST').then(load,showErr)};
-function showErr(e){var d=document.getElementById('dw-err');d.textContent='Spinup Tracer: '+(e&&e.message||e);d.hidden=false}
+function errText(s){var d=document.getElementById('dw-err');d.textContent=s;d.hidden=false}
+// 502 = the daemon does not answer: say why, and show its log.
+function showErr(e){
+  if(!e||e.status!==502){errText('Spinup Tracer: '+(e&&e.message||e));return}
+  diag().then(function(j){errText(WHY[j.reason]||WHY.ok); autoDiag=true},function(x){errText('Spinup Tracer does not answer, and its status could not be read: '+x.message)});
+}
+var autoDiag=false, WHY={
+  disabled:'Spinup Tracer is turned off in the settings below.',
+  array_stopped:'Spinup Tracer is not running because the array is stopped. It starts with the array.',
+  not_running:'The Spinup Tracer background program is not running. Its log below should show why. Try Restart; if it stops again, please report it.',
+  no_answer:'The Spinup Tracer background program is running but does not answer. Try Restart; if that does not help, please report it.',
+  ok:'Spinup Tracer did not answer in time. If this message stays, please report it.'};
+function diag(){return call('/diag').then(function(j){
+  document.getElementById('dw-report').textContent=j.report;
+  document.getElementById('dw-diag').hidden=false; return j})}
+window.dwDiag=function(){autoDiag=false;diag().then(function(){document.getElementById('dw-diag').scrollIntoView()},showErr)};
+window.dwCopy=function(b){
+  // navigator.clipboard needs https; selecting and copying works on http too
+  var s=getSelection(), r=document.createRange(); r.selectNodeContents(document.getElementById('dw-report'));
+  s.removeAllRanges(); s.addRange(r);
+  b.value=document.execCommand('copy')?'Copied':'Press Ctrl+C';
+  setTimeout(function(){b.value='Copy report'},3000);
+};
 
 // An ancestor chain shows the nearest 3; a real button expands it to all of them. Expanded wake ids are kept
 // in memory, so the state survives the page's periodic refresh for rows that stay on screen.
@@ -220,6 +255,7 @@ document.getElementById('dw-wakes').addEventListener('click',function(ev){
 function render(s,w,t,c,tl){
   var d=document;
   d.getElementById('dw-err').hidden=true;
+  if(autoDiag){autoDiag=false;d.getElementById('dw-diag').hidden=true}   // it answers again
   d.getElementById('dw-fuse').hidden=s.fuse_tracepoints!==false;
   d.getElementById('dw-paused').textContent=s.paused?'(tracing paused until '+F(s.paused_until)+')':'';
   var h=Object.keys(s.disks||{}).sort().map(function(n){

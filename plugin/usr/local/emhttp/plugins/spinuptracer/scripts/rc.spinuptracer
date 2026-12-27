@@ -6,8 +6,12 @@ PLUGIN=spinuptracer
 BIN=/usr/local/emhttp/plugins/$PLUGIN/spinuptracerd
 PIDFILE=/var/run/$PLUGIN.pid
 SOCK=/var/run/$PLUGIN.sock
+LOG=/var/log/$PLUGIN.log        # /var/log is in RAM on Unraid; $LOG.1 is the previous run
 CFG=/boot/config/plugins/$PLUGIN/$PLUGIN.cfg
 [ -f "$CFG" ] || CFG=/usr/local/emhttp/plugins/$PLUGIN/default.cfg
+
+# One line on the terminal and in syslog.
+say() { echo "$1"; logger -t "$PLUGIN" -- "$1" >/dev/null 2>&1; }
 
 # Read KEY="value" without sourcing the file.
 cfgval() { sed -n "s/^$1=\"\(.*\)\"[[:space:]]*\$/\1/p" "$CFG" 2>/dev/null | tail -n1; }
@@ -33,23 +37,24 @@ do_start() {
 		return 0
 	fi
 	if [ ! -x "$BIN" ]; then
-		echo "spinuptracer: $BIN missing or not executable" >&2
+		say "$BIN missing or not executable" >&2
 		return 1
 	fi
 	rm -f "$PIDFILE"
 	ST_DATA=$(cfgval DATA_DIR)
 	export ST_DATA
 	export ST_SOCKET="$SOCK"
-	# Detached: own session, stdin/stdout/stderr off the caller; output goes to syslog.
-	# logger must not inherit our stdout: a caller reading it through a pipe (the plugin manager) would wait forever.
-	setsid "$BIN" </dev/null > >(logger -t spinuptracer >/dev/null 2>&1) 2>&1 &
+	[ -s "$LOG" ] && mv -f "$LOG" "$LOG.1"
+	# Detached: own session, stdin/stdout/stderr off the caller. The output goes straight to a file, never to a
+	# pipe: when the reader of a pipe goes away, the next line written kills the daemon (SIGPIPE).
+	setsid "$BIN" </dev/null >>"$LOG" 2>&1 &
 	echo $! > "$PIDFILE"
 	sleep 0.5
 	if running_pid >/dev/null; then
-		echo "spinuptracer started"
+		say "spinuptracer started, log: $LOG"
 	else
 		rm -f "$PIDFILE"
-		echo "spinuptracer failed to start (see syslog)" >&2
+		say "spinuptracer failed to start, see $LOG: $(tail -n 1 "$LOG" 2>/dev/null)" >&2
 		return 1
 	fi
 }
@@ -63,11 +68,17 @@ do_stop() {
 		sleep 0.2
 	done
 	if kill -0 "$pid" 2>/dev/null; then
-		echo "spinuptracer (pid $pid) did not exit within 10 s" >&2
-		return 1
+		# Left alone it would count as running for the next start and then exit, leaving nothing running.
+		say "spinuptracer (pid $pid) did not exit within 10 s, killing it" >&2
+		kill -KILL "$pid" 2>/dev/null
+		sleep 1
+		if kill -0 "$pid" 2>/dev/null; then
+			say "spinuptracer (pid $pid) cannot be killed" >&2
+			return 1
+		fi
 	fi
 	rm -f "$PIDFILE"
-	echo "spinuptracer stopped"
+	say "spinuptracer stopped"
 }
 
 case "$1" in

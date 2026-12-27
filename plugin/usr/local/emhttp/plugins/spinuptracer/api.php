@@ -127,8 +127,53 @@ function st_reply(int $code, string $body, string $type = 'application/json') {
 	echo $body;
 }
 
+/*
+ * What someone needs to find out, or to report, why the daemon does not answer. Works without the daemon.
+ * reason: ok, disabled, array_stopped, not_running, no_answer
+ */
+function st_diag(string $root = '', string $sock = ST_SOCKET): array {
+	$read = fn(string $f) => (string)@file_get_contents($root . $f);
+	$val = fn(string $text, string $key) => preg_match('/^' . $key . '(?:="?|:\s*)([^"\r\n]*)/m', $text, $m) ? $m[1] : '';
+	// The first 15 lines and the last 40: a crash message is followed by a long trace.
+	$log = function (string $f) use ($read) {
+		$l = explode("\n", rtrim($read($f)));
+		if (count($l) > 55) $l = array_merge(array_slice($l, 0, 15), ['[...]'], array_slice($l, -40));
+		$s = implode("\n", array_map(fn($x) => substr($x, 0, 300), $l));
+		return $s === '' ? '(empty or missing)' : $s;
+	};
+	$cfg = $read('/boot/config/plugins/spinuptracer/spinuptracer.cfg');
+	if ($cfg === '') $cfg = $read('/usr/local/emhttp/plugins/spinuptracer/default.cfg');
+	$service = $val($cfg, 'SERVICE');
+	$array = $val($read('/var/local/emhttp/var.ini'), 'mdState');
+	$pid = (int)$read('/var/run/spinuptracer.pid');
+	$status = $pid > 0 ? $read("/proc/$pid/status") : '';
+	$running = $val($status, 'Name') === 'spinuptracerd';
+	$fp = @stream_socket_client('unix://' . $sock, $errno, $errstr, 3);
+	if ($fp) fclose($fp);
+
+	if ($service !== 'enable') $reason = 'disabled';
+	elseif ($running) $reason = $fp ? 'ok' : 'no_answer';
+	else $reason = $array === 'STARTED' ? 'not_running' : 'array_stopped';
+
+	$ver = preg_match('/<!ENTITY\s+version\s+"([^"]+)"/', $read('/var/log/plugins/spinuptracer.plg'), $m) ? $m[1] : '?';
+	$kernel = $root === '' ? trim((string)@shell_exec("dmesg -T 2>/dev/null | grep -E 'spinuptracer|Out of memory' | tail -n 5")) : '';
+	$report = implode("\n", [
+		'Spinup Tracer ' . $ver . ', Unraid ' . ($val($read('/etc/unraid-version'), 'version') ?: '?') . ', kernel ' . php_uname('r') . ', ' . trim((string)@shell_exec('date')),
+		'status: ' . $reason . '; service ' . ($service ?: '?') . ', array ' . ($array ?: '?') . ', data directory ' . ($val($cfg, 'DATA_DIR') ?: '(default)'),
+		'process: ' . ($running ? "pid $pid, state " . $val($status, 'State') . ', memory ' . $val($status, 'VmRSS') : 'none') . '; socket: ' . ($fp ? 'answers' : $errstr),
+		'', '--- log of this run', $log('/var/log/spinuptracer.log'),
+		'', '--- log of the previous run', $log('/var/log/spinuptracer.log.1'),
+		'', '--- kernel messages', $kernel ?: '(none)',
+	]);
+	return ['reason' => $reason, 'report' => $report];
+}
+
 if (!defined('ST_NO_MAIN')) {
 	$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+	if ($method === 'GET' && ($_GET['path'] ?? null) === '/diag') {   // answered here, not by the daemon
+		st_reply(200, json_encode(st_diag(), JSON_INVALID_UTF8_SUBSTITUTE));
+		return;
+	}
 	$v = st_validate($method, $_GET['path'] ?? null, $_GET);
 	if (!$v['ok']) {
 		st_reply($v['code'], json_encode(['error' => $v['error']]));
