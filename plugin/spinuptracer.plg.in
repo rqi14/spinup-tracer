@@ -26,6 +26,8 @@
 - New: if it does not run, the page says why, shows its log and offers a restart and a report to copy. The same report is under "Diagnostic report" at any time.
 - The log is now /var/log/spinuptracer.log (in memory, not on a disk).
 - Fixed: if the old version took more than 10 seconds to stop during an update, the new one was not started.
+- Fixed: the page could stop answering while the lookup of a network client (smbstatus) hung.
+- Fixed: the daily statistics never finished in time zones that change their clocks at midnight.
 
 ###2026.12.27b
 - Fixed: a sudden burst of disk activity could still overwrite trace events before they were read. The kernel now wakes the daemon when its buffer is a quarter full.

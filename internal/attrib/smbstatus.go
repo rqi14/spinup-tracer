@@ -14,6 +14,9 @@ const (
 	smbTTL     = 30 * time.Second
 )
 
+// smbWait bounds how long Remote waits for a run; a variable for the tests.
+var smbWait = smbTimeout + time.Second
+
 // SmbStatus maps a Samba session process id to "user@machine" by running `smbstatus -p`. It is only called
 // when a wake-up is finalized and smbd is involved, never per trace event; the parsed table is cached for 30 s
 // (failures too, so a missing or hanging binary is tried once per interval).
@@ -24,6 +27,7 @@ type SmbStatus struct {
 	mu    sync.Mutex
 	at    time.Time
 	table map[int]string
+	busy  chan []byte // a run that has not returned yet
 }
 
 func NewSmbStatus() *SmbStatus {
@@ -38,12 +42,29 @@ func (s *SmbStatus) Remote(pid int) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if now := s.now(); s.table == nil || now.Sub(s.at) >= smbTTL {
-		ctx, cancel := context.WithTimeout(context.Background(), smbTimeout)
-		out, err := s.run(ctx)
-		cancel()
+		// The caller holds the monitor's lock, so the wait must end even if the process cannot be killed
+		// (stuck in the kernel). Such a run is left behind, and no second one is started next to it.
+		wait := time.Duration(0) // an earlier run is still stuck: only look whether it has ended
+		if s.busy == nil {
+			wait = smbWait
+			ch := make(chan []byte, 1)
+			s.busy = ch
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), smbTimeout)
+				defer cancel()
+				out, err := s.run(ctx)
+				if err != nil {
+					out = nil
+				}
+				ch <- out
+			}()
+		}
 		s.table, s.at = map[int]string{}, now
-		if err == nil {
+		select {
+		case out := <-s.busy:
+			s.busy = nil
 			s.table = parseSmbstatus(string(out))
+		case <-time.After(wait):
 		}
 	}
 	return s.table[pid]

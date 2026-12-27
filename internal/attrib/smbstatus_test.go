@@ -76,3 +76,21 @@ func TestSmbstatusRealRunnerMissingBinary(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestSmbstatusStuckRunDoesNotBlock(t *testing.T) {
+	defer func(d time.Duration) { smbWait = d }(smbWait)
+	smbWait = 20 * time.Millisecond
+	now, runs, release := time.Unix(1000, 0), 0, make(chan struct{})
+	s := &SmbStatus{now: func() time.Time { return now },
+		run: func(context.Context) ([]byte, error) { runs++; <-release; return []byte(smbOut), nil }}
+	for i := 0; i < 3; i++ {
+		if got := s.Remote(12345); got != "" {
+			t.Fatalf("got %q from a stuck run", got)
+		}
+		now = now.Add(31 * time.Second)
+	}
+	if runs != 1 {
+		t.Errorf("%d runs next to a stuck one", runs)
+	}
+	close(release)
+}

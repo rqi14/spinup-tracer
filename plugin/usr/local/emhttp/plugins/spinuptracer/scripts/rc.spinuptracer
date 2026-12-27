@@ -47,7 +47,7 @@ do_start() {
 	[ -s "$LOG" ] && mv -f "$LOG" "$LOG.1"
 	# Detached: own session, stdin/stdout/stderr off the caller. The output goes straight to a file, never to a
 	# pipe: when the reader of a pipe goes away, the next line written kills the daemon (SIGPIPE).
-	setsid "$BIN" </dev/null >>"$LOG" 2>&1 &
+	setsid "$BIN" </dev/null >>"$LOG" 2>&1 9>&- &
 	echo $! > "$PIDFILE"
 	sleep 0.5
 	if running_pid >/dev/null; then
@@ -80,6 +80,9 @@ do_stop() {
 	rm -f "$PIDFILE"
 	say "spinuptracer stopped"
 }
+
+# One start or stop at a time: two overlapping starts would leave two daemons on one socket.
+case "$1" in start|stop|restart) exec 9>"/var/run/$PLUGIN.lock"; flock -w 30 9 ;; esac
 
 case "$1" in
 	start)   do_start ;;

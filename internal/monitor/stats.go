@@ -69,6 +69,9 @@ func ComputeStats(trs []Transition, now float64, days int, loc *time.Location) m
 			}
 			for t := math.Max(tr.T, hz); t < end; {
 				cut := math.Min(end, float64(dayStart(t, loc).AddDate(0, 0, 1).Unix()))
+				if cut <= t { // no midnight on this day (clocks change at 00:00 in some zones): dayStart is 23:00 the day before
+					cut = math.Min(end, t+3600)
+				}
 				if tr.To == "asleep" {
 					row(t).AsleepMin += (cut - t) / 60
 				} else {

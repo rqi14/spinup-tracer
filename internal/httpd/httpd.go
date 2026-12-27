@@ -5,6 +5,7 @@ package httpd
 
 import (
 	"bytes"
+	"errors"
 	"net"
 	"net/url"
 	"strconv"
@@ -25,8 +26,12 @@ type Handler func(method, path string, query url.Values) (status int, contentTyp
 func Serve(ln net.Listener, h Handler) error {
 	for {
 		c, err := ln.Accept()
-		if err != nil {
+		if errors.Is(err, net.ErrClosed) {
 			return err
+		}
+		if err != nil { // e.g. out of file descriptors: passes, and must not end the API for good
+			time.Sleep(time.Second)
+			continue
 		}
 		go ServeConn(c, h)
 	}
@@ -48,6 +53,7 @@ func ServeConn(c net.Conn, h Handler) {
 		return
 	}
 	status, ctype, body := h(method, p, q)
+	_ = c.SetDeadline(time.Now().Add(timeout)) // a slow answer still gets its time to be sent
 	write(c, status, ctype, body)
 }
 
