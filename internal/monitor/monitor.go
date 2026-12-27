@@ -182,7 +182,8 @@ type Monitor struct {
 	started     float64
 	lastSave    float64
 	events      int64
-	lost        uint64 // events the kernel trace buffer dropped (cumulative)
+	lost        uint64  // events the kernel trace buffer dropped (cumulative)
+	lostAt      float64 // when lost last grew; 0 = never
 	usage       usageRing
 	pool        poolIO
 	dataDirErr  error
@@ -526,6 +527,9 @@ func (m *Monitor) housekeep() {
 		i++
 	}
 	m.acc = dropFront(m.acc, i)
+	if cap(m.acc) > 4096 && len(m.acc) < cap(m.acc)/4 { // give back what a burst needed
+		m.acc = append(make([]attrib.Access, 0, 2*len(m.acc)), m.acc...)
+	}
 	i = 0
 	for i < len(m.execs) && m.execs[i].T < cut {
 		i++

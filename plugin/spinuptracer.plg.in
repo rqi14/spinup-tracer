@@ -22,6 +22,10 @@
 <CHANGES>
 ##&name;
 ###&version;
+- Much less memory (about 16 MB instead of up to 140 MB and more) and about half the CPU during bursts of disk activity.
+- Fewer dropped trace events in long bursts. If some are dropped, the page and the log say when.
+
+###2026.12.26c
 - New: passwords, tokens and keys in recorded command lines are replaced with ***, also in the existing history. This is best effort: a password in an unusual place is not recognized.
 
 ###2026.12.26b

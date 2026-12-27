@@ -69,6 +69,9 @@ func parseStatm(s string, pageSize int) int64 {
 // SetLostEvents records how many events the kernel's trace buffer has dropped so far (cumulative).
 func (m *Monitor) SetLostEvents(n uint64) {
 	m.mu.Lock()
+	if n > m.lost {
+		m.lostAt = m.clock()
+	}
 	m.lost = n
 	m.mu.Unlock()
 }

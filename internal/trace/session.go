@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -35,11 +37,10 @@ const (
 	btrfsDirty    = "writeback/writeback_mark_inode_dirty" // in the context of the writer, once per dirtied folio
 	btrfsBtreeIno = 1                                      // the inode that holds the file system's metadata
 
-	// One Drain decodes at most this many pages (8 MB of raw data) across all CPUs, so a flood cannot
-	// starve the daemon's other 2 s duties or balloon memory; the rest is picked up by the next Drain.
-	maxDrainPages = 2048
-	offsetEvery   = time.Minute
-	selfTestWait  = time.Second
+	bufferKB     = 4096 // kernel trace buffer per CPU
+	maxQueue     = 1024 // events; one page holds fewer
+	offsetEvery  = time.Minute
+	selfTestWait = time.Second
 )
 
 type tpDef struct {
@@ -77,7 +78,9 @@ type Session struct {
 	pipes  []pipe    // per_cpu/cpuN/trace_pipe_raw
 	page   []byte    // read buffer, one page
 	cpuEvs [][]Event // decoded, not yet delivered; each CPU's stream is time-ordered
-	idx    []int     // merge cursors, reused
+	idx    []int     // merge cursors into cpuEvs
+	done   []bool    // Drain: this CPU's buffer is empty
+	pages  []int     // pages the last Drain read, per CPU
 	missed uint64    // events the kernel flagged as lost on pages we read
 }
 
@@ -141,7 +144,7 @@ func (s *Session) configure(devs []uint32, btrfs []Btrfs) error {
 	if err := s.write("trace_clock", "boot"); err != nil {
 		return err
 	}
-	if err := s.write("buffer_size_kb", "4096"); err != nil {
+	if err := s.write("buffer_size_kb", strconv.Itoa(bufferKB)); err != nil {
 		return err
 	}
 	_ = s.write("events/enable", "0") // best effort: a reused instance may still have events on
@@ -230,6 +233,8 @@ func (s *Session) openPipes() error {
 	}
 	s.cpuEvs = make([][]Event, len(s.pipes))
 	s.idx = make([]int, len(s.pipes))
+	s.done = make([]bool, len(s.pipes))
+	s.pages = make([]int, len(s.pipes))
 	return nil
 }
 
@@ -287,47 +292,63 @@ func (s *Session) refreshOffset() error {
 	return nil
 }
 
-// collect reads every CPU buffer until EAGAIN (or its share of the page budget) and decodes into cpuEvs.
+// readPage appends the next page of CPU c's buffer to its queue. more is false when the buffer is empty.
 //
 // There is deliberately no select/poll/blocking read: the daemon wakes once per tick for power reasons,
 // and polling a trace pipe waits on buffer_percent (default 50), which once delivered events minutes late.
 // Non-blocking reads until EAGAIN need neither. Each read returns one whole page; `commit` in the page
 // header says how much of it is valid.
-func (s *Session) collect() error {
-	budget := maxDrainPages / len(s.pipes)
-	for i, p := range s.pipes {
-		for n := 0; n < budget; n++ {
-			got, err := p.read(s.page)
-			if err != nil {
-				return err
-			}
-			if got == 0 {
-				break
-			}
-			var lost uint64
-			s.cpuEvs[i], lost = s.l.decodePage(s.page[:got], s.cpuEvs[i])
-			s.missed += lost
-		}
+func (s *Session) readPage(c int) (more bool, err error) {
+	got, err := s.pipes[c].read(s.page)
+	if err != nil || got == 0 {
+		return false, err
 	}
-	return nil
+	var lost uint64
+	s.cpuEvs[c], lost = s.l.decodePage(s.page[:got], s.cpuEvs[c])
+	s.missed += lost
+	return true, nil
 }
 
-// Drain delivers everything currently buffered, in timestamp order across CPUs, and returns without waiting.
+// Drain delivers, in timestamp order across CPUs, everything that was traced before the call, and returns without
+// waiting. It holds one decoded page per CPU, so memory does not depend on how much is buffered. Events traced
+// while it runs stay for the next call: that bounds the work, and keeps the order right between calls.
 func (s *Session) Drain(fn func(Event)) (n int, err error) {
 	if time.Since(s.offsetAt) > offsetEvery {
 		_ = s.refreshOffset() // keep the old offset if /proc/uptime hiccups
 	}
-	err = s.collect()
+	cutoff := math.Inf(1)
+	if up, err := s.uptime(); err == nil {
+		cutoff = up
+	}
+	clear(s.done)
+	clear(s.pages)
 	// k-way merge; k is the CPU count, so a linear scan for the minimum is cheapest.
 	for {
 		best := -1
-		for c, evs := range s.cpuEvs {
-			if s.idx[c] < len(evs) && (best < 0 || evs[s.idx[c]].T < s.cpuEvs[best][s.idx[best]].T) {
+		for c := range s.cpuEvs {
+			for !s.done[c] && s.idx[c] == len(s.cpuEvs[c]) {
+				if s.idx[c] = 0; cap(s.cpuEvs[c]) > maxQueue {
+					s.cpuEvs[c] = nil // grown by SelfTest
+				}
+				s.cpuEvs[c] = s.cpuEvs[c][:0]
+				more, e := s.readPage(c)
+				if e != nil {
+					err = e
+				}
+				if s.done[c] = !more; more {
+					s.pages[c]++
+				}
+			}
+			if s.idx[c] == len(s.cpuEvs[c]) {
+				continue
+			}
+			t := s.cpuEvs[c][s.idx[c]].T
+			if t <= cutoff && (best < 0 || t < s.cpuEvs[best][s.idx[best]].T) {
 				best = c
 			}
 		}
 		if best < 0 {
-			break
+			return n, err
 		}
 		e := s.cpuEvs[best][s.idx[best]]
 		s.idx[best]++
@@ -335,15 +356,12 @@ func (s *Session) Drain(fn func(Event)) (n int, err error) {
 		fn(e)
 		n++
 	}
-	for c, evs := range s.cpuEvs {
-		s.idx[c] = 0
-		if cap(evs) > 1<<13 { // give back burst-sized buffers (an Event is ~200 bytes; 64k of them per CPU pinned ~50 MB after a start-up backlog)
-			s.cpuEvs[c] = nil
-		} else {
-			s.cpuEvs[c] = evs[:0]
-		}
-	}
-	return n, err
+}
+
+// Busy reports that the last Drain found a CPU's buffer at least a quarter full: at this rate the next one should
+// not wait the usual interval, or the kernel may overwrite events.
+func (s *Session) Busy() bool {
+	return len(s.pages) > 0 && slices.Max(s.pages)*s.l.pageSize >= bufferKB*1024/4
 }
 
 // SelfTest writes a unique marker and waits for it to come out of the buffers, proving that tracing is
@@ -364,8 +382,13 @@ func (s *Session) SelfTest() (time.Duration, error) {
 		return 0, err
 	}
 	for time.Since(start) < selfTestWait {
-		if err := s.collect(); err != nil {
-			return 0, err
+		for c := range s.pipes {
+			for more, n := true, 0; more && n < 256; n++ { // bounded: a flood on one CPU must not hide the marker on another
+				var err error
+				if more, err = s.readPage(c); err != nil {
+					return 0, err
+				}
+			}
 		}
 		if found {
 			return time.Since(start), nil

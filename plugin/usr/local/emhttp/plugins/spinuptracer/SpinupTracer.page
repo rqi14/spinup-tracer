@@ -230,7 +230,7 @@ function render(s,w,t,c,tl){
   h+='<div class="dw-card"><b>Tracing</b><br><span class="'+(s.trace_ok?'green-text':'red-text')+'">'+(s.trace_ok?'working':'not working')+'</span><br>'
     +mut('lag '+E(lag==null?'?':Number(lag).toFixed(1))+' s, '+E(s.events_per_s==null?'?':Number(s.events_per_s).toFixed(1))+' events/s')+'<br>'
     +mut('CPU '+(s.cpu_pct==null?'?':Number(s.cpu_pct).toFixed(1)+'% (60 s)')+', memory '+(s.rss_kb>0?Math.round(s.rss_kb/1024)+' MB':'?'))+'<br>'
-    +(s.lost_events>0?'<span class="orange-text" title="The kernel buffer dropped events; attribution may be incomplete.">'+E(s.lost_events)+' events lost</span>':mut('0 events lost'))+'</div>';
+    +(s.lost_events>0?'<span class="orange-text" title="The kernel buffer dropped events; attribution may be incomplete.">'+E(s.lost_events)+' events lost'+(s.lost_at?', last '+F(s.lost_at):'')+'</span>':mut('0 events lost'))+'</div>';
   d.getElementById('dw-cards').innerHTML=h;
   d.getElementById('dw-tl').innerHTML=timelineHtml(tl);
   SpinupTimeline.attach(d.getElementById('dw-tl'),tl,ST_TZ,{onWake:jumpToWake});

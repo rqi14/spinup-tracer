@@ -90,7 +90,7 @@ function build(st,tl,wk){
   var w=(wk.wakes||[])[0];
   var latest=w?'<div class="st-mut" title="'+E(w.attribution&&w.attribution.summary||'')+'">Latest wake-up: '+E(w.disk)+' '+E(T.fmt(w.t,TZ))+'</div>':'';
   return {html:(rows||'<span class="st-mut">No spinning disks tracked.</span>')+T.axisHtml(tl.from,tl.to,TZ,0)+latest,
-          ok:!!st.trace_ok, paused:!!st.paused, lost:(st.lost_events||0)>0, tl:tl};
+          ok:!!st.trace_ok, paused:!!st.paused, lost:(st.lost_at||0)>st.now-86400, tl:tl};
 }
 function show(b){
   body.innerHTML=b.html;

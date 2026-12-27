@@ -55,6 +55,15 @@ type ancEnt struct {
 	container, remote string
 	exp               time.Time
 }
+
+// ancProc is a live ancestor as read from /proc. Many processes share the upper part of their ancestry
+// (a shell, crond, sshd), so each ancestor is read once per chainTTL, not once per chain.
+type ancProc struct {
+	label, comm, shim string // shim: container id, when this is a container runtime shim
+	ppid              int
+	stop              bool // kernel thread or unreadable: the walk ends here
+	exp               time.Time
+}
 type dirKey struct {
 	tid int
 	dev uint32
@@ -79,6 +88,7 @@ type ProcResolver struct {
 	dirs       map[dirKey]pathEnt
 	chains     map[ancKey]ancEnt // memoized ancestor walks, see ancestry
 	chainOrder []ancKey
+	ancs       map[int]ancProc
 	ssh        map[int]sshEnt // sshd session pid -> client, see ssh.go
 	readlink   func(string) (string, error)
 	readFile   func(string) ([]byte, error) // os.ReadFile; tests count calls
@@ -99,6 +109,7 @@ func NewProcResolver(procRoot, dockerSock string) *ProcResolver {
 		dirs:     map[dirKey]pathEnt{},
 		ssh:      map[int]sshEnt{},
 		chains:   map[ancKey]ancEnt{},
+		ancs:     map[int]ancProc{},
 		readlink: os.Readlink,
 		readFile: os.ReadFile,
 	}
@@ -131,6 +142,7 @@ func (r *ProcResolver) NoteExec(pid int, exe string) {
 	n.exe, n.exp = exe, now.Add(nodeTTL)
 	r.nodes[pid] = n
 	delete(r.cache, pid) // a cached "gone" answer for this pid is now stale
+	delete(r.ancs, pid)
 }
 
 func (r *ProcResolver) NoteFork(parent, child int, childComm string) {
@@ -140,6 +152,7 @@ func (r *ProcResolver) NoteFork(parent, child int, childComm string) {
 	capMap(r.nodes, nodeCap, func(n node) bool { return now.After(n.exp) })
 	r.nodes[child] = node{ppid: parent, comm: childComm, cont: r.nodes[parent].cont, exp: now.Add(nodeTTL)}
 	delete(r.cache, child) // pid reuse: drop what we knew about the previous owner
+	delete(r.ancs, child)
 }
 
 // Parent returns who forked pid (for a thread: the thread that created it) if the fork was seen recently, else 0.
@@ -388,41 +401,66 @@ func (r *ProcResolver) putChain(k ancKey, e ancEnt, now time.Time) {
 	r.chains[k] = e
 }
 
-// walk is the uncached ancestor walk. usedTable reports that the answer rests on the fork/exec table.
+// live returns what /proc says about an ancestor; ok is false when it is gone.
+func (r *ProcResolver) live(pid int) (a ancProc, ok bool) {
+	now := r.now()
+	r.mu.Lock()
+	a, ok = r.ancs[pid]
+	r.mu.Unlock()
+	if ok && now.Before(a.exp) {
+		return a, true
+	}
+	dir := filepath.Join(r.root, strconv.Itoa(pid))
+	raw, err := r.readFile(filepath.Join(dir, "cmdline"))
+	if err != nil {
+		return ancProc{}, false
+	}
+	comm, ppid, fl, ok := r.readStat(dir)
+	if !ok || fl&pfKthread != 0 {
+		return ancProc{stop: true}, true
+	}
+	a = ancProc{label: cmdString(raw), comm: comm, ppid: ppid, exp: now.Add(chainTTL)}
+	if a.label == "" {
+		a.label = comm
+	}
+	if isShim(comm) {
+		a.shim = shimID(raw)
+	}
+	r.mu.Lock()
+	capMap(r.ancs, chainCap, func(e ancProc) bool { return !now.Before(e.exp) })
+	r.ancs[pid] = a
+	r.mu.Unlock()
+	return a, true
+}
+
+// walk is the ancestor walk behind the chain cache. usedTable reports that the answer rests on the fork/exec table.
 func (r *ProcResolver) walk(pid int, wantContainer bool) (parents []string, container, remote string, usedTable bool) {
 	prev := ""
 	for i := 0; i < 32 && pid > 1 && len(parents) <= maxParents; i++ { // one extra: ancestry may drop the first
 		var label string
 		var next int
-		dir := filepath.Join(r.root, strconv.Itoa(pid))
-		if raw, err := r.readFile(filepath.Join(dir, "cmdline")); err == nil {
-			comm, ppid, fl, ok := r.readStat(dir)
-			if !ok || fl&pfKthread != 0 {
+		if a, ok := r.live(pid); ok {
+			if a.stop {
 				break
 			}
-			if isShim(comm) {
-				if wantContainer {
-					if id := shimID(raw); id != "" {
-						container = r.dockerName(id)
-					}
+			if isShim(a.comm) {
+				if wantContainer && a.shim != "" {
+					container = r.dockerName(a.shim)
 				}
 				break
 			}
-			label, next = cmdString(raw), ppid
-			if label == "" {
-				label = comm
-			}
+			label, next = a.label, a.ppid
 			if remote == "" { // an ssh session among the ancestors: where did it come from?
 				if user, ok := sshSessionUser(label); ok {
-					remote = r.sshRemote(pid, ppid, user)
+					remote = r.sshRemote(pid, next, user)
 				}
 			}
 			if wantContainer { // only the first live ancestor counts
 				wantContainer = false
-				if cg, err := r.readFile(filepath.Join(dir, "cgroup")); err == nil {
+				if cg, err := r.readFile(filepath.Join(r.root, strconv.Itoa(pid), "cgroup")); err == nil {
 					container = r.container(string(cg))
 				}
-				r.noteCont(pid, ppid, container)
+				r.noteCont(pid, next, container)
 			}
 		} else {
 			usedTable = true

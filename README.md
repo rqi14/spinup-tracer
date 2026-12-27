@@ -159,21 +159,22 @@ Culprit kinds: `user-share` (a process reached the disk through a user share), `
 
 The point of the tool is to let disks sleep, so it is built to cost very little.
 
-- One timer. A single 2-second ticker drives sampling, draining the trace buffer, finishing wake records, pruning and saving. There are no per-event wake-ups and no blocking reads.
+- One timer. A single 2-second ticker drives sampling, draining the trace buffer, finishing wake records, pruning and saving. There are no per-event wake-ups and no blocking reads. Only while a CPU's trace buffer fills by a quarter or more between reads is it read again after 0.25 seconds.
 - Binary trace buffers. Events are decoded from the per-CPU binary buffers rather than the text pipe; field offsets are read from the kernel's `format` files at start.
 - It never reads from or writes to array disks.
 - SSD pools are not traced. While the page is open, the I/O counters in `/proc/<pid>/io` are read every 4 seconds; on the server below, with about 500 processes, that added about 0.6 % of one core.
 
-Measured on a 4-core Intel i3-9300T, while the server was busy (a video transcode and a library scan running, so about 5,000 to 11,500 kernel trace events per second):
+Measured on a 4-core Intel i3-9300T in normal use (disks awake, load average about 6), next to the previous release under the same load:
 
-| Scenario | CPU (share of one core) | Resident memory |
-|---|---|---|
-| Busy server, about 10,000 events/s | about 2 % | 18 to 50 MB |
-| Idle array | not yet measured | not yet measured |
+| Scenario | Version | CPU (share of one core) | Resident memory |
+|---|---|---|---|
+| Normal use, 4 minutes | current | about 0.5 % | 16 MB |
+| 20 seconds of three programs reading 4 KB at a time through a user share | current | about 2 % | 10 MB |
+| The same 20 seconds | 2026.12.26c | about 4 % | 83 MB peak, 49 MB after |
 
-Two findings from profiling are worth knowing. Reading the kernel buffer is most of the cost on a busy server (system calls, one page at a time). Walking the process ancestry cost most of the rest until chains were cached per parent process, which cut the per-event cost from about 6 microseconds to about 2.
+An idle array has not been measured. Memory grows with the number of recent disk accesses, which are kept for 3 minutes. Up to 2026.12.26c the daemon decoded everything in the kernel's buffer at once, so memory followed every burst (143 MB was seen after 18 hours); now it holds one page per CPU.
 
-The Tracing card shows the daemon's own cost on your hardware: CPU over the last 60 seconds (`cpu_pct` in `/api/state`, percent of one core; `cpu_s` is the total since start), resident memory (`rss_kb`), events per second and events the kernel buffer dropped (`lost_events`).
+The Tracing card shows the daemon's own cost on your hardware: CPU over the last 60 seconds (`cpu_pct` in `/api/state`, percent of one core; `cpu_s` is the total since start), resident memory (`rss_kb`), events per second and events the kernel buffer dropped (`lost_events`, last time in `lost_at`).
 
 ## Limitations
 

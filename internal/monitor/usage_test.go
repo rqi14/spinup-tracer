@@ -107,7 +107,7 @@ func TestTextTracingLine(t *testing.T) {
 	e.m.SetLostEvents(3)
 	line := get(e.m, "/api/state?format=text").Body.String()
 	tr := line[strings.Index(line, "tracing"):]
-	if !regexp.MustCompile(`^tracing  not working  lag 0\.0s  events (\d+(\.\d)?)/s  cpu \d+\.\d% \(60s\)  mem (\d+ MB|\?)  lost 3\n$`).MatchString(tr) {
+	if !regexp.MustCompile(`^tracing  not working  lag 0\.0s  events (\d+(\.\d)?)/s  cpu \d+\.\d% \(60s\)  mem (\d+ MB|\?)  lost 3 \(last [-0-9: ]+\)\n$`).MatchString(tr) {
 		t.Errorf("tracing line = %q", tr)
 	}
 	// Direct formatting: a known state map.

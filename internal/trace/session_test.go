@@ -3,6 +3,8 @@ package trace
 import (
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -279,5 +281,74 @@ func TestSelfTestTimeout(t *testing.T) {
 	defer s.Close()
 	if _, err := s.SelfTest(); err == nil {
 		t.Error("expected timeout error")
+	}
+}
+
+// Events traced after Drain began wait for the next call, so no CPU's stream can overtake another's between calls.
+func TestDrainStopsAtItsStart(t *testing.T) {
+	root := fakeTree(t, "block/block_bio_queue")
+	up := 100.0
+	cfg := fakeCfg(root, 0)
+	cfg.uptime = func() (float64, error) { return up, nil }
+	s, err := Open(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	sec := uint64(1e9)
+	appendTo(t, cpuPipe(root, 0), page(4096, 99*sec, 0, rec(0, blockPayload(1))))
+	appendTo(t, cpuPipe(root, 1), page(4096, 99*sec+1, 0, rec(0, blockPayload(2)), rec(uint32(2e6), blockPayload(3)), rec(uint32(1e8), blockPayload(5)), rec(uint32(1e8), blockPayload(5))))
+	var got []int
+	drain := func() {
+		t.Helper()
+		if _, err := s.Drain(func(e Event) { got = append(got, e.TID) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	up = 99.05
+	drain()
+	appendTo(t, cpuPipe(root, 0), page(4096, 99*sec+6e7, 0, rec(0, blockPayload(4))))
+	up = 101
+	drain()
+	if want := []int{1, 2, 3, 4, 5, 5}; !slices.Equal(got, want) {
+		t.Errorf("order %v, want %v", got, want)
+	}
+}
+
+// A full buffer must be read in one call and in constant memory: decoding it all at once once cost over 100 MB.
+func TestDrainBacklogMemory(t *testing.T) {
+	root := fakeTree(t, "block/block_bio_queue")
+	var buf []byte
+	const pages, perPage = 1024, 60
+	for i := 0; i < pages; i++ {
+		var recs [][]byte
+		for j := 0; j < perPage; j++ {
+			recs = append(recs, rec(1000, blockPayload(7)))
+		}
+		buf = append(buf, page(4096, 1e9+uint64(i)*1e6, 0, recs...)...)
+	}
+	for c := 0; c < 2; c++ {
+		os.WriteFile(cpuPipe(root, c), buf, 0o644)
+	}
+	s, err := Open(fakeCfg(root, 1e6))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var a, b runtime.MemStats
+	runtime.ReadMemStats(&a)
+	n, err := s.Drain(func(Event) {})
+	runtime.ReadMemStats(&b)
+	if err != nil || n != 2*pages*perPage {
+		t.Fatalf("n=%d err=%v", n, err)
+	}
+	if got := b.TotalAlloc - a.TotalAlloc; got > 1<<20 {
+		t.Errorf("drain allocated %d KB", got>>10)
+	}
+	if !s.Busy() {
+		t.Error("a full buffer must count as busy")
+	}
+	if s.Drain(func(Event) {}); s.Busy() {
+		t.Error("an empty buffer must not")
 	}
 }

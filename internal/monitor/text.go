@@ -53,6 +53,9 @@ func (m *Monitor) textState(st map[string]any) string {
 	}
 	fmt.Fprintf(&b, "tracing  %s  lag %.1fs  events %s/s  cpu %.1f%% (60s)  mem %s  lost %d", ok, st["trace_lag_s"].(float64),
 		strings.TrimSuffix(strconv.FormatFloat(st["events_per_s"].(float64), 'f', 1, 64), ".0"), st["cpu_pct"].(float64), mem, st["lost_events"].(uint64))
+	if at, _ := st["lost_at"].(float64); at > 0 {
+		fmt.Fprintf(&b, " (last %s)", m.ts(at))
+	}
 	if st["paused"].(bool) {
 		fmt.Fprintf(&b, "  paused until %s", m.ts(*st["paused_until"].(*float64)))
 	}

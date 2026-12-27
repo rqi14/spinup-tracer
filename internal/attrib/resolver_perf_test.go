@@ -146,3 +146,27 @@ func TestChainCacheBoundedAndTableAnswersExpireFast(t *testing.T) {
 		t.Fatalf("%v", p.Parents)
 	}
 }
+
+// Two scripts under the same shell share everything above it; an exec makes the remembered ancestor stale at once.
+func TestAncestorsReadOnce(t *testing.T) {
+	r, m, _ := newMemResolver()
+	for _, pid := range []int{3000, 3001} {
+		m.add(pid, 107, "sh\x00", "sh", "0::/\n")
+		m.add(pid+100, pid, "ls\x00", "ls", "0::/\n")
+	}
+	r.Lookup(3100, "")
+	before := m.reads
+	if p := r.Lookup(3101, ""); len(p.Parents) != maxParents || p.Parents[1] != "anc107 --x" {
+		t.Fatalf("%v", p.Parents)
+	}
+	if got := m.reads - before; got != 5 { // the task's 3 files, its own shell's 2
+		t.Errorf("%d reads, want 5", got)
+	}
+	r.NoteExec(107, "/bin/new")
+	m.files["/proc/107/cmdline"] = []byte("new\x00")
+	m.add(3002, 107, "sh\x00", "sh", "0::/\n")
+	m.add(3102, 3002, "ls\x00", "ls", "0::/\n")
+	if p := r.Lookup(3102, ""); p.Parents[1] != "new" {
+		t.Errorf("stale after exec: %v", p.Parents)
+	}
+}

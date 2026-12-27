@@ -106,7 +106,10 @@ The point of the tool is to let disks sleep; it must not cost noticeable power i
 - **One wakeup every 2 s for the whole daemon.** A single ticker drives sampling, draining the trace buffer
   (non-blocking reads of the binary per-CPU `trace_pipe_raw` buffers until `EAGAIN`), finalising wakes, pruning, and saving. No blocking
   per-event reads: with all FUSE opcodes traced the host sees ~600 requests/s, and waking per event would keep a core out of deep idle.
-  The ring buffer (4 MB per CPU) holds far more than 2 s of events.
+  The ring buffer (4 MB per CPU) normally holds far more than 2 s of events; when a read finds a quarter of it used,
+  the next read comes after 250 ms instead. Lost events are logged with the time.
+- **One page per CPU in memory.** `Drain` decodes and merges page by page, up to the moment it was called, so a burst costs
+  no memory, and events of different CPUs stay in order between calls.
 - **Binary, not text.** Reading the text `trace_pipe` cost 6.6 µs of kernel time per event on a 4-core i3-9300T
   (per-event merge across CPU buffers plus formatting): 7.6 % of a core at 8300 events/s. Decoding `trace_pipe_raw`
   pages in user space brought the same workload to 0.67 % (5700 events/s) and context switches from 180/s to 15/s.
