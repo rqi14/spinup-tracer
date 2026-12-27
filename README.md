@@ -168,11 +168,12 @@ Measured on a 4-core Intel i3-9300T in normal use (disks awake, load average abo
 
 | Scenario | Version | CPU (share of one core) | Resident memory |
 |---|---|---|---|
-| Normal use, 4 minutes | current | about 0.5 % | 16 MB |
+| Normal use, 15 minutes, about 500 events/s | current | 0.7 % | 39 MB (after 75 minutes of running) |
+| The same 15 minutes | 2026.12.26c | 1.1 % | 51 MB peak, 34 MB after (just started) |
 | 20 seconds of three programs reading 4 KB at a time through a user share | current | about 2 % | 10 MB |
 | The same 20 seconds | 2026.12.26c | about 4 % | 83 MB peak, 49 MB after |
 
-An idle array has not been measured. Memory grows with the number of recent disk accesses, which are kept for 3 minutes. Up to 2026.12.26c the daemon decoded everything in the kernel's buffer at once, so memory followed every burst (143 MB was seen after 18 hours); now it holds one page per CPU.
+An idle array has not been measured. Memory depends on the number of recent disk accesses, which are kept for 3 minutes (at most 100,000). Up to 2026.12.26c the daemon decoded everything in the kernel's buffer at once, so memory followed every burst (143 MB was seen after 18 hours); now it holds one page per CPU.
 
 The Tracing card shows the daemon's own cost on your hardware: CPU over the last 60 seconds (`cpu_pct` in `/api/state`, percent of one core; `cpu_s` is the total since start), resident memory (`rss_kb`), events per second and events the kernel buffer dropped (`lost_events`, last time in `lost_at`).
 

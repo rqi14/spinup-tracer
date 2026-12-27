@@ -22,7 +22,7 @@
 <CHANGES>
 ##&name;
 ###&version;
-- Much less memory (about 16 MB instead of up to 140 MB and more) and about half the CPU during bursts of disk activity.
+- Memory no longer grows with bursts of disk activity (about 40 MB on a busy server, where it had reached 140 MB), and bursts take about half the CPU.
 - Fewer dropped trace events in long bursts. If some are dropped, the page and the log say when.
 
 ###2026.12.26c
