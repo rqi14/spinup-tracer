@@ -141,8 +141,8 @@ function st_diag(string $root = '', string $sock = ST_SOCKET): array {
 		$s = implode("\n", array_map(fn($x) => substr($x, 0, 300), $l));
 		return $s === '' ? '(empty or missing)' : $s;
 	};
-	$cfg = $read('/boot/config/plugins/spinuptracer/spinuptracer.cfg');
-	if ($cfg === '') $cfg = $read('/usr/local/emhttp/plugins/spinuptracer/default.cfg');
+	// the first match counts: a key missing in the settings file has its default
+	$cfg = $read('/boot/config/plugins/spinuptracer/spinuptracer.cfg') . "\n" . $read('/usr/local/emhttp/plugins/spinuptracer/default.cfg');
 	$service = $val($cfg, 'SERVICE');
 	$array = $val($read('/var/local/emhttp/var.ini'), 'mdState');
 	$pid = (int)$read('/var/run/spinuptracer.pid');

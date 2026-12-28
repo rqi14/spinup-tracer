@@ -8,13 +8,14 @@ PIDFILE=/var/run/$PLUGIN.pid
 SOCK=/var/run/$PLUGIN.sock
 LOG=/var/log/$PLUGIN.log        # /var/log is in RAM on Unraid; $LOG.1 is the previous run
 CFG=/boot/config/plugins/$PLUGIN/$PLUGIN.cfg
-[ -f "$CFG" ] || CFG=/usr/local/emhttp/plugins/$PLUGIN/default.cfg
+DEFAULTS=/usr/local/emhttp/plugins/$PLUGIN/default.cfg
 
 # One line on the terminal and in syslog.
 say() { echo "$1"; logger -t "$PLUGIN" -- "$1" >/dev/null 2>&1; }
 
-# Read KEY="value" without sourcing the file.
-cfgval() { sed -n "s/^$1=\"\(.*\)\"[[:space:]]*\$/\1/p" "$CFG" 2>/dev/null | tail -n1; }
+# Read KEY="value" without sourcing the file. A key missing in the settings file has its default, as on the page:
+# saving only the dashboard form writes a file without SERVICE.
+cfgval() { sed -n "s/^$1=\"\(.*\)\"[[:space:]]*\$/\1/p" "$DEFAULTS" "$CFG" 2>/dev/null | tail -n1; }
 
 # Print the daemon pid if the pid file points at a live process running our binary.
 running_pid() {

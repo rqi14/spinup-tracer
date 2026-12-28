@@ -22,6 +22,9 @@
 <CHANGES>
 ##&name;
 ###&version;
+- Fixed: after saving only the dashboard tile setting, the plugin treated itself as turned off at its next start (an update, or stopping and starting the array), although the page still showed it as enabled.
+
+###2026.12.27c
 - Fixed: the background program could be killed by its own next log message, because it logged through a helper process that may have ended. The page then only said "spinuptracer unavailable".
 - New: if it does not run, the page says why, shows its log and offers a restart and a report to copy. The same report is under "Diagnostic report" at any time.
 - The log is now /var/log/spinuptracer.log (in memory, not on a disk).

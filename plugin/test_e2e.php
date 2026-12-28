@@ -16,7 +16,7 @@ t('daemon down -> 502 json', $out === '{"error":"spinuptracer unavailable"}|502'
 
 // 1b. the diagnostic report, on a made-up root
 $root = '/tmp/dw-root';
-foreach (['/boot/config/plugins/spinuptracer/spinuptracer.cfg' => 'SERVICE="enable"' . "\n", '/var/local/emhttp/var.ini' => 'mdState="STARTED"' . "\n",
+foreach (['/usr/local/emhttp/plugins/spinuptracer/default.cfg' => 'SERVICE="enable"' . "\n", '/boot/config/plugins/spinuptracer/spinuptracer.cfg' => 'DASHBOARD="enable"' . "\n", '/var/local/emhttp/var.ini' => 'mdState="STARTED"' . "\n",
 	'/etc/unraid-version' => 'version="7.4.1"', '/var/log/spinuptracer.log' => "panic: first\n" . str_repeat("x\n", 100) . "last <b>\xff\n"] as $f => $c) {
 	@mkdir(dirname($root . $f), 0755, true); file_put_contents($root . $f, $c);
 }
