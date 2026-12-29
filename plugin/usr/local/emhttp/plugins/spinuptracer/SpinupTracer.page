@@ -50,7 +50,6 @@ table.dw-t :is(th,td):first-child{padding-left:10px}
 .dw-key>span{white-space:nowrap;margin-right:12px;cursor:help}
 .dw-key i{display:inline-block;width:14px;height:14px;margin-right:5px;border-radius:2px;vertical-align:-2px;background:currentColor}
 .dw-key i.stl-seg-unknown{background:repeating-linear-gradient(45deg,rgba(128,128,128,.5) 0 3px,transparent 3px 6px)}
-.dw-key i.stl-nouse{background:repeating-linear-gradient(135deg,currentColor 0 5px,transparent 5px 7px)}
 .dw-key i.dw-key-tick{width:3px}
 .dw-key i.dw-key-ramp{width:42px;-webkit-mask-image:linear-gradient(to right,rgba(0,0,0,.3),#000);mask-image:linear-gradient(to right,rgba(0,0,0,.3),#000)}
 .dw-shade{font-size:1.4rem;font-weight:normal;white-space:nowrap;margin:0 8px}
@@ -592,6 +591,8 @@ function jumpToWake(id,again){
     },showErr);
     return;
   }
+  var x=(lastWakes.wakes||[]).find(function(w){return w.id===id});
+  if(x&&!expanded[id]){expanded[id]=true; row.outerHTML=wakeRow(x); row=document.getElementById('dw-wake-'+id)}   // the answer to "why", not a cut-off line
   row.closest('details').open=true;
   row.scrollIntoView({block:'center'});
   row.classList.add('dw-hl');

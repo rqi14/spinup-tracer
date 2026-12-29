@@ -17,7 +17,7 @@ var css=
 '.stl-seg-unknown{color:transparent;background:repeating-linear-gradient(45deg,rgba(128,128,128,.5) 0 3px,transparent 3px 6px)}'+
 '.stl-tick{position:absolute;top:0;bottom:0;width:3px;margin-left:-1px;background:currentColor}'+
 '.stl-long .stl-tick{width:1px;margin-left:0}'+
-'.stl-nouse{opacity:.75;background:repeating-linear-gradient(135deg,currentColor 0 5px,transparent 5px 7px)}'+
+'.stl-nouse.stl-nouse{background:repeating-linear-gradient(135deg,color-mix(in srgb,currentColor 75%,transparent) 0 5px,color-mix(in srgb,currentColor 45%,transparent) 5px 8px)}'+
 '.stl-mark{position:absolute;top:0;bottom:0;width:3px;margin-left:-1px;background:#222;border:solid #fff;border-width:0 1px;box-sizing:content-box}'+
 '.stl-bar:focus-visible{outline:2px solid currentColor;outline-offset:1px}'+
 '.stl-live>*{pointer-events:none}'+
@@ -325,7 +325,10 @@ function drawPanel(root){
   if(!p.hidden&&(p._html===h||p._disk===o.disk&&p._t===o.t&&sel&&!sel.isCollapsed&&p.contains(sel.anchorNode))) return;   // do not take a selection away
   var focus=p.contains(document.activeElement);
   p._html=h; p._disk=o.disk; p._t=o.t; p.hidden=false; p.innerHTML=h;
-  p.style.setProperty('--stl-x',Math.round(bar.getBoundingClientRect().left-p.getBoundingClientRect().left)+'px');
+  p.style.margin='0';   // as wide as the rows, and the lines start where the bars do
+  var b=bar.getBoundingClientRect(), row=(bar.closest('.stl-row')||bar).getBoundingClientRect(), box=p.getBoundingClientRect();
+  p.style.margin='0 '+(box.right-row.right)+'px 0 '+(row.left-box.left)+'px';
+  p.style.setProperty('--stl-x',(b.left-row.left)+'px');
   if(focus) p.querySelector('.stl-x').focus({preventScroll:true});
 }
 // The part of the bar at the time of the open list, as it is in the latest data.
@@ -393,7 +396,7 @@ function attach(root,tl,tz,opts){
   root.addEventListener('click',function(ev){onClick(root,ev)});
   root.addEventListener('keydown',function(ev){onKey(root,ev)});
   root.addEventListener('focusin',function(ev){root._stlKey=ev.target.getAttribute('data-disk')});
-  root.addEventListener('focusout',function(ev){if(ev.target.isConnected) root._stlKey=null});
+  root.addEventListener('focusout',function(ev){setTimeout(function(){if(ev.target.isConnected&&!root.contains(document.activeElement)) root._stlKey=null},0)});
   document.addEventListener('click',function(ev){if(!(ev.target.closest&&ev.target.closest('.stl-bar'))) hideTip()});
   window.addEventListener('scroll',hideTip,{passive:true,capture:true});
   document.addEventListener('keydown',function(ev){if(ev.key==='Escape'){hideTip();closePanel(root)}});
