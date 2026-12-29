@@ -34,6 +34,8 @@ else
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o "$STAGE/$PLUGIN_DIR/spinuptracerd" ./cmd/spinuptracerd
 fi
 
+bash check-private.sh "$STAGE"
+
 # Archive: relative paths, root:root, only the plugin directory (no parent dir entries, so
 # installpkg cannot change the modes of /usr or /usr/local). Modes are set here, not taken from
 # the checkout: files 644, dirs 755, then daemon/rc/event scripts and the command-line wrapper 755 (appended in a 2nd pass).
