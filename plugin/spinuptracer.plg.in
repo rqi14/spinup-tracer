@@ -22,6 +22,9 @@
 <CHANGES>
 ##&name;
 ###&version;
+- New: "Ask an AI what to change" under Top causes. It puts the records and a question into one text that you can copy and paste into any AI chat. The plugin sends nothing by itself; look through the text before you paste it, it contains names of files, containers and computers.
+
+###2026.12.29w
 - Fixed: for the first 20 seconds or so after a wake-up, the page said "not captured" although the cause was still being worked out. It says so now.
 - Fixed: a container that only ran for a moment (docker run --rm) was shown by its id instead of its name.
 

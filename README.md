@@ -1,12 +1,26 @@
 # Spinup Tracer
 
-Spinup Tracer is an Unraid plugin that records when your spinning disks wake up and which process woke them.
+Spinup Tracer is an Unraid plugin that shows why your spinning disks do not sleep: which process wakes them, and which keeps them awake.
 
 Spinning array disks are supposed to sleep, but something keeps touching them: a container scanning a share, a backup job, a kernel thread flushing a write that another process started minutes earlier. The usual answer is to guess from timing. Spinup Tracer instead reads the kernel's own tracing events, so each wake-up is traced to a request that really reached the device, and to the process (and Docker container or VM) behind it.
 
 It is one small static daemon on the host, a page under **Tools**, a dashboard tile that shows when each disk was awake or asleep (a timeline bar per disk, like a history graph), and a command line that prints the same data as text. It has a single purpose: observe and report. It never moves files and never reads from or writes to the disks it watches.
 
 ![The Spinup Tracer page: disk states, SSD pool activity, timeline, top causes and recent wake-ups (made-up data)](https://raw.githubusercontent.com/rqi14/spinup-tracer/main/docs/screenshot.png)
+
+## Let your AI agent find the fix
+
+What wakes a disk, or never lets it sleep, is usually a setting: a library scan that runs too often, jobs spread over the night, a log written to the array. If you use an AI agent that can log in to your server, give it this:
+
+```
+Run "spinuptracer help" on my Unraid server, then "spinuptracer culprits" and "spinuptracer advice".
+Tell me what wakes my disks and what keeps them awake, and what I could change.
+Do not change anything before I agree.
+```
+
+The plugin itself only observes: it never moves, changes or deletes your files. Without such an agent, use **Ask an AI what to change** under Top causes: it puts the records and a question into one text to paste into any AI chat. Nothing is sent by the plugin.
+
+Look through it first. What an AI reads there includes container names, script paths, file names and the names of computers on your network.
 
 ## What a wake record looks like
 
