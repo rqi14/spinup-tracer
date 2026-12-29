@@ -63,6 +63,9 @@ button.dw-more.dw-more.dw-more{all:unset;cursor:pointer;white-space:inherit}
 button.dw-more.dw-more.dw-more:hover{text-decoration:underline}
 button.dw-more.dw-more.dw-more:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 button.dw-link.dw-link.dw-link.dw-link{text-decoration:underline;font-size:.85em;font-weight:normal;margin-left:6px}
+tr:has(button.dw-more:not(.dw-link)){cursor:pointer}
+tr:has(button.dw-more:not(.dw-link)):hover td{background:rgba(128,128,128,.12)}
+tr:has(button[aria-expanded=true]) :is(span.dw-path,#dw-wakes td:nth-child(n+4)){cursor:auto}
 .dw-arrow{display:inline-block;width:16px}
 .dw-arrow i{display:inline-block;border:5px solid transparent;border-left-color:currentColor;border-right-width:0;opacity:.6}
 .dw-arrow.dw-down i{border:5px solid transparent;border-top-color:currentColor;border-bottom-width:0;vertical-align:middle}
@@ -185,6 +188,14 @@ var KIND={
   'unattributed':'Nothing is known about the cause: tracing was off or paused, or the record is from before tracing.'};
 KIND.fuse=KIND['user-share'];
 function kindTag(k){return k?'<span class="dw-tag"'+(KIND[k]?' style="cursor:help" title="'+E(KIND[k])+'"':'')+'>'+E(k)+'</span>':''}
+// A click anywhere in a row works its arrow, except while text is being selected or in the opened text itself.
+function rowBtn(ev){
+  var t=ev.target, b=t.closest('button.dw-more'); if(b) return b;
+  if(t.closest('a,button,input')||String(getSelection())) return null;
+  var tr=t.closest('tr'); b=tr&&tr.querySelector('button.dw-more:not(.dw-link)');
+  if(b&&b.getAttribute('aria-expanded')==='true'&&t.closest('span.dw-path,#dw-wakes td:nth-child(n+4)')) return null;
+  return b;
+}
 function mut(s){return '<span class="dw-mut">'+s+'</span>'}
 
 // Which sections are folded away is remembered in this browser.
@@ -341,7 +352,7 @@ function renderCauses(c){
   if(c) (c.culprits||[]).forEach(function(x){if(openCauses[causeKey(x)]) loadCause(x)});
 }
 document.getElementById('dw-causes').addEventListener('click',function(ev){
-  var b=ev.target.closest&&ev.target.closest('button.dw-more'); if(!b) return;
+  var b=rowBtn(ev); if(!b) return;
   var n=+b.getAttribute('data-cause'), x=(lastCauses.culprits||[])[n]; if(!x) return;
   var k=causeKey(x); if(openCauses[k]) delete openCauses[k]; else{openCauses[k]=true;loadCause(x)}
   renderCauses();
@@ -430,7 +441,7 @@ function renderWakes(w){
     +((w.wakes||[]).map(wakeRow).join('')||'<tr><td colspan=5>'+mut(n||disk||fWho.value?'nothing matches the filter':'none yet'));
 }
 document.getElementById('dw-wakes').addEventListener('click',function(ev){
-  var b=ev.target.closest&&ev.target.closest('button.dw-more'); if(!b) return;
+  var b=rowBtn(ev); if(!b) return;
   var id=b.getAttribute('data-wake');
   if(expanded[id]) delete expanded[id]; else expanded[id]=true;
   renderWakes(lastWakes);
@@ -513,7 +524,7 @@ function renderProcs(){
     ||'<tr><td colspan=3>'+mut('nothing above 1 KB/s'));
 }
 document.getElementById('dw-pool-procs').addEventListener('click',function(ev){
-  var b=ev.target.closest&&ev.target.closest('button.dw-more'); if(!b) return;
+  var b=rowBtn(ev); if(!b) return;
   var n=+b.getAttribute('data-proc'), k=procKey(lastPool.procs[n]);
   if(openProcs[k]) delete openProcs[k]; else openProcs[k]=true;
   renderProcs();
