@@ -206,8 +206,8 @@ func TestNearestSkipsWrappers(t *testing.T) {
 func TestShortCause(t *testing.T) {
 	for want, c := range map[string]cause{
 		`find in container "backup"`: {kind: "direct", name: "find", container: "backup", parent: "/x.sh"},
-		"cat (host)":                 {kind: "write-back", name: "cat"},
-		"smartctl (host), probably":  {kind: "no-io", name: "smartctl"},
+		"cat in nightly.sh":          {kind: "write-back", name: "cat", origin: "in nightly.sh"},
+		"smartctl (host), probably":  {kind: "no-io", name: "smartctl", origin: "(host)"},
 		"the system itself":          {kind: "kernel"},
 		"cause unknown":              {kind: "unattributed"},
 	} {

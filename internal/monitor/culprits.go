@@ -26,6 +26,7 @@ type Culprit struct {
 type cause struct {
 	kind, name, container, parent string
 	remotes                       []string
+	origin                        string // for a program on the host, see origin()
 }
 
 func (c cause) key() string {
@@ -51,7 +52,7 @@ func (c cause) label() string {
 	return s
 }
 
-// short names only the program and where it ran, for places with little room.
+// short names only the program and where it ran (container or script), for places with little room.
 func (c cause) short() string {
 	switch c.kind {
 	case "unattributed", "no-io/unknown":
@@ -59,7 +60,7 @@ func (c cause) short() string {
 	case "kernel":
 		return "the system itself"
 	}
-	s := c.name + " (host)"
+	s := strings.TrimSpace(c.name + " " + c.origin)
 	if c.container != "" {
 		s = c.name + " " + where(c.container)
 	}
@@ -122,7 +123,7 @@ func causeOf(w Wake) cause {
 			for _, d := range at.Dirtiers {
 				if !d.Kernel {
 					add(d.Remote)
-					return cause{"write-back", normName(d.Proc), d.Container, nearest(d.Parents), remotes}
+					return cause{"write-back", normName(d.Proc), d.Container, nearest(d.Parents), remotes, origin(d.Cmd, d.Parents)}
 				}
 			}
 			return cause{kind: "kernel"}
@@ -131,16 +132,16 @@ func causeOf(w Wake) cause {
 		for _, c := range at.Clients {
 			add(c.Remote)
 		}
-		return cause{viaKind(t.Via), normName(t.Proc.Comm), t.Proc.Container, nearest(t.Proc.Parents), remotes}
+		return cause{viaKind(t.Via), normName(t.Proc.Comm), t.Proc.Container, nearest(t.Proc.Parents), remotes, origin(t.Proc.Cmd, t.Proc.Parents)}
 	}
 	if len(at.Clients) > 0 { // older record without a trigger
 		c := at.Clients[0]
 		add(c.Remote)
-		return cause{viaKind(c.Via), normName(c.Proc), c.Container, nearest(c.Parents), remotes}
+		return cause{viaKind(c.Via), normName(c.Proc), c.Container, nearest(c.Parents), remotes, origin(c.Cmd, c.Parents)}
 	}
 	for _, e := range at.Execs {
 		if !e.Background {
-			return cause{"no-io", e.Exe, e.Container, nearest(e.Parents), nil}
+			return cause{"no-io", e.Exe, e.Container, nearest(e.Parents), nil, origin("", e.Parents)}
 		}
 	}
 	return cause{kind: "no-io/unknown"}
