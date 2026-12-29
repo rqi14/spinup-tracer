@@ -22,6 +22,10 @@
 <CHANGES>
 ##&name;
 ###&version;
+- Fixed: for the first 20 seconds or so after a wake-up, the page said "not captured" although the cause was still being worked out. It says so now.
+- Fixed: a container that only ran for a moment (docker run --rm) was shown by its id instead of its name.
+
+###2026.12.29v
 - Fixed, important on Unraid 7.1 and 7.2: the program behind an access through a user share (/mnt/user) was never found, and the page did not say so. The kernel of these versions records such a request before giving it the number that the plugin matched it by. It is now matched in another way, tested with the kernels of 7.1.4, 7.2.9 and 7.4.1. Unraid 7.3 and later were not affected. Older records cannot be completed.
 
 ###2026.12.29u

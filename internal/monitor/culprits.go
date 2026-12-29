@@ -257,5 +257,8 @@ func wakeSummary(w Wake) string {
 	if w.Legacy {
 		return "imported from the old log, no attribution recorded"
 	}
+	if w.Pending {
+		return "just woke up, the cause follows in a moment"
+	}
 	return "not captured"
 }

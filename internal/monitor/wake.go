@@ -189,6 +189,7 @@ func (m *Monitor) finalizeLocked(id int) {
 	if w == nil {
 		return
 	}
+	w.Pending = false
 	for _, n := range m.notes {
 		if n.T0 <= w.T && w.T <= n.T1 {
 			text := n.Text

@@ -391,6 +391,7 @@ function who(x){
   var ex=a.execs||[];
   if(ex.length) return mut('no data I/O; programs started just before:')+'<br>'+ex.slice(0,3).map(function(e){return E(e.exe)+tag(e.container)}).join('<br>');
   if(x.legacy) return mut('imported from the old log, no attribution recorded');
+  if(x.pending) return mut('just woke up, the cause follows in a moment');
   return mut('not captured');
 }
 // Paths on the disk (or a user share) written in the recorded commands, and in the "sh -c" lines that ran them.
@@ -463,7 +464,7 @@ function brief(x){
   return !x.paused&&a.summary?E(a.summary):!x.paused&&c?E(c.proc||'?')+tag(c.container):who(x);
 }
 function wakeRow(x){
-  var a=x.attribution||{}, b=a.block_kb, open=wView.all||expanded[x.id]===true, f=open?[]:fileList(x), more=f.length-1, name=more<0?'':f[0].text, none=x.legacy||x.paused?'':mut('not recorded');
+  var a=x.attribution||{}, b=a.block_kb, open=wView.all||expanded[x.id]===true, f=open?[]:fileList(x), more=f.length-1, name=more<0?'':f[0].text, none=x.legacy||x.paused||x.pending?'':mut('not recorded');
   var rw=x.reads==null?'-':E(x.reads)+' / '+E(x.writes);
   var arrow=wView.all?'':'<button type="button" class="dw-more" data-wake="'+E(x.id)+'" aria-expanded="'+open+'" aria-label="Details of '+E(x.disk+' '+F(x.t))+'">'+arrowOf(open)+'</button>'+F(x.t);
   var head='<tr id="dw-wake-'+E(x.id)+'"'+(open?'':' class="dw-one"')+'><td>'+(arrow||F(x.t))+'<td>'+E(x.disk)+'<td>'+rw;

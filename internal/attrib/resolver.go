@@ -25,7 +25,7 @@ const (
 	chainCap       = 2048
 	ParentLen      = 160
 	pathTTL        = 60 * time.Second
-	dockerRetry    = 10 * time.Second
+	dockerRetry    = 2 * time.Second
 	mapCap         = 4096
 	maxScansPerSec = 5
 	maxFDs         = 4096
@@ -649,7 +649,12 @@ func (r *ProcResolver) dockerName(id string) string {
 	if retry {
 		if m := r.ops.DockerNames(); m != nil {
 			r.mu.Lock()
-			r.names = m
+			if len(r.names) >= mapCap {
+				clear(r.names)
+			}
+			for k, v := range m { // those that are gone keep their name: what they did is still being worked out
+				r.names[k] = v
+			}
 			n, ok = r.names[id]
 			r.mu.Unlock()
 		}
@@ -660,6 +665,7 @@ func (r *ProcResolver) dockerName(id string) string {
 	return n
 }
 
+// fetchNames asks for all containers: a new one counts as "created", not as running, when its first process shows up.
 func (r *ProcResolver) fetchNames() map[string]string {
 	c, err := net.DialTimeout("unix", r.sock, 2*time.Second)
 	if err != nil {
@@ -667,7 +673,7 @@ func (r *ProcResolver) fetchNames() map[string]string {
 	}
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(2 * time.Second))
-	io.WriteString(c, "GET /containers/json HTTP/1.0\r\n\r\n")
+	io.WriteString(c, "GET /containers/json?all=1 HTTP/1.0\r\n\r\n")
 	raw, _ := io.ReadAll(c)
 	_, body, _ := strings.Cut(string(raw), "\r\n\r\n")
 	var list []struct {

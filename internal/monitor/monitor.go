@@ -105,6 +105,7 @@ type Wake struct {
 	Expected    bool            `json:"expected"`
 	Attribution json.RawMessage `json:"attribution"`
 	Legacy      bool            `json:"legacy,omitempty"`
+	Pending     bool            `json:"pending,omitempty"` // the cause is worked out when the disk has had time to start
 	extra       map[string]json.RawMessage
 	group       string // key of what caused it, see groupLocked
 }
@@ -750,7 +751,7 @@ func (m *Monitor) recordWake(d *disk, now float64) {
 	}
 	m.wakeSeq++
 	w := Wake{ID: m.wakeSeq, T: t, Observed: now, Disk: d.name, Paused: now < m.pausedUntil,
-		Reads: d.pendR, Writes: d.pendW, HadIO: hadIO}
+		Reads: d.pendR, Writes: d.pendW, HadIO: hadIO, Pending: true}
 	d.firstAct, d.lastAct, d.pendR, d.pendW = 0, 0, 0, 0
 	m.wakes = append(m.wakes, w)
 	if len(m.wakes) > maxWakes {
@@ -841,6 +842,9 @@ func (s *stateFile) sane() {
 	}
 	s.Transitions = slices.DeleteFunc(s.Transitions, func(t Transition) bool { return !ok(t.T, t.GapFrom) })
 	s.Wakes = slices.DeleteFunc(s.Wakes, func(w Wake) bool { return !ok(w.T) })
+	for i := range s.Wakes {
+		s.Wakes[i].Pending = false // the evidence was in memory
+	}
 	s.Notes = slices.DeleteFunc(s.Notes, func(n Note) bool { return !ok(n.T0, n.T1) })
 	for n, l := range s.Busy {
 		if l == nil || len(l.Pct) > busyKeep || !ok(float64(l.From)*busyStep) {

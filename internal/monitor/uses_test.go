@@ -376,3 +376,14 @@ func TestLoginProgramIsNotTheName(t *testing.T) {
 		t.Error(by)
 	}
 }
+
+func TestFreshWakeIsNotCalledUnknown(t *testing.T) {
+	w := Wake{Pending: true}
+	if s := wakeSummary(w); strings.Contains(s, "not captured") {
+		t.Fatal(s)
+	}
+	s := stateFile{Wakes: []Wake{{ID: 1, T: 1.7e9, Pending: true}}}
+	if s.sane(); len(s.Wakes) != 1 || s.Wakes[0].Pending {
+		t.Fatalf("%+v", s.Wakes)
+	}
+}

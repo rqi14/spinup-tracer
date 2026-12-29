@@ -516,3 +516,28 @@ func TestEndsWhileBeingRead(t *testing.T) {
 		t.Fatalf("%+v", p)
 	}
 }
+
+type nameOps struct {
+	Ops
+	list []map[string]string
+}
+
+func (o *nameOps) DockerNames() map[string]string {
+	m := o.list[0]
+	o.list = o.list[1:]
+	return m
+}
+
+// A container that is removed at once keeps its name.
+func TestRemovedContainerKeepsItsName(t *testing.T) {
+	r := NewProcResolver(t.TempDir(), "")
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	r.UseOps(&nameOps{list: []map[string]string{{a: "backup"}, {b: "web"}}})
+	now := time.Now()
+	r.now = func() time.Time { return now }
+	first := r.dockerName(a)
+	now = now.Add(3 * time.Second)
+	if second := r.dockerName(b); first != "backup" || second != "web" || r.dockerName(a) != "backup" {
+		t.Fatal(first, second, r.dockerName(a))
+	}
+}
