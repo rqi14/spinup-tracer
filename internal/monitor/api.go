@@ -188,15 +188,16 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, string, []byte) {
 		if disk != "" && !m.knownDisk(disk) {
 			return fail(400, "unknown disk %q", disk)
 		}
-		wl := []Wake{}
+		wl, causes := []Wake{}, map[int]string{} // causes: id -> "container:media-server"
 		m.mu.Lock()
 		for i := len(m.wakes) - 1; i >= 0 && len(wl) < limit; i-- {
-			if x := m.wakes[i]; (disk == "" || x.Disk == disk) && x.T >= since {
-				wl = append(wl, x)
+			if x := &m.wakes[i]; (disk == "" || x.Disk == disk) && x.T >= since {
+				wl = append(wl, *x)
+				causes[x.ID] = x.groupLocked()
 			}
 		}
 		m.mu.Unlock()
-		return out(map[string]any{"wakes": wl}, func() string { return m.textWakes(wl, verbose) })
+		return out(map[string]any{"wakes": wl, "causes": causes}, func() string { return m.textWakes(wl, verbose) })
 	case strings.HasPrefix(p, "/api/wakes/"):
 		id, err := strconv.Atoi(strings.TrimPrefix(p, "/api/wakes/"))
 		if err != nil || id < 1 {

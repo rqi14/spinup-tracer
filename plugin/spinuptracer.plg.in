@@ -36,7 +36,9 @@
 - Top causes: click an entry to see the latest example in full, with complete command lines, all parent programs and files. Helpers such as timeout or nice are no longer named as the starter; the script behind them is.
 - Clearer wording when a program wrote something and the system saved it to the disk later. The count of others that used the disk leaves out the system's own threads.
 - Top causes: explanations for "Kind" when you point at it, and "Busiest hours" is now "Time of day" with clearer values.
-- Recent wake-ups takes one line per wake-up, opened and closed by a click anywhere on it, and shows the latest 15 until you ask for more; or choose all of them (up to 500) in a scrolling box or down the page. It can be filtered by disk and by program or container, and searched. A click on a wake-up in the timeline finds it in the list even when it is further down.
+- Recent wake-ups takes one line per wake-up, opened and closed by a click anywhere on it, and shows the latest 15 until you ask for more; or choose all of them (up to 500) in a scrolling box or down the page. It can be filtered by disk and searched; the search box suggests the containers, plugins, scripts and programs that woke a disk. A click on a wake-up in the timeline finds it in the list even when it is further down.
+- Fixed: files written by another computer over NFS, and disks woken by reading the file system's own data before a delayed write, were put down to the system itself.
+- Security: control characters in file and command names are no longer passed to the terminal by the command-line tool. Built with Go 1.27.5, which fixes a memory problem in its JSON code.
 - The buttons that pause tracing moved to the settings, which now have one Apply button.
 - SSD pool activity can be paused. While paused or folded away it is not measured.
 - Its list takes one line per program, opened by a click on it, and no longer moves what you are reading further down.

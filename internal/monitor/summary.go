@@ -18,7 +18,7 @@ func summarize(at *Attribution, parity bool) string {
 		return summarizeNoIO(at)
 	}
 	var s string
-	if t.Write && (t.Via == "kernel" || t.Proc.Kernel) {
+	if at.delayed() {
 		s = summarizeKernel(at)
 	} else {
 		var c *Client
@@ -54,10 +54,29 @@ func others(at *Attribution) int {
 	return len(seen) - 1
 }
 
+// program: not one of the kernel's own threads. nfsd is one, but works for a client on the network; records up to
+// 2026.12.27c have it marked as kernel.
+func (c *Client) program() bool { return !c.Kernel || c.Proc == "nfsd" }
+
+// delayed: the system woke the disk to save what a program had written before. That can begin with a read, when
+// the file system first has to look up where there is room; then only if such a program was seen.
+func (at *Attribution) delayed() bool {
+	t := at.Trigger
+	if t.Via != "kernel" && !t.Proc.Kernel || t.Proc.Comm == "nfsd" && !t.Write {
+		return false
+	}
+	for i := range at.Dirtiers {
+		if at.Dirtiers[i].program() {
+			return true
+		}
+	}
+	return t.Write
+}
+
 func summarizeKernel(at *Attribution) string {
 	var users []Client
 	for _, d := range at.Dirtiers {
-		if !d.Kernel {
+		if d.program() {
 			users = append(users, d)
 		}
 	}

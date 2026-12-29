@@ -130,9 +130,9 @@ func causeOf(w Wake) cause {
 		remotes = append(remotes, r)
 	}
 	if t := at.Trigger; t != nil {
-		if t.Write && (t.Via == "kernel" || t.Proc.Kernel) {
+		if at.delayed() {
 			for _, d := range at.Dirtiers {
-				if !d.Kernel {
+				if d.program() {
 					add(d.Remote)
 					return cause{"write-back", normName(d.Proc), d.Container, nearest(d.Parents), remotes, origin(d.Cmd, d.Parents), sshJob(d.Cmd, d.Parents)}
 				}

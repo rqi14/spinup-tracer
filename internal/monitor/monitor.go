@@ -96,6 +96,7 @@ type Wake struct {
 	Attribution json.RawMessage `json:"attribution"`
 	Legacy      bool            `json:"legacy,omitempty"`
 	extra       map[string]json.RawMessage
+	group       string // key of what caused it, see groupLocked
 }
 
 func (w *Wake) UnmarshalJSON(b []byte) error {

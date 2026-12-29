@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // The plain-text forms (format=text) are one record per line, stable and cheap to read or grep.
@@ -14,6 +15,22 @@ import (
 const timeFmt = "2006-01-02 15:04:05"
 
 func (m *Monitor) ts(t float64) string { return time.Unix(int64(t), 0).In(m.loc).Format(timeFmt) }
+
+// putf is Fprintf for text that ends up on a terminal: a file or command name can hold escape sequences, which would
+// be carried out there, or a line break, which would look like another record.
+func putf(b *strings.Builder, format string, a ...any) {
+	for i, x := range a {
+		if s, ok := x.(string); ok {
+			a[i] = strings.Map(func(r rune) rune {
+				if unicode.IsControl(r) {
+					return ' '
+				}
+				return r
+			}, s)
+		}
+	}
+	fmt.Fprintf(b, format, a...)
+}
 
 func duration(secs float64) string {
 	s := int(secs + 0.5)
@@ -38,25 +55,25 @@ func (m *Monitor) textState(st map[string]any) string {
 	for _, n := range names {
 		d := disks[n]
 		if d.Since != nil {
-			fmt.Fprintf(&b, "%s  %s  since %s", n, d.State, m.ts(*d.Since))
+			putf(&b, "%s  %s  since %s", n, d.State, m.ts(*d.Since))
 			if d.Idle != nil {
-				fmt.Fprintf(&b, "  idle %s", duration(*d.Idle))
+				putf(&b, "  idle %s", duration(*d.Idle))
 			}
 			if d.Delay != nil && *d.Delay == 0 {
 				b.WriteString("  set to never spin down")
 			} else if d.Delay != nil {
-				fmt.Fprintf(&b, "  spin-down delay %s", duration(float64(*d.Delay)))
+				putf(&b, "  spin-down delay %s", duration(float64(*d.Delay)))
 			}
 			if l := d.Last; l != nil {
 				op := "read"
 				if l.Write {
 					op = "written"
 				}
-				fmt.Fprintf(&b, "  last %s by %s at %s%s", op, l.Who, m.ts(l.T), ifs(l.File, ": "))
+				putf(&b, "  last %s by %s at %s%s", op, l.Who, m.ts(l.T), ifs(l.File, ": "))
 			}
 			b.WriteByte('\n')
 		} else {
-			fmt.Fprintf(&b, "%s  %s\n", n, d.State)
+			putf(&b, "%s  %s\n", n, d.State)
 		}
 	}
 	ok := "not working"
@@ -67,13 +84,13 @@ func (m *Monitor) textState(st map[string]any) string {
 	if kb := st["rss_kb"].(int64); kb > 0 {
 		mem = fmt.Sprintf("%d MB", (kb+512)/1024)
 	}
-	fmt.Fprintf(&b, "tracing  %s  lag %.1fs  events %s/s  cpu %.1f%% (60s)  mem %s  lost %d", ok, st["trace_lag_s"].(float64),
+	putf(&b, "tracing  %s  lag %.1fs  events %s/s  cpu %.1f%% (60s)  mem %s  lost %d", ok, st["trace_lag_s"].(float64),
 		strings.TrimSuffix(strconv.FormatFloat(st["events_per_s"].(float64), 'f', 1, 64), ".0"), st["cpu_pct"].(float64), mem, st["lost_events"].(uint64))
 	if at, _ := st["lost_at"].(float64); at > 0 {
-		fmt.Fprintf(&b, " (last %s)", m.ts(at))
+		putf(&b, " (last %s)", m.ts(at))
 	}
 	if st["paused"].(bool) {
-		fmt.Fprintf(&b, "  paused until %s", m.ts(*st["paused_until"].(*float64)))
+		putf(&b, "  paused until %s", m.ts(*st["paused_until"].(*float64)))
 	}
 	return b.String() + "\n"
 }
@@ -82,9 +99,9 @@ func (m *Monitor) textState(st map[string]any) string {
 func (m *Monitor) textWakes(ws []Wake, verbose bool) string {
 	var b strings.Builder
 	for _, w := range ws {
-		fmt.Fprintf(&b, "#%d  %s  %s  %s", w.ID, m.ts(w.T), w.Disk, wakeSummary(w))
+		putf(&b, "#%d  %s  %s  %s", w.ID, m.ts(w.T), w.Disk, wakeSummary(w))
 		if w.Note != nil {
-			fmt.Fprintf(&b, "  [note: %s]", *w.Note)
+			putf(&b, "  [note: %s]", *w.Note)
 		}
 		b.WriteByte('\n')
 		if verbose {
@@ -103,8 +120,8 @@ func detail(w Wake) string {
 		return ""
 	}
 	var b strings.Builder
-	line := func(format string, a ...any) { fmt.Fprintf(&b, "    "+format+"\n", a...) }
-	fmt.Fprintf(&b, "    reads %d, writes %d\n", w.Reads, w.Writes)
+	line := func(format string, a ...any) { putf(&b, "    "+format+"\n", a...) }
+	putf(&b, "    reads %d, writes %d\n", w.Reads, w.Writes)
 	if t := at.Trigger; t != nil {
 		line("trigger: pid %d %s via %s%s", t.Proc.PID, t.Proc.Comm, t.Via, ifs(t.Proc.Remote, " for "))
 		if t.Proc.Cmd != "" {
@@ -186,24 +203,24 @@ func (m *Monitor) textCulprits(cs []Culprit) string {
 			}
 		}
 		if c.Estimated {
-			fmt.Fprintf(&b, "%s  kept awake at least %.1fh  woke %dx", c.Who, c.AwakeH, c.Count)
+			putf(&b, "%s  kept awake at least %.1fh  woke %dx", c.Who, c.AwakeH, c.Count)
 		} else {
-			fmt.Fprintf(&b, "%s  kept awake %.1fh (%.1fh alone)  woke %dx", c.Who, c.AwakeH, c.AloneH, c.Count)
+			putf(&b, "%s  kept awake %.1fh (%.1fh alone)  woke %dx", c.Who, c.AwakeH, c.AloneH, c.Count)
 		}
 		if c.Count > 0 {
-			fmt.Fprintf(&b, "  disks: %s  hours: %s  last: %s  e.g. #%d",
+			putf(&b, "  disks: %s  hours: %s  last: %s  e.g. #%d",
 				strings.Join(disks, " "), strings.Join(hrs, " "), m.ts(c.Last), c.Example.ID)
 		}
 		if len(c.Remotes) > 0 {
-			fmt.Fprintf(&b, "  clients: %s", strings.Join(c.Remotes, ", "))
+			putf(&b, "  clients: %s", strings.Join(c.Remotes, ", "))
 		}
 		b.WriteByte('\n')
 		for i, p := range c.Parts {
 			if i == 5 {
-				fmt.Fprintf(&b, "    (+%d more)\n", len(c.Parts)-i)
+				putf(&b, "    (+%d more)\n", len(c.Parts)-i)
 				break
 			}
-			fmt.Fprintf(&b, "    %dx  %s  [%s]  e.g. #%d\n", p.Count, p.Who, p.Kind, p.Example.ID)
+			putf(&b, "    %dx  %s  [%s]  e.g. #%d\n", p.Count, p.Who, p.Kind, p.Example.ID)
 		}
 	}
 	return b.String()
@@ -229,7 +246,7 @@ func textStats(st map[string]map[string]DayStats) string {
 			if s.AsleepPct != nil {
 				pct = fmt.Sprintf("%d%%", *s.AsleepPct)
 			}
-			fmt.Fprintf(&b, "%s  %s  asleep %s  wakes %d  sleeps %d  longest sleep %s\n", d, day, pct, s.Wakes, s.Sleeps, duration(s.LongestSleepMin*60))
+			putf(&b, "%s  %s  asleep %s  wakes %d  sleeps %d  longest sleep %s\n", d, day, pct, s.Wakes, s.Sleeps, duration(s.LongestSleepMin*60))
 		}
 	}
 	if b.Len() == 0 {
@@ -252,7 +269,7 @@ func (m *Monitor) textTimeline(tl TimelineResult) string {
 			if a[:10] == z[:10] {
 				z = z[11:]
 			}
-			fmt.Fprintf(&b, "%s  %s  %s → %s  (%s)\n", n, s.State, a, z, duration(s.T1-s.T0))
+			putf(&b, "%s  %s  %s → %s  (%s)\n", n, s.State, a, z, duration(s.T1-s.T0))
 		}
 	}
 	return b.String()

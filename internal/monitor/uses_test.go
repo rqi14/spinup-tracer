@@ -3,8 +3,10 @@ package monitor
 import (
 	"encoding/json"
 	"math"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"spinuptracer/internal/attrib"
@@ -144,5 +146,53 @@ func BenchmarkUseAccess(b *testing.B) {
 		x := &a[i&1]
 		x.T = float64(i) / 1e4
 		m.useAccess(x)
+	}
+}
+
+// One program wakes the disk, another looks in a minute before it would sleep: each is behind the delay after its own access.
+func TestHoldTimesSecondProgramJustBeforeSleep(t *testing.T) {
+	h := holdTimes(map[string][]span{"a": {{0, 0}}, "b": {{29 * 60, 29 * 60}}}, 30*60, []cut{{0, 59 * 60}})
+	for k, x := range h {
+		if x.total != 30*60 || x.alone != 29*60 {
+			t.Errorf("%s = %+v", k, *x)
+		}
+	}
+}
+
+func TestDelayedWriteCause(t *testing.T) {
+	kw := attrib.Proc{PID: 3, Comm: "kworker/u8:1", Kernel: true}
+	at := func(write bool, d ...Client) *Attribution {
+		return &Attribution{Trigger: &attrib.Access{T: 100, Via: "kernel", Disk: true, Meta: true, Write: write, Proc: kw}, Dirtiers: d}
+	}
+	nfsd, ctr, own := Client{Proc: "nfsd", Kernel: true, Via: "fuse", T: 92}, Client{Proc: "cp", Container: "backup", T: 92}, Client{Proc: "xfsaild/md1p1", Kernel: true}
+	for want, a := range map[string]*Attribution{
+		"program:nfsd":     at(true, own, nfsd), // a kernel thread that works for a client on the network
+		"container:backup": at(false, ctr),      // the save begins with a read
+		"system:":          at(true, own),
+	} {
+		w := wakeAt(1, 100, "disk1", a)
+		if got := groupKey(causeOf(w).group()); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+	if got := summarize(at(false, ctr), false); got != `cp in container "backup", wrote data that the system saved to the disk 8 s later` {
+		t.Error(got)
+	}
+	if got := summarize(at(false, own), false); got != "kworker/u8:1 (host), accessed file-system metadata" {
+		t.Error(got)
+	}
+}
+
+func TestTextHasNoControlCharacters(t *testing.T) {
+	e := newEnv(t, t.TempDir())
+	evil := "x\x1b]0;t\a\r\n#9  fake"
+	a := fuseAt(evil, evil, []string{evil}, evil)
+	a.Trigger.Proc.Cmd, a.Files = evil, []File{{Path: evil}}
+	e.m.wakes = []Wake{wakeAt(1, e.c.t, "disk1", a)}
+	for _, p := range []string{"/api/wakes", "/api/wakes/1", "/api/culprits"} {
+		_, _, b := e.m.Serve("GET", p, url.Values{"format": {"text"}, "verbose": {"1"}})
+		if !strings.Contains(string(b), "fake") || strings.ContainsAny(string(b), "\x1b\a\r") || strings.Contains(string(b), "\n#9") {
+			t.Errorf("%s: %q", p, b)
+		}
 	}
 }

@@ -67,11 +67,10 @@ table.dw-t :is(th,td):first-child{padding-left:10px}
 #dw-causes th:nth-child(5){width:20%}
 #dw-causes th:nth-child(6){width:12.5em}
 :is(#dw-wakes,#dw-causes) td{overflow-wrap:anywhere;white-space:normal}
-select#dw-f-who.dw-who{width:16em}
-select#dw-tl-range,select#dw-c-range,select#dw-f-who{width:auto;min-width:8em;max-width:22em;display:inline-block;color:inherit}
+select#dw-tl-range,select#dw-c-range{width:auto;min-width:8em;max-width:22em;display:inline-block;color:inherit}
 .dw-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:8px 0}
 .dw-bar label{white-space:nowrap}
-input#dw-f-text{width:14em;margin:0;padding:4px 8px;color:inherit;background:transparent;border:1px solid rgba(128,128,128,.5);border-radius:4px}
+input#dw-f-text{width:26em;max-width:100%;margin:0;padding:4px 8px;color:inherit;background:transparent;border:1px solid rgba(128,128,128,.5);border-radius:4px}
 input#dw-f-text::placeholder{color:inherit;opacity:.6}
 button.dw-chip.dw-chip.dw-chip{all:unset;cursor:pointer;padding:3px 10px;margin-right:4px;border:1px solid rgba(128,128,128,.5);border-radius:12px}
 button.dw-chip.dw-chip.dw-chip:hover{border-color:currentColor}
@@ -178,8 +177,8 @@ Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoin
 <details class="dw-sec" id="dw-sec-wakes" open><summary><h3>Recent wake-ups</h3></summary>
 <div class="dw-bar">
 <span id="dw-f-disk" role="group" aria-label="Disk"></span>
-<select id="dw-f-who" class="dw-who" aria-label="Program or container"><option value="">Any program</option></select>
-<input type="search" id="dw-f-text" placeholder="Search" aria-label="Search the wake-ups" maxlength="100">
+<input type="search" id="dw-f-text" list="dw-f-names" placeholder="Container, plugin, script, file..." aria-label="Search the wake-ups" maxlength="100" autocomplete="off">
+<datalist id="dw-f-names"></datalist>
 <label><input type="checkbox" id="dw-w-all"> Expand all rows</label>
 <span id="dw-w-view" role="group" aria-label="Length of the list">
 <button type="button" class="dw-chip" data-view="short" title="The latest 15, and more on request">Short</button><button type="button" class="dw-chip" data-view="scroll" title="All in a box that scrolls">Scroll</button><button type="button" class="dw-chip" data-view="full" title="All, down the page">Full page</button>
@@ -538,7 +537,7 @@ function jumpToWake(id,again){
   if(!row){   // further down or filtered out: show the list down to it
     call('/api/wakes',{limit:ALL}).then(function(w){
       var i=(w.wakes||[]).findIndex(function(x){return x.id===id}); if(i<0) return;
-      shown=Math.max(shown,i+1); disk=''; fDisks(); fWho.value=''; fText.value='';
+      shown=Math.max(shown,i+1); disk=''; fDisks(); fText.value='';
       renderWakes(w); jumpToWake(id,true);
     },showErr);
     return;
@@ -558,9 +557,9 @@ sel.addEventListener('change',function(){
 });
 
 // ---- filter of the wake-up list. The daemon filters by disk; the text is looked up here in the latest 500 wake-ups.
-var fDisk=document.getElementById('dw-f-disk'), fWho=document.getElementById('dw-f-who'), fText=document.getElementById('dw-f-text'), fTimer=null, shown=15, disk='', diskNames=null;
+var fDisk=document.getElementById('dw-f-disk'), fText=document.getElementById('dw-f-text'), fTimer=null, shown=15, disk='', diskNames=null;
 function needle(){return fText.value.trim().toLowerCase()}
-function wakesQuery(){var q={limit:needle()||fWho.value||wView.view!=='short'?ALL:shown+1}; if(disk) q.disk=disk; return q}
+function wakesQuery(){var q={limit:needle()||wView.view!=='short'?ALL:shown+1}; if(disk) q.disk=disk; return q}
 function fDisks(names){
   if(names&&diskNames&&names.join()===diskNames.join()) return;
   if(names) diskNames=names;
@@ -568,20 +567,20 @@ function fDisks(names){
   fDisk.innerHTML=[''].concat(diskNames).map(function(n){
     return '<button type="button" class="dw-chip" data-disk="'+E(n)+'" aria-pressed="'+(n===disk)+'">'+(n?E(n):'All disks')+'</button>'}).join('');
 }
-// The programs and containers seen in the latest 500 wake-ups, most frequent first.
-function names(x){
-  var a=x.attribution||{}, o={};
-  if(!x.paused) (a.clients||[]).concat(a.dirtiers||[]).forEach(function(c){var n=c.container||c.proc; if(n&&!c.kernel) o[n]=1});
-  return Object.keys(o);
+// What the search box suggests for a wake-up: what caused it, as Top causes names it, and containers that also used the disk.
+function names(x,causes){
+  var a=x.attribution||{}, o={}, k=(causes||{})[x.id]||'', i=k.indexOf(':');
+  if(k==='system:') o['the system itself']='system'; else if(k.slice(i+1)) o[k.slice(i+1)]=k.slice(0,i);
+  if(!x.paused) (a.clients||[]).concat(a.dirtiers||[]).forEach(function(c){if(c.container&&!o[c.container]) o[c.container]='container'});
+  return o;
 }
-function fPrograms(){
-  call('/api/wakes',{limit:ALL}).then(function(w){
-    var n={}, keep=fWho.value; (w.wakes||[]).forEach(function(x){names(x).forEach(function(k){n[k]=(n[k]||0)+1})});
-    if(keep&&!n[keep]) n[keep]=0;
-    fWho.innerHTML='<option value="">Any program</option>'+Object.keys(n).sort(function(a,b){return n[b]-n[a]||a.localeCompare(b)}).map(function(k){
-      return '<option value="'+E(k)+'">'+E(k)+' ('+n[k]+')</option>'}).join('');
-    fWho.value=keep;
-  },function(){});   // load() reports a daemon that is down
+var known={};   // the suggestions, in lower case: one of these is looked for as a whole name, anything else as text
+function suggest(w){
+  var n={}, type={}, order=['container','vm','plugin','script','ssh','program','system'];
+  known={};
+  (w.wakes||[]).forEach(function(x){var o=names(x,w.causes); Object.keys(o).forEach(function(k){n[k]=(n[k]||0)+1; type[k]=o[k]; known[k.toLowerCase()]=true})});
+  document.getElementById('dw-f-names').innerHTML=Object.keys(n).sort(function(a,b){return order.indexOf(type[a])-order.indexOf(type[b])||n[b]-n[a]||a.localeCompare(b)})
+    .map(function(k){return '<option value="'+E(k)+'" label="'+E((type[k]==='vm'?'VM':type[k])+', '+n[k]+'\u00d7')+'"></option>'}).join('');
 }
 function fLoad(){
   var q=wakesQuery(), id=JSON.stringify(q);
@@ -592,29 +591,28 @@ fDisk.addEventListener('click',function(ev){
   disk=b.getAttribute('data-disk'); fDisks(); fLoad();
   var nb=fDisk.querySelector('[aria-pressed=true]'); if(nb) nb.focus();
 });
-fWho.addEventListener('change',fLoad);
 document.getElementById('dw-w-more').addEventListener('click',function(){shown=Math.min(shown+30,ALL);fLoad()});
 fText.addEventListener('input',function(){clearTimeout(fTimer);fTimer=setTimeout(fLoad,300)});
-fPrograms();
-function matches(x,n){
-  if(fWho.value&&names(x).indexOf(fWho.value)<0) return false;
+fText.addEventListener('focus',function(){call('/api/wakes',{limit:ALL}).then(suggest,function(){})});   // load() reports a daemon that is down
+function matches(x,n,causes){
+  if(known[n]) return Object.keys(names(x,causes)).some(function(k){return k.toLowerCase()===n});
   return [x.disk,x.note,JSON.stringify(x.attribution||{})].join(' ').toLowerCase().indexOf(n)>=0;
 }
 
 function renderWakes(w){
   lastWakes=w;
   var n=needle(), all=w.wakes||[];
-  if(n||fWho.value){
-    var hit=all.filter(function(x){return matches(x,n)});
+  if(n){
+    var hit=all.filter(function(x){return matches(x,n,w.causes)});
     document.getElementById('dw-f-note').textContent=hit.length+' of the latest '+all.length+' wake-ups match';
     all=hit;
   }else document.getElementById('dw-f-note').textContent='';
   var max=wView.view==='short'?shown:ALL;
   document.getElementById('dw-w-more').hidden=all.length<=max||max>=ALL;
-  w={wakes:all.slice(0,max)};
+  w={wakes:all.slice(0,max),causes:w.causes};
   var on={}; (w.wakes||[]).forEach(function(x){if(expanded[x.id]) on[x.id]=true}); expanded=on;   // forget rows that left the list
   document.getElementById('dw-wakes').innerHTML='<tr><th>Time<th>Disk<th>Reads / writes<th>Who<th>File</tr>'
-    +((w.wakes||[]).map(wakeRow).join('')||'<tr><td colspan=5>'+mut(n||disk||fWho.value?'nothing matches the filter':'none yet'));
+    +((w.wakes||[]).map(wakeRow).join('')||'<tr><td colspan=5>'+mut(n||disk?'nothing matches the filter':'none yet'));
 }
 rowClicks('dw-wakes','data-wake',function(id){
   if(expanded[id]) delete expanded[id]; else expanded[id]=true;

@@ -270,8 +270,8 @@ func (m *Monitor) attribute(d *disk, flip, floor float64) *Attribution {
 			}
 			touched(a)
 		}
-		// A kernel thread writing is only the delayed half of an earlier write(): list who dirtied the disk.
-		if t.Write && (t.Via == "kernel" || t.Proc.Kernel) {
+		// A kernel thread at work is only the delayed half of an earlier write(): list who dirtied the disk.
+		if t.Via == "kernel" || t.Proc.Kernel {
 			var dirt []attrib.Access
 			lb := m.o.DirtyLookback.Seconds()
 			for _, a := range m.acc {

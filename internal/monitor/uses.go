@@ -104,6 +104,18 @@ func (c cause) group() (typ, name string) {
 	return "program", c.name
 }
 
+// groupLocked returns the key of what caused a wake-up; worked out once, as it means decoding the record.
+func (w *Wake) groupLocked() string {
+	if w.group != "" {
+		return w.group
+	}
+	k := groupKey(causeOf(*w).group())
+	if len(w.Attribution) > 0 { // else it may still be filled in
+		w.group = k
+	}
+	return k
+}
+
 func groupKey(typ, name string) string { return typ + ":" + name }
 
 // groupLabel turns a key into words.
@@ -159,7 +171,7 @@ func (m *Monitor) useAccess(a *attrib.Access) {
 		return
 	default:
 		key = systemKey
-		if d, ok := u.dirt[a.Dev]; ok && a.Write && a.T-d.t <= m.o.DirtyLookback.Seconds() {
+		if d, ok := u.dirt[a.Dev]; ok && a.T-d.t <= m.o.DirtyLookback.Seconds() {
 			key = d.key
 		}
 	}

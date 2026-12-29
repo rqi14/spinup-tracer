@@ -304,6 +304,9 @@ func (r *ProcResolver) read(tid int, comm string) Proc {
 			p.Parents, _, p.Remote = r.ancestry(ppid, p.Cmd, false)
 		}
 	}
+	if p.Comm == "nfsd" { // a kernel thread, but it works for a client on the network: as much a cause as smbd
+		p.Kernel = false
+	}
 	return p
 }
 
