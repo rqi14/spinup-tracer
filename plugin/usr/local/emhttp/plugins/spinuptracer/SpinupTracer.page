@@ -98,7 +98,7 @@ Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoin
 <option value="168">7 days</option>
 </select>
 <label class="dw-shade" title="Off: one colour for all the time a disk was awake"><input type="checkbox" id="dw-tl-shade"> Shade by use</label>
-<span class="dw-mut">green = asleep, orange = awake<span id="dw-tl-pale"> (the paler, the less it was used)</span>, hatched = not observed, red tick = wake-up</span></h3></summary>
+<span class="dw-mut">green = asleep, orange = awake<span id="dw-tl-pale"> (the fainter, the less it was used)</span>, hatched = not observed, red tick = wake-up</span></h3></summary>
 <div id="dw-tl"></div>
 </details>
 
