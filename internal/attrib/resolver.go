@@ -20,6 +20,7 @@ const (
 	nodeCap        = 20000
 	maxParents     = 8
 	chainTTL       = 10 * time.Second
+	ancKeep        = time.Hour // how long an ancestor that is gone is remembered
 	chainMissTTL   = 2 * time.Second
 	chainCap       = 2048
 	ParentLen      = 160
@@ -157,6 +158,10 @@ func (r *ProcResolver) NoteFork(parent, child int, childComm string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	capMap(r.nodes, nodeCap, func(n node) bool { return now.After(n.exp) })
+	if n, ok := r.nodes[parent]; ok { // still at work: a script can run for hours before the command that matters
+		n.exp = now.Add(nodeTTL)
+		r.nodes[parent] = n
+	}
 	r.nodes[child] = node{ppid: parent, comm: childComm, cont: r.nodes[parent].cont, exp: now.Add(nodeTTL)}
 	delete(r.cache, child) // pid reuse: drop what we knew about the previous owner
 	delete(r.ancs, child)
@@ -443,7 +448,7 @@ func (r *ProcResolver) putChain(k ancKey, e ancEnt, now time.Time) {
 	r.chains[k] = e
 }
 
-// live returns what /proc says about an ancestor; ok is false when it is gone.
+// live returns what /proc says about an ancestor, or said while it was there; ok is false when it was never seen.
 func (r *ProcResolver) live(pid int) (a ancProc, ok bool) {
 	now := r.now()
 	r.mu.Lock()
@@ -454,8 +459,8 @@ func (r *ProcResolver) live(pid int) (a ancProc, ok bool) {
 	}
 	dir := filepath.Join(r.root, strconv.Itoa(pid))
 	raw, err := r.readFile(filepath.Join(dir, "cmdline"))
-	if err != nil {
-		return ancProc{}, false
+	if err != nil { // gone, but seen while it ran: a new process with this pid would have replaced the entry
+		return a, ok && now.Before(a.exp.Add(ancKeep))
 	}
 	comm, ppid, fl, ok := r.readStat(dir)
 	if !ok || fl&pfKthread != 0 {
@@ -501,6 +506,10 @@ func (r *ProcResolver) walk(pid int, wantContainer bool) (parents []string, cont
 				wantContainer = false
 				if cg, err := r.readFile(filepath.Join(r.root, strconv.Itoa(pid), "cgroup")); err == nil {
 					container = r.container(string(cg))
+				} else {
+					r.mu.Lock()
+					container = r.nodes[pid].cont
+					r.mu.Unlock()
 				}
 				r.noteCont(pid, next, container)
 			}

@@ -256,6 +256,51 @@ func TestAncestryStopsAtShim(t *testing.T) {
 	}
 }
 
+// A remote script that runs for a long time ends with a few commands, and is gone before they are looked up.
+func TestAncestorSeenEarlierAndGone(t *testing.T) {
+	root := t.TempDir()
+	now := time.Now()
+	fakeProc(t, root, 500, 1, "sshd-session: root@notty\x00", "sshd-session", "0::/\n", 0)
+	fakeProc(t, root, 510, 500, "bash\x00-s\x00--\x00x\x00", "bash", "0::/\n", 0)
+	fakeProc(t, root, 520, 510, "sha256sum\x00x\x00", "sha256sum", "0::/\n", 0)
+	r := NewProcResolver(root, "")
+	r.now = func() time.Time { return now }
+	r.Lookup(520, "sha256sum")
+	now = now.Add(20 * time.Minute)
+	r.NoteFork(510, 530, "bash")
+	r.NoteExec(530, "/usr/bin/mv")
+	for _, p := range []string{"500", "510", "520"} {
+		if err := os.RemoveAll(filepath.Join(root, p)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if p := r.Lookup(530, ""); p.Comm != "mv" || strings.Join(p.Parents, "|") != "bash -s -- x|sshd-session: root@notty" {
+		t.Fatalf("%+v", p)
+	}
+	// the pid was given to another process since
+	r.NoteFork(1, 510, "init")
+	now = now.Add(time.Minute)
+	r.NoteFork(510, 531, "init")
+	r.NoteExec(531, "/usr/bin/mv")
+	if p := r.Lookup(531, ""); len(p.Parents) != 0 {
+		t.Fatalf("%+v", p)
+	}
+
+	// a parent only known from events stays known while it starts programs
+	r2 := NewProcResolver(root, "")
+	r2.now = func() time.Time { return now }
+	r2.NoteFork(1, 600, "x")
+	r2.NoteExec(600, "/boot/job.sh")
+	for i := 0; i < 5; i++ {
+		now = now.Add(nodeTTL * 2 / 3)
+		r2.NoteFork(600, 610+i, "job.sh")
+		r2.NoteExec(610+i, "/usr/bin/rm")
+	}
+	if p := r2.Lookup(614, ""); strings.Join(p.Parents, "|") != "/boot/job.sh" {
+		t.Fatalf("%+v", p)
+	}
+}
+
 func TestForkOfThread(t *testing.T) {
 	root := t.TempDir()
 	fakeProc(t, root, 700, 1, "/usr/bin/python3\x00job.py\x00", "python3", "0::/\n", 0)

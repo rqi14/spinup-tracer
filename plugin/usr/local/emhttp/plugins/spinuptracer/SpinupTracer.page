@@ -148,11 +148,11 @@ Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoin
 </select>
 <label class="dw-shade" title="Off: one colour for all the time a disk was awake"><input type="checkbox" id="dw-tl-shade"> Shade by use</label>
 <span class="dw-key">
-<span title="The disk was spun down."><i class="green-text"></i>asleep</span>
-<span title="The disk was spinning. With &quot;Shade by use&quot;, the stronger the colour, the more of the time it was read or written. "><i class="orange-text" id="dw-key-use"></i>awake<span id="dw-tl-pale">, idle to busy</span></span>
-<span id="dw-key-nouse" title="The disk was awake, but Spinup Tracer did not record yet what used it." hidden><i class="orange-text stl-nouse"></i>awake, use not recorded</span>
-<span title="Spinup Tracer was not running."><i class="stl-seg-unknown"></i>not observed</span>
-<span title="The moment a disk woke up. Click a red mark in a bar to see why."><i class="dw-key-tick red-text"></i>wake-up</span>
+<span data-for=".green-text" title="The disk was spun down."><i class="green-text"></i>asleep</span>
+<span data-for=".orange-text:not(.stl-nouse)" title="The disk was spinning. With &quot;Shade by use&quot;, the stronger the colour, the more of the time it was read or written. "><i class="orange-text" id="dw-key-use"></i>awake<span id="dw-tl-pale">, idle to busy</span></span>
+<span data-for=".stl-nouse" title="The disk was awake, but Spinup Tracer did not record yet what used it." hidden><i class="orange-text stl-nouse"></i>awake, use not recorded</span>
+<span data-for=".stl-seg-unknown" title="Spinup Tracer was not running."><i class="stl-seg-unknown"></i>not observed</span>
+<span data-for=".stl-tick" title="The moment a disk woke up. Click a red mark in a bar to see why."><i class="dw-key-tick red-text"></i>wake-up</span>
 </span></h3></summary>
 <div id="dw-tl"></div>
 </details>
@@ -474,7 +474,7 @@ function drawTimeline(){
   document.getElementById('dw-key-use').classList.toggle('dw-key-ramp',shadeBox.checked);
   if(!lastTl) return;
   document.getElementById('dw-tl').innerHTML=timelineHtml(lastTl);
-  document.getElementById('dw-key-nouse').hidden=!document.querySelector('#dw-tl .stl-nouse');
+  document.querySelectorAll('.dw-key>[data-for]').forEach(function(k){k.hidden=!document.querySelector('#dw-tl '+k.getAttribute('data-for'))});   // explain only what is there
   SpinupTimeline.attach(document.getElementById('dw-tl'),lastTl,ST_TZ,{onWake:function(id){jumpToWake(id)},holders:function(d){return call('/api/holders',{disk:d,hours:tlHours})}});
 }
 shadeBox.checked=SpinupTimeline.shade();
