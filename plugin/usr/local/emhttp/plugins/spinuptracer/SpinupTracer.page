@@ -22,9 +22,6 @@ details.dw-sec>summary{cursor:pointer;margin:18px 0 8px}
 details.dw-sec>summary h3{display:inline;margin:0}
 .dw-detail{padding:4px 0 8px 14px;border-left:3px solid rgba(128,128,128,.4);margin:0 0 10px}
 .dw-detail ol{margin:2px 0 6px;padding-left:22px;list-style:decimal}
-.dw-scroll{max-height:480px;overflow-y:auto;scrollbar-gutter:stable}
-.dw-scroll.dw-full{max-height:none}
-.dw-scroll:not(.dw-full) th{position:sticky;top:0;z-index:1;background:var(--background-color,Canvas)}
 #dw-wakes{table-layout:fixed}
 #dw-wakes th:nth-child(1){width:12.5em}
 #dw-wakes th:nth-child(2){width:6em}
@@ -123,10 +120,10 @@ Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoin
 <select id="dw-f-who" aria-label="Program or container"><option value="">Any program</option></select>
 <input type="search" id="dw-f-text" placeholder="Search" aria-label="Search the wake-ups" maxlength="100">
 <label><input type="checkbox" id="dw-w-all"> Expand all rows</label>
-<label><input type="checkbox" id="dw-w-full"> Full height</label>
 <span id="dw-f-note" class="dw-mut"></span>
 </div>
-<div class="dw-scroll" id="dw-wakes-box"><table class="dw-t" id="dw-wakes"></table></div>
+<table class="dw-t" id="dw-wakes"></table>
+<p><button type="button" class="dw-more dw-link" id="dw-w-more" hidden>Show more</button></p>
 </details>
 
 <details class="dw-sec" id="dw-sec-settings" open><summary><h3>Settings</h3></summary>
@@ -295,17 +292,15 @@ function files(x){
   return f.join('<br>');
 }
 // One line per wake-up, opened by its arrow; "Expand all rows" shows every row in full.
-var wView={all:false,full:false};
-try{var wv=JSON.parse(localStorage.getItem('spinuptracer.wakes'))||{}; wView={all:!!wv.all,full:!!wv.full}}catch(e){}
-['all','full'].forEach(function(k){
-  var b=document.getElementById('dw-w-'+k); b.checked=wView[k];
+var wView={all:false};
+try{wView.all=!!(JSON.parse(localStorage.getItem('spinuptracer.wakes'))||{}).all}catch(e){}
+(function(b){
+  b.checked=wView.all;
   b.addEventListener('change',function(){
-    wView[k]=b.checked; try{localStorage.setItem('spinuptracer.wakes',JSON.stringify(wView))}catch(e){}
-    wBox(); if(k==='all'){expanded={};renderWakes(lastWakes)}
+    wView.all=b.checked; try{localStorage.setItem('spinuptracer.wakes',JSON.stringify(wView))}catch(e){}
+    expanded={}; renderWakes(lastWakes);
   });
-});
-function wBox(){document.getElementById('dw-wakes-box').classList.toggle('dw-full',wView.full)}
-wBox();
+})(document.getElementById('dw-w-all'));
 function arrowOf(open){return '<span class="dw-arrow'+(open?' dw-down':'')+'"><i></i></span>'}
 function brief(x){
   var a=x.attribution||{}, c=(a.clients||[])[0];
@@ -369,9 +364,17 @@ function causesHtml(c){
   }).join('');
   return '<tr><th>Wake-ups<th>Who<th title="How the disk was reached. Point at an entry for its meaning.">Kind<th>Disks<th title="Hours of the day at which it happened most, to spot scheduled jobs. 03–04h (2×) = twice between 3 and 4 o\'clock.">Time of day<th>Last seen</tr>'+(rows||'<tr><td colspan=6>'+mut('none in this period'));
 }
-function jumpToWake(id){
+function jumpToWake(id,again){
   var row=document.getElementById('dw-wake-'+id);
-  if(!row) return;   // older than the latest 40 wake-ups in the table; hovering the tick still shows it
+  if(!row&&again) return;   // older than the latest 300; hovering the tick still shows it
+  if(!row){   // further down or filtered out: show the list down to it
+    call('/api/wakes',{limit:300}).then(function(w){
+      var i=(w.wakes||[]).findIndex(function(x){return x.id===id}); if(i<0) return;
+      shown=Math.max(shown,i+1); disk=''; fDisks(); fWho.value=''; fText.value='';
+      renderWakes(w); jumpToWake(id,true);
+    },showErr);
+    return;
+  }
   row.closest('details').open=true;
   row.scrollIntoView({block:'center'});
   row.classList.add('dw-hl');
@@ -386,9 +389,9 @@ sel.addEventListener('change',function(){
 });
 
 // ---- filter of the wake-up list. The daemon filters by disk; the text is looked up here in the latest 300 wake-ups.
-var fDisk=document.getElementById('dw-f-disk'), fWho=document.getElementById('dw-f-who'), fText=document.getElementById('dw-f-text'), fTimer=null, WAKES=40, disk='', diskNames=null;
+var fDisk=document.getElementById('dw-f-disk'), fWho=document.getElementById('dw-f-who'), fText=document.getElementById('dw-f-text'), fTimer=null, shown=15, disk='', diskNames=null;
 function needle(){return fText.value.trim().toLowerCase()}
-function wakesQuery(){var q={limit:needle()||fWho.value?300:WAKES}; if(disk) q.disk=disk; return q}
+function wakesQuery(){var q={limit:needle()||fWho.value?300:shown+1}; if(disk) q.disk=disk; return q}
 function fDisks(names){
   if(names&&diskNames&&names.join()===diskNames.join()) return;
   if(names) diskNames=names;
@@ -421,6 +424,7 @@ fDisk.addEventListener('click',function(ev){
   var nb=fDisk.querySelector('[aria-pressed=true]'); if(nb) nb.focus();
 });
 fWho.addEventListener('change',fLoad);
+document.getElementById('dw-w-more').addEventListener('click',function(){shown=Math.min(shown+30,300);fLoad()});
 fText.addEventListener('input',function(){clearTimeout(fTimer);fTimer=setTimeout(fLoad,300)});
 fPrograms();
 function matches(x,n){
@@ -433,9 +437,11 @@ function renderWakes(w){
   var n=needle(), all=w.wakes||[];
   if(n||fWho.value){
     var hit=all.filter(function(x){return matches(x,n)});
-    document.getElementById('dw-f-note').textContent=hit.length+' of the latest '+all.length+' wake-ups match'+(hit.length>100?', showing 100':'');
-    w={wakes:hit.slice(0,100)};
+    document.getElementById('dw-f-note').textContent=hit.length+' of the latest '+all.length+' wake-ups match';
+    all=hit;
   }else document.getElementById('dw-f-note').textContent='';
+  document.getElementById('dw-w-more').hidden=all.length<=shown;
+  w={wakes:all.slice(0,shown)};
   var on={}; (w.wakes||[]).forEach(function(x){if(expanded[x.id]) on[x.id]=true}); expanded=on;   // forget rows that left the list
   document.getElementById('dw-wakes').innerHTML='<tr><th>Time<th>Disk<th>Reads / writes<th>Who<th>File</tr>'
     +((w.wakes||[]).map(wakeRow).join('')||'<tr><td colspan=5>'+mut(n||disk||fWho.value?'nothing matches the filter':'none yet'));
@@ -466,7 +472,7 @@ function render(s,w,t,c,tl){
     +(s.lost_events>0?'<span class="orange-text" title="The kernel buffer dropped events; attribution may be incomplete.">'+E(s.lost_events)+' events lost'+(s.lost_at?', last '+F(s.lost_at):'')+'</span>':mut('0 events lost'))+'</div>';
   d.getElementById('dw-cards').innerHTML=h;
   d.getElementById('dw-tl').innerHTML=timelineHtml(tl);
-  SpinupTimeline.attach(d.getElementById('dw-tl'),tl,ST_TZ,{onWake:jumpToWake});
+  SpinupTimeline.attach(d.getElementById('dw-tl'),tl,ST_TZ,{onWake:function(id){jumpToWake(id)}});
   renderCauses(c);
   renderWakes(w);
   var st=t.stats||{}, disks=Object.keys(st).sort(function(a,b){return a.localeCompare(b,'en',{numeric:true})});   // disk2 before disk10
