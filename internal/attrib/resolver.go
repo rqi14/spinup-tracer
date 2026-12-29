@@ -345,31 +345,7 @@ func (r *ProcResolver) read(tid int, comm string) Proc {
 	unknown := comm == unknownComm || comm == ""
 	raw, err := r.readFile(filepath.Join(dir, "cmdline"))
 	if err != nil { // already gone: the usual case for short-lived children of a script (we look up to 2 s late)
-		r.mu.Lock()
-		n, ok := r.nodes[tid]
-		if ok && !r.now().Before(n.exp) {
-			ok = false
-		}
-		cmd := r.cmdOf(tid, n)
-		r.mu.Unlock()
-		p := Proc{PID: tid, Comm: comm}
-		if !ok {
-			return p
-		}
-		p.Cmd, p.Container = trunc(cmd, 200), n.cont
-		if unknown {
-			p.Comm = n.comm // stale (the parent's name until exec), so exe wins below
-			if n.exe != "" {
-				p.Comm = filepath.Base(n.exe)
-			}
-		}
-		// The dead process's cgroup is unreadable; its nearest living ancestor is in the same container.
-		var c string
-		p.Parents, c, p.Remote = r.ancestry(n.ppid, p.Cmd, p.Container == "")
-		if p.Container == "" {
-			p.Container = c
-		}
-		return p
+		return r.readGone(tid, comm)
 	}
 	cmd := cmdString(raw)
 	scomm, ppid, fl, ok := r.readStat(dir)
@@ -378,6 +354,8 @@ func (r *ProcResolver) read(tid int, comm string) Proc {
 			comm = scomm
 		} else if b, err := r.readFile(filepath.Join(dir, "comm")); err == nil {
 			comm = strings.TrimSpace(string(b))
+		} else { // it ended between the two reads
+			return r.readGone(tid, "")
 		}
 	}
 	p := Proc{PID: tid, Comm: comm, Cmd: trunc(cmd, 200), Kernel: cmd == ""}
@@ -395,6 +373,35 @@ func (r *ProcResolver) read(tid int, comm string) Proc {
 	}
 	if p.Comm == "nfsd" { // a kernel thread, but it works for a client on the network: as much a cause as smbd
 		p.Kernel = false
+	}
+	return p
+}
+
+// readGone is read for a process that is over: all there is comes from the fork/exec table.
+func (r *ProcResolver) readGone(tid int, comm string) Proc {
+	r.mu.Lock()
+	n, ok := r.nodes[tid]
+	if ok && !r.now().Before(n.exp) {
+		ok = false
+	}
+	cmd := r.cmdOf(tid, n)
+	r.mu.Unlock()
+	p := Proc{PID: tid, Comm: comm}
+	if !ok {
+		return p
+	}
+	p.Cmd, p.Container = trunc(cmd, 200), n.cont
+	if comm == unknownComm || comm == "" {
+		p.Comm = n.comm // stale (the parent's name until exec), so exe wins below
+		if n.exe != "" {
+			p.Comm = filepath.Base(n.exe)
+		}
+	}
+	// The dead process's cgroup is unreadable; its nearest living ancestor is in the same container.
+	var c string
+	p.Parents, c, p.Remote = r.ancestry(n.ppid, p.Cmd, p.Container == "")
+	if p.Container == "" {
+		p.Container = c
 	}
 	return p
 }

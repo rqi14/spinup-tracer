@@ -138,8 +138,11 @@ func (c cause) group() (typ, name string) {
 			return typ, c.job
 		}
 	}
-	if basics[c.name] {
+	switch {
+	case basics[c.name]:
 		name = basicName
+	case name == "" && typ == "program": // over before anything could be learned about it
+		return "unknown", ""
 	}
 	return typ, name
 }
@@ -155,11 +158,15 @@ const commandsKey = "program:" + basicName
 
 // mergeBasics joins what an earlier version recorded for each of them.
 func mergeBasics(by map[string][]span) {
-	for _, typ := range []string{"program:", "ssh:"} {
-		all := by[typ+basicName]
+	for _, typ := range []string{"program:", "ssh:", "unknown:"} {
+		to := typ + basicName
+		if typ == "unknown:" { // programs without a name
+			to = typ
+		}
+		all := by[to]
 		n := len(all)
 		for k, s := range by {
-			if name, ok := strings.CutPrefix(k, typ); ok && basics[name] {
+			if name, ok := strings.CutPrefix(k, typ); ok && basics[name] || to == typ && k == "program:" {
 				all = append(all, s...)
 				delete(by, k)
 			}
@@ -176,7 +183,7 @@ func mergeBasics(by map[string][]span) {
 				out = append(out, s)
 			}
 		}
-		by[typ+basicName] = out
+		by[to] = out
 	}
 }
 
@@ -214,9 +221,6 @@ func groupLabel(key string) string {
 		return name + " (web interface)"
 	case "terminal":
 		return name + " (terminal)"
-	}
-	if name == "" {
-		return "unnamed program"
 	}
 	return name
 }

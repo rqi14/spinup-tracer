@@ -330,3 +330,14 @@ func TestBasicCommandsAreOneEntry(t *testing.T) {
 		}
 	}
 }
+
+func TestNoNameIsUnknown(t *testing.T) {
+	if typ, name := (cause{kind: "direct"}).group(); typ != "unknown" || name != "" {
+		t.Fatal(typ, name)
+	}
+	by := map[string][]span{"program:": {{100, 200}}, "unknown:": {{150, 300}}, "program:mc": {{1, 2}}}
+	mergeBasics(by)
+	if len(by) != 2 || len(by["unknown:"]) != 1 || by["unknown:"][0] != (span{100, 300}) {
+		t.Fatal(by)
+	}
+}

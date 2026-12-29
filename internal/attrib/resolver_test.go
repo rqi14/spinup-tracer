@@ -509,3 +509,16 @@ func TestDirOfUserShareClient(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+// A process that ends between two reads of /proc still gets its name from the fork/exec table.
+func TestEndsWhileBeingRead(t *testing.T) {
+	root := t.TempDir()
+	r := NewProcResolver(root, "")
+	os.MkdirAll(filepath.Join(root, "810"), 0o755)
+	os.WriteFile(filepath.Join(root, "810", "cmdline"), nil, 0o644) // its memory is gone already, and stat fails
+	r.NoteFork(1, 810, "sh")
+	r.NoteExec(810, "/usr/bin/mkdir")
+	if p := r.Lookup(810, ""); p.Comm != "mkdir" || p.Kernel {
+		t.Fatalf("%+v", p)
+	}
+}
