@@ -9,7 +9,7 @@ One static daemon on the host plus one page in the Unraid web UI.
   as a filtering proxy, an image that ships an interpreter, and an external reverse proxy for login.
   A plugin runs on the host and uses the web UI's own login and CSRF protection.
 - Existing tools (checked 2026-12, from their READMEs, not their code):
-  - Unspin — hot-file tiering plugin (fanotify, in Community Apps) whose "Disk Spin-ups" view already names the
+  - Unspin — hot-file tiering plugin (fanotify, its beta of December 2026 kernel tracing; in Community Apps) whose "Disk Spin-ups" view already names the
     program / container / VM / SMB client behind a spin-up, including access through user shares, directory
     listings, delayed metadata changes, and "no I/O seen" for commands sent to the disk. This is the closest
     equivalent and covers most of the same ground.
@@ -209,7 +209,7 @@ Wake record: `{id, t, observed, disk, paused, reads, writes, had_io, note, expec
 
 ## Not doing (until someone needs it)
 
-File-level events on ZFS/btrfs array disks (block layer and direct access still work), LUKS specifics, NFS
+File-level events on ZFS array disks (block layer and direct access still work), LUKS specifics, NFS
 client addresses, translations, CI, arming tracing only while a disk is asleep.
 
 ## Work split

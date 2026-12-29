@@ -77,7 +77,7 @@ Spinup Tracer creates its own tracefs instance and listens to a handful of kerne
 ## Requirements
 
 - Unraid 7.1 or later, x86_64. Attribution of access through user shares needs the `fuse:fuse_request_send` and `fuse:fuse_request_end` tracepoints, which the 7.1 kernel provides. The kernels of 7.1 and 7.2 record these requests without a usable number, so there two kernel probes of the plugin's own supply it (since 2026.12.29v; earlier versions could not name the program behind such an access on 7.1 and 7.2). On older kernels the page says so; sleep/wake state and direct (`/mnt/diskN`) access are still recorded.
-- XFS array disks and pools get file-level detail. Other file systems get block-level attribution only.
+- XFS or btrfs for file names. Other file systems get the program behind an access, but not the file; see [Limitations](#limitations).
 - A non-rotational pool (SSD or NVMe) for the history file is recommended; see [Settings](#settings).
 
 ## Install
@@ -100,7 +100,7 @@ The page shows:
 - a **Tracing** card: whether tracing is working, the tracing lag, and what the daemon itself costs: events per second, CPU use over the last 60 seconds (percent of one core), resident memory and events the kernel buffer dropped;
 - **SSD pool activity**: read and write speed of each device of the non-rotational pools, and which containers and processes are behind it, refreshed every 4 seconds. **Pause** freezes the list. It is measured only while the page is open and visible and the section is neither paused nor folded away;
 - a **Timeline**: one bar per disk for the last 6 or 24 hours, 3, 7 or 30 days, showing when it was awake, asleep or not observed (while the daemon was not running), with a tick for each wake-up. The fainter the awake part, the less the disk was used, so a disk that is only kept awake by a read now and then stands out from a busy one. Hover a segment (or tap it on a touch screen) to see its start, end and duration and how busy the disk was at that moment, for example `Asleep · 2h 34m 51s`, `2026-12-19 14:05:12 → 16:40:03`; hover or tap a tick to see the wake-up. For an awake part it also names what kept the disk awake at that moment; click it to list all of them below the bars, with the command, what started it, the file used last and the times of use;
-- **Top causes**: the containers, VMs, plugins, scripts and programs behind the awake time of the last 24 hours, 3, 7 or 30 days, most hours first. Waking a disk is only half of it: every later read or write starts the spin-down delay again, so a program that looks at a file every 20 minutes keeps a disk awake without ever waking it, and is listed too. Click an entry to see how much of that time nothing else used the disks (hours are the time a disk stayed awake, with the spin-down delay after each use, not the time spent reading and writing; a disk set to never spin down is left out, as the setting keeps it awake), the ways it woke them, and the latest example in full: command lines, all parent programs and files;
+- **Top causes**: the containers, VMs, plugins, scripts and programs behind the awake time of the last 24 hours, 3, 7 or 30 days, most hours first. Waking a disk is only half of it: every later read or write starts the spin-down delay again, so a program that looks at a file every 20 minutes keeps a disk awake without ever waking it, and is listed too. Click an entry to see how much of that time nothing else used the disks (hours are the time a disk stayed awake, with the spin-down delay after each use, not the time spent reading and writing; a disk set to never spin down is left out, as the setting keeps it awake), the ways it woke them, and the latest example in full: command lines, all parent programs and files. **Ask an AI what to change** puts these records and a question into one text that you can paste into an AI chat;
 - recent wake-ups with the responsible process, container or VM, and the files involved, one line each; the arrow opens a row. Filter them by disk, by program or container, or search the latest 300;
 - **Suggestions** (experimental): what would have woken the disks less often in the last 14 days, with the number of wake-ups saved per week: jobs to start at the same time, scripts that can wait until the disks they need are awake (see `spinuptracer wait` below), a longer spin-down delay, programs whose small writes wake the parity disk. The plugin only points them out and changes nothing. For the jobs it replays the recorded uses of all disks with the change made, so waking another disk more often counts against a suggestion; this needs 5 days of records, and says nothing about a disk whose recorded wake-ups the replay does not match. Below them is a list of the jobs that woke disks: wake-ups matched with the schedules of the server (`/etc/cron.d` and the crontab of root, where Unraid also puts those of plugins and User Scripts), and what woke a disk at the same time of day on 3 or more days, such as a job scheduled inside a container. One wake-up is enough for a match, so weekly and monthly jobs show up too. Nothing runs in the background for it, and folded away it is not worked out at all;
 - **Sleep share per day**: for each disk, a bar per day for the part of the day it was asleep, with the number of wake-ups. Hover for the longest sleep.
@@ -226,38 +226,42 @@ The Tracing card shows the daemon's own cost on your hardware: CPU over the last
 
 ## Limitations
 
-- Developed on XFS array disks. btrfs disks are supported since 2026.12.26a: files, directory listings and the writer behind delayed writes were tested on Unraid 7.4 with a small btrfs test volume, not yet on a real btrfs array disk. File names there need the `mm_filemap_get_pages` kernel event; if the kernel lacks it, only the process is shown.
+- It only knows what happened while it was running. Nothing can be said about the time before it was installed or while it was paused.
+- The cause of a wake-up appears about 20 seconds after it, when the disk has had time to start.
+- Unraid 7.1 and 7.2: accesses through user shares were tested with the kernels of 7.1.4 and 7.2.9 in virtual machines, not yet on a real server.
+- Developed on XFS array disks, and best tested there. On btrfs the program behind an access is found as well (in use on a btrfs array disk with Unraid 7.4), but after a short read there may be only an inode number instead of the file name. File names there need the `mm_filemap_get_pages` kernel event; if the kernel lacks it, only the process is shown.
 - ZFS array disks are untested. File names are missing, and the process may be too, because ZFS does its disk I/O in its own kernel threads.
 - SSD pool activity comes from per-process counters. Writes are counted when a program hands them over, not when they reach the SSD; I/O of a process that has just exited is shown under its parent; kernel threads are left out. Checked on a btrfs pool only.
 - No special handling for LUKS.
 - NFS clients are not identified: nfsd is a kernel thread and carries no client, so a remote NFS user shows up as the server-side thread. SMB clients are named (see How it works) when `smbstatus` can map the session.
 - Some kernel-internal metadata I/O has no user process behind it, so a wake-up can be attributed to a kernel thread with nothing to link it to.
 - Path names are best-effort: they exist only when the file was open in the FUSE server at the time. Otherwise you get only a name (`…/name`), a path from the command line, or an inode number.
-- No translations, no CI yet.
+- The page is in English only.
 - Tracing is on continuously (except while paused); arming it only while a disk is asleep is not implemented.
 
 ## Similar tools
 
-Each of these has a different focus. This is a short comparison based on their public descriptions.
+Each of these has a different focus. This is a short comparison based on their public descriptions, as of December 2026.
 
-- **Unspin** is a hot-file tiering plugin, available in Community Apps. Moving hot files to a faster pool is its job; its spin-up view, which also names the program behind a wake-up, is a side feature. If you want files moved between tiers, use it; it can run next to Spinup Tracer, which never moves anything.
+- **Unspin** moves files that are used often to a faster pool, and also shows which program woke a disk. If you want files moved between tiers, use it; it can run next to Spinup Tracer, which never moves anything.
 - **Spin Dashboard** is a Docker container that uses `fatrace`.
 - **Disk Talkers** polls for open files and file activity.
-- **File Activity** uses inotify and records file names.
+- **File Activity** lists which files are read and written, with good filters. It does not name the program. If the file name is enough to tell you who it was, it is the simpler choice.
 
-What Spinup Tracer does differently:
+What Spinup Tracer concentrates on:
 
+- It shows what *keeps* a disk awake, not only what woke it. A program that reads a file every 20 minutes may never wake a disk and still never let it sleep.
 - It works from the block layer and FUSE request ids, so it reports what actually reached the device, including bytes and whether it was file data or metadata.
 - It names who dirtied a disk before a delayed kernel-thread write woke it.
 - It lists the programs started around a wake-up that did no I/O.
 - It shows when each disk was awake or asleep as a timeline, on the page and on the Unraid dashboard, with the start, end and duration of every block on hover (or tap on a touch screen), and what kept the disk awake at that moment. Click an awake part to list all of it.
 - It reports the chain of parent processes, so a `find` or `rsync` is traced to the script, cron job, container or ssh session that started it, and it names the user and machine behind an SMB access.
 - It ranks the recurring causes over the last days, with the hours of day they happen in (`spinuptracer culprits`), and prints plain text meant to be readable by scripts and AI agents as well as people.
-- It does one thing and never moves or changes files.
+- It does one thing. It has no rules to set up, and never moves or changes files.
 
 ## Building from source
 
-Requirements: Go (the version in `go.mod`, currently 1.22), GNU tar, xz and `md5sum`. Works in Git Bash on Windows and on Linux. The daemon uses only the Go standard library.
+Requirements: Go (the version in `go.mod`), GNU tar, xz and `md5sum`. Works in Git Bash on Windows and on Linux. The daemon uses only the Go standard library.
 
 ```
 ./build.sh                      # dist/spinuptracer-<version>-x86_64-1.txz and dist/spinuptracer.plg
@@ -273,6 +277,7 @@ Tests:
 go test ./...
 php plugin/test_api.php         # endpoint whitelist and parameter validation
 php plugin/test_e2e.php         # relay and 502 behaviour against a fake daemon
+bash plugin/test_wait.sh        # the "spinuptracer wait" command
 ```
 
 The tracing tests run against recorded trace fixtures in `internal/trace/testdata/`, so they do not need Unraid or root.
@@ -283,7 +288,9 @@ The tracing tests run against recorded trace fixtures in `internal/trace/testdat
 cmd/spinuptracerd/        daemon entry point
 internal/trace/        tracefs session, binary buffer decoding, self-test
 internal/attrib/       correlation of events to processes, process/container lookup
-internal/monitor/      disk list, sleep state, wake records, stats, persistence, HTTP API
+internal/helper/       the small process that keeps root, and what it may be asked
+internal/monitor/      disk list, sleep state, wake records, stats, suggestions, persistence
+internal/httpd/        HTTP on the unix socket
 plugin/                plg template, web page, PHP relay, rc script, event hooks, PHP tests
 build.sh               builds the package and the plugin manifest
 DESIGN.md              behaviour and rationale
