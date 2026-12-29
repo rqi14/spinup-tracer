@@ -28,8 +28,8 @@ func TestSummarize(t *testing.T) {
 			false, `find (host), started by /boot/config/plugins/user.scripts/scripts/nightly/script, accessed file-system metadata (looked up "Thumbs.db") directly on the disk`},
 		{"fuse READDIR", &Attribution{
 			Trigger: &attrib.Access{Via: "fuse", Op: 28, Meta: true, Name: "Thumbs.db", Proc: attrib.Proc{Comm: "find"}},
-			Clients: []Client{{}, {}, {}}},
-			false, `find (host), listed a directory (looked up "Thumbs.db") through the user share (2 other processes also touched the disk)`},
+			Clients: []Client{{Proc: "find"}, {Proc: "find", PID: 9}, {Proc: "cp"}, {Proc: "find", Container: "a"}, {Proc: "kworker/u16:9", Kernel: true}}},
+			false, `find (host), listed a directory (looked up "Thumbs.db") through the user share (2 other programs used the disk while it was starting up)`},
 		{"direct write with only an inode", &Attribution{
 			Trigger: &attrib.Access{Via: "direct", Write: true, Ino: 0xabc, Proc: attrib.Proc{Comm: "rsync", Container: "vm:win11"}},
 			Clients: []Client{{WriteKB: 12}}},

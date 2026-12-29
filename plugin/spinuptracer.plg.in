@@ -30,7 +30,7 @@
 - Headings, tables and settings follow the look of Unraid's own pages.
 - Every section can be folded away; the browser remembers it.
 - Top causes: click an entry to see the latest example in full, with complete command lines, all parent programs and files. Helpers such as timeout or nice are no longer named as the starter; the script behind them is.
-- Clearer wording when a program wrote something and the system saved it to the disk later.
+- Clearer wording when a program wrote something and the system saved it to the disk later. The count of others that used the disk leaves out the system's own threads.
 - Top causes: explanations for "Kind" when you point at it, and "Busiest hours" is now "Time of day" with clearer values.
 - Recent wake-ups takes one line per wake-up, opened and closed by a click anywhere on it, and shows the latest 15 until you ask for more; or choose all of them (up to 500) in a scrolling box or down the page. It can be filtered by disk and by program or container, and searched. A click on a wake-up in the timeline finds it in the list even when it is further down.
 - The buttons that pause tracing moved to the settings, which now have one Apply button.

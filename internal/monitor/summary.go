@@ -32,14 +32,26 @@ func summarize(at *Attribution, parity bool) string {
 		case "direct":
 			s += " directly on the disk"
 		}
-		if n := len(at.Clients) - 1; n > 0 {
-			s += fmt.Sprintf(" (%d other %s also touched the disk)", n, plural(n, "process", "processes"))
+		if n := others(at); n > 0 {
+			s += fmt.Sprintf(" (%d other %s used the disk while it was starting up)", n, plural(n, "program", "programs"))
 		}
 	}
 	if parity {
 		s += "; parity wakes whenever a data disk is written"
 	}
 	return s
+}
+
+// others counts the programs besides the one that woke the disk that used it before the record was closed. The
+// kernel's own threads do not count: they only write out what programs wrote, and say nothing about the cause.
+func others(at *Attribution) int {
+	seen := map[[2]string]bool{{normName(at.Trigger.Proc.Comm), at.Trigger.Proc.Container}: true}
+	for i, c := range at.Clients {
+		if i > 0 && !c.Kernel { // the first is the one that woke it
+			seen[[2]string{normName(c.Proc), c.Container}] = true
+		}
+	}
+	return len(seen) - 1
 }
 
 func summarizeKernel(at *Attribution) string {
