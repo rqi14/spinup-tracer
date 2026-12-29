@@ -271,6 +271,15 @@ func TestHolders(t *testing.T) {
 		h.Users[1].Who != "media (container)" || len(h.Users[1].Spans) != 1 || h.Users[1].Spans[0] != (span{now - 3000, now - 2000}) {
 		t.Errorf("%d %s", code, b)
 	}
+	e.m.OnAccess(attrib.Access{T: float64(now), Dev: dev(9, 1), Disk: true, Via: "direct", Path: "/mnt/disk1/f",
+		Proc: attrib.Proc{PID: 9, Comm: "cp", Cmd: "cp a b", Parents: []string{"bash /x/backup", "crond"}}})
+	found := false
+	for _, x := range e.m.Holders("disk1", 24).Users {
+		found = found || x.Cmd == "cp a b ← bash /x/backup ← crond" && x.File == "/mnt/disk1/f"
+	}
+	if !found {
+		t.Errorf("no command and file: %+v", e.m.Holders("disk1", 24).Users)
+	}
 	for _, q := range []url.Values{{}, {"disk": {"nope"}}, {"disk": {"disk1"}, "hours": {"721"}}} {
 		if code, _, _ := e.m.Serve("GET", "/api/holders", q); code != 400 {
 			t.Errorf("%v: %d", q, code)

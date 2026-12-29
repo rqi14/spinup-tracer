@@ -60,6 +60,12 @@ func (u *devUse) repeated(a *attrib.Access) bool {
 	return false
 }
 
+// about tells the user which program a short name stands for.
+type about struct {
+	cmd  string            // command line and what started it, of the process seen last
+	file map[string]string // disk -> file used last
+}
+
 type procKey struct {
 	pid             int
 	comm, container string
@@ -77,6 +83,7 @@ type useBook struct {
 	byDev  map[uint32]*devUse
 	labels map[procKey]string // cause key of a process
 	dirt   map[uint32]dirtier // who wrote to the page cache of a device last
+	about  map[string]*about  // cause key -> what else is known; since the start of the daemon only, so not saved
 	delays float64            // when the spin-down delays were read
 }
 
@@ -133,6 +140,9 @@ func groupLabel(key string) string {
 	case "ssh":
 		return name + " (over ssh)"
 	}
+	if name == "" {
+		return "unnamed program"
+	}
 	return name
 }
 
@@ -148,6 +158,21 @@ func (u *useBook) keyOf(p *attrib.Proc) string {
 	}
 	s := groupKey(cause{kind: "direct", name: normName(p.Comm), container: p.Container, origin: origin(p.Cmd, p.Parents), job: sshJob(p.Cmd, p.Parents)}.group())
 	u.labels[k] = s
+	b := u.about[s]
+	if b == nil {
+		if len(u.about) >= maxLabels {
+			clear(u.about)
+		}
+		b = &about{file: map[string]string{}}
+		u.about[s] = b
+	}
+	b.cmd = clip(p.Cmd, 200)
+	if b.cmd == "" {
+		b.cmd = p.Comm
+	}
+	if len(p.Parents) > 0 {
+		b.cmd += " ← " + chain(p.Parents)
+	}
 	return s
 }
 
@@ -175,9 +200,16 @@ func (m *Monitor) useAccess(a *attrib.Access) {
 			key = d.key
 		}
 	}
+	var info *about
+	if a.Path != "" {
+		info = u.about[key]
+	}
 	for _, x := range on.users {
 		if x.writesOnly && !a.Write {
 			continue
+		}
+		if info != nil {
+			info.file[x.d.name] = a.Path
 		}
 		m.useAt(x.d, key, int64(a.T))
 		l := &x.d.last
@@ -412,7 +444,9 @@ type Holders struct {
 type Holder struct {
 	Who   string `json:"who"`
 	Type  string `json:"type"`
-	Spans []span `json:"spans"` // first and last access of each period of use
+	Cmd   string `json:"cmd,omitempty"`  // of the process seen last, and what started it
+	File  string `json:"file,omitempty"` // used last on this disk
+	Spans []span `json:"spans"`          // first and last access of each period of use
 	total int64
 }
 
@@ -432,6 +466,9 @@ func (m *Monitor) Holders(disk string, hours int) Holders {
 	for key, spans := range m.uses.spans[disk] {
 		typ, _, _ := strings.Cut(key, ":")
 		h := Holder{Who: groupLabel(key), Type: typ}
+		if b := m.uses.about[key]; b != nil {
+			h.Cmd, h.File = b.cmd, b.file[disk]
+		}
 		for _, s := range spans {
 			if s[1]+res.Hold > from {
 				h.Spans = append(h.Spans, s)

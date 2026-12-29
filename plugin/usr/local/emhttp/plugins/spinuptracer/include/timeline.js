@@ -3,7 +3,8 @@
  * Colours come from currentColor and the webGui's own green-text / orange-text / red-text classes, so light and
  * dark themes both work. The styles are injected once so both consumers look the same.
  *
- * Details: hovering a bar, or tapping it on a touch screen, shows a pop-up next to the pointer. Segments and wake
+ * Details: hovering a bar, or tapping it on a touch screen, shows a pop-up next to the pointer. A click on an
+ * awake part lists below the bar what kept the disk awake at that moment. Segments and wake
  * ticks are found from the pointer position, not from tiny child elements, so a 1 px segment is still reachable. */
 (function(){
 var css=
@@ -19,6 +20,16 @@ var css=
 '.stl-cursor{position:absolute;top:0;bottom:0;width:1px;background:currentColor;opacity:.7;pointer-events:none}'+
 '.stl-tip{position:fixed;inset:auto;margin:0;z-index:10000;box-sizing:border-box;width:max-content;max-width:min(90vw,420px);padding:8px 12px;border:1px solid #999;border-radius:6px;background:#fff;color:#222;box-shadow:0 4px 16px rgba(0,0,0,.45);font-size:1.2rem;line-height:1.5;word-break:break-word;pointer-events:none}'+
 '.stl-tip b{display:block}'+
+'.stl-panel{position:relative;padding:8px 0 10px;font-size:1.2rem;line-height:1.5}'+
+'.stl-who{display:flex;justify-content:space-between;gap:10px;margin-top:10px}'+
+'.stl-who span:first-child{font-weight:bold;min-width:0;word-break:break-word}'+
+'.stl-when{flex:none;opacity:.7}'+
+'.stl-note{opacity:.7;word-break:break-word}'+
+'.stl-track{position:relative;height:6px;background:rgba(128,128,128,.15);overflow:hidden}'+
+'.stl-track i{position:absolute;top:0;bottom:0;min-width:2px;background:currentColor}'+
+'.stl-track i.stl-at{width:1px;min-width:1px;background:#888}'+
+'button.stl-x.stl-x.stl-x{all:unset;float:right;cursor:pointer;padding:2px 8px;font-size:1.4rem}'+
+'button.stl-x.stl-x.stl-x:focus-visible{outline:2px solid currentColor}'+
 '.stl-axis{position:relative;height:18px;font-size:.85em}'+
 '.stl-axis span{position:absolute;transform:translateX(-50%);white-space:nowrap;opacity:.7}';
 if(typeof document!=='undefined'&&document.head&&!document.getElementById('stl-style')){
@@ -172,21 +183,41 @@ function hitLines(h,tz,t,busy){
 
 // Who kept the disk awake at time t; u = answer of /api/holders. The ones using it at that moment come first, then the
 // ones whose last use is most recent. The system works for the programs, so it is only named when it is the only one.
-function holdLine(u,t){
-  if(!u) return 'Kept awake by: \u2026';
-  if(u.failed) return 'Kept awake by: could not be read';
-  if(u.never) return 'This disk is set to never spin down';
+// Returns [{who, cmd, file, spans, s: the period of use at t}].
+function heldAt(u,t){
   var l=[];
   (u.users||[]).forEach(function(x){
     for(var i=x.spans.length-1;i>=0;i--){
       var s=x.spans[i];
-      if(s[0]<=t&&t<s[1]+u.hold){l.push({who:x.who,rank:x.type==='system'?2:x.type==='unknown'?1:0,ago:Math.max(0,t-s[1])});break}
+      if(s[0]<=t&&t<s[1]+u.hold){l.push({who:x.who,cmd:x.cmd,file:x.file,spans:x.spans,s:s,rank:x.type==='system'?2:x.type==='unknown'?1:0,ago:Math.max(0,t-s[1])});break}
     }
   });
   if(l.some(function(x){return x.rank<2})) l=l.filter(function(x){return x.rank<2});
-  l.sort(function(a,b){return a.rank-b.rank||a.ago-b.ago});
+  return l.sort(function(a,b){return a.rank-b.rank||a.ago-b.ago});
+}
+function holdLine(u,t){
+  if(!u) return 'Kept awake by: \u2026';
+  if(u.failed) return 'Kept awake by: could not be read';
+  if(u.never) return 'This disk is set to never spin down';
+  var l=heldAt(u,t);
   if(!l.length) return 'Kept awake by: '+(t<u.from+u.hold?'not recorded':'nothing seen');
-  return 'Kept awake by: '+l.slice(0,2).map(function(x){return clip(x.who,60)}).join(', ')+(l.length>2?' (+'+(l.length-2)+' more)':'');
+  return 'Kept awake by: '+l.slice(0,2).map(function(x){return clip(x.who,60)}).join(', ')+(l.length>2?' (+'+(l.length-2)+' more, click to list)':'');
+}
+// The list under a bar after a click: everything that kept the disk awake at time t, each with a line that is aligned
+// with the bar. lines = the text of the pop-up without its last line.
+function panelHtml(u,t,from,to,tz,lines){
+  var span=to-from, pos=function(a,b){a=Math.max(a,from);b=Math.min(b,to);return 'left:'+((a-from)/span*100).toFixed(3)+'%;width:'+((b-a)/span*100).toFixed(3)+'%'};
+  var l=u&&!u.failed&&!u.never?heldAt(u,t):[];
+  var at=function(x){var p=parts(x,tz);return (span>90000||p.date!==parts(to,tz).date?p.date.slice(5)+' ':'')+p.time.slice(0,5)};
+  var h='<button type="button" class="stl-x" title="Close" aria-label="Close">\u2715</button><b>'+esc(lines[0])+'</b><div>'+lines.slice(1).map(esc).join('<br>')+'</div>';
+  if(!l.length) return h+'<div>'+esc(holdLine(u,t))+'</div>';
+  h+='<div class="stl-note">Kept awake by '+l.length+(l.length===1?' program':' programs')+'. Strong line: it used the disk; faint line: the spin-down delay of '+esc(dur(u.hold))+' after that.</div>';
+  return h+l.map(function(x){
+    return '<div class="stl-who"><span>'+esc(x.who)+'</span><span class="stl-when">'+esc(at(x.s[0])+(x.s[1]-x.s[0]<60?'':' \u2192 '+at(x.s[1])))+'</span></div>'+(x.cmd?'<div class="stl-note">'+esc(x.cmd)+'</div>':'')+(x.file?'<div class="stl-note">Last file: '+esc(x.file)+'</div>':'')+'<div class="stl-track orange-text">'+
+      x.spans.filter(function(s){return s[1]+u.hold>from&&s[0]<to}).map(function(s){
+        return '<i style="opacity:.35;'+pos(s[0],s[1]+u.hold)+'"></i>'+(s[1]>=from?'<i style="'+pos(s[0],s[1])+'"></i>':'');
+      }).join('')+'<i class="stl-at" style="left:'+((t-from)/span*100).toFixed(3)+'%"></i></div>';
+  }).join('');
 }
 
 // ---- interaction
@@ -197,12 +228,12 @@ function tipEl(){
 }
 var last=null;   // the pointer event behind the pop-up, to fill it in when the answer arrives
 function hideTip(){last=null; if(tip) tip.hidden=true}
-function showTip(lines,cx,cy){
+function showTip(lines,cx,cy,above){
   var t=tipEl(); t.textContent=''; t.hidden=false;
   lines.forEach(function(s,i){var e=document.createElement(i?'div':'b');e.textContent=s;t.appendChild(e)});
   var w=document.documentElement.clientWidth, h=window.innerHeight;   // without the scroll bar
   t.style.left=Math.max(4,Math.min(cx+12,w-t.offsetWidth-4))+'px';
-  t.style.top=(cy+18+t.offsetHeight>h?Math.max(4,cy-t.offsetHeight-12):cy+18)+'px';   // above the pointer near the bottom edge
+  t.style.top=(above&&cy-t.offsetHeight-12>0||cy+18+t.offsetHeight>h?Math.max(4,cy-t.offsetHeight-12):cy+18)+'px';   // above the pointer near the bottom edge, or to leave the list visible
 }
 function cursorEl(bar){
   var c=bar.querySelector('.stl-cursor');
@@ -218,10 +249,11 @@ function barData(root,ev){
   var tl=root._stl.tl;
   return {bar:bar,x:x,disk:bar.getAttribute('data-disk'),h:hit(dk,tl.from,tl.to,x,r.width),tz:root._stl.tz,t:tl.from+x/r.width*(tl.to-tl.from),busy:dk.busy};
 }
+function inSeg(d){return Math.min(Math.max(d.t,d.h.g.t0),d.h.g.t1)}
 function showDetails(root,ev,d){
   var l=hitLines(d.h,d.tz,d.t,d.busy), s=root._stl;
-  if(d.h.kind==='seg'&&d.h.g.state==='awake'&&s.opts.holders) l.push(holdLine(holders(root,d.disk),Math.min(Math.max(d.t,d.h.g.t0),d.h.g.t1)));
-  showTip(l,ev.clientX,ev.clientY);
+  if(d.h.kind==='seg'&&d.h.g.state==='awake'&&s.opts.holders) l.push(holdLine(holders(root,d.disk),inSeg(d)));
+  showTip(l,ev.clientX,ev.clientY,root._stlOpen&&root._stlOpen.disk===d.disk);
   last=ev;
 }
 // Asked for when a disk is first pointed at, and again after the timeline was refreshed.
@@ -230,11 +262,25 @@ function holders(root,disk){
   if(!u){
     u=s.users[disk]={};
     s.opts.holders(disk).then(function(r){u.r=r},function(){u.r={failed:true}}).then(function(){
+      if(root._stl===s) drawPanel(root);
       var ev=last, d=ev&&root._stl===s&&barData(root,ev);
       if(d&&d.h&&d.disk===disk) showDetails(root,ev,d);
     });
   }
   return u.r;
+}
+// The open list: root._stlOpen = {disk, t, lines, u}. It stays open when the timeline is refreshed; until the new
+// answer arrives it shows the old one.
+function drawPanel(root){
+  var o=root._stlOpen, s=root._stl;
+  root.querySelectorAll('.stl-panel').forEach(function(p){p.remove()});
+  if(!o) return;
+  var bar=[].filter.call(root.querySelectorAll('.stl-bar'),function(b){return b.getAttribute('data-disk')===o.disk})[0];
+  if(!bar||o.t<s.tl.from){root._stlOpen=null;return}
+  o.u=holders(root,o.disk)||o.u;
+  var p=document.createElement('div'); p.className='stl-panel';
+  p.innerHTML=panelHtml(o.u,o.t,s.tl.from,s.tl.to,s.tz,o.lines);
+  bar.parentNode.appendChild(p);
 }
 function onMove(root,ev){
   if(ev.pointerType==='touch') return;   // touch has no hover; taps are handled by click
@@ -251,9 +297,17 @@ function onOut(root,ev){
   root.querySelectorAll&&root.querySelectorAll('.stl-cursor').forEach(function(c){c.style.display='none'});
 }
 function onClick(root,ev){
+  if(ev.target.closest&&ev.target.closest('.stl-x')){root._stlOpen=null;drawPanel(root);return}
+  if(ev.target.closest&&ev.target.closest('.stl-panel')) return;
   var d=barData(root,ev);
   if(!d||!d.h){hideTip();return}
   if(d.h.kind==='tick'&&root._stl.opts.onWake){hideTip();root._stl.opts.onWake(d.h.w.id);return}
+  if(d.h.kind==='seg'&&d.h.g.state==='awake'&&root._stl.opts.holders){
+    hideTip();
+    root._stlOpen={disk:d.disk,t:inSeg(d),lines:hitLines(d.h,d.tz,d.t,d.busy)};
+    drawPanel(root);
+    return;
+  }
   showDetails(root,ev,d);
 }
 // Bind the interaction to a container whose innerHTML was produced by rowsHtml/barHtml. Call it again after every
@@ -263,6 +317,7 @@ function attach(root,tl,tz,opts){
   root._stl={tl:tl,tz:tz,opts:opts||{},users:{}};
   hideTip();
   root.querySelectorAll&&root.querySelectorAll('.stl-bar').forEach(function(b){b.classList.add('stl-live')});
+  if(root._stlOpen) drawPanel(root);
   if(root._stlBound) return;
   root._stlBound=true;
   root.addEventListener('pointermove',function(ev){onMove(root,ev)});
@@ -275,5 +330,5 @@ function attach(root,tl,tz,opts){
 }
 
 window.SpinupTimeline={shade:shade,esc:esc,dur:dur,durLong:durLong,fmt:fmt,parts:parts,tzOff:tzOff,dayStart:dayStart,rangeText:rangeText,segLines:segLines,tickLines:tickLines,
-  hit:hit,hitLines:hitLines,holdLine:holdLine,barHtml:barHtml,axisHtml:axisHtml,rowsHtml:rowsHtml,attach:attach};
+  hit:hit,hitLines:hitLines,holdLine:holdLine,panelHtml:panelHtml,barHtml:barHtml,axisHtml:axisHtml,rowsHtml:rowsHtml,attach:attach};
 })();
