@@ -46,11 +46,14 @@ func TestMaskSecrets(t *testing.T) {
 		{"mosquitto_pub|-t|x|-P|hunter2", "mosquitto_pub -t x -P ***"},
 		{"mongodump|-u|a|-p|hunter2", "mongodump -u a -p ***"},
 		{"openssl|enc|-aes256|-k|hunter2|-in|/mnt/a", "openssl enc -aes256 -k *** -in /mnt/a"},
-		{`bash|-c|app --password "hunter2 cut off`, "bash -c app --password ***"},
 
 		// left alone
 		{"curl|-fsSL|https://h/a", ""},
 		{"openssl|x509|-in|/a.pem|-key|/b.key", ""},
+		{`sh|-c|grep "token=" /mnt/disk1/a.txt`, ""},
+		{`awk|-F"password="|{print $2}|/mnt/disk1/f`, ""},
+		{"docker|run|--name|mongo|-p|27017:27017", ""},
+		{"rsync|-a|/mnt/disk1/zip|-P|/mnt/disk2/zip", ""},
 		{"cp|/mnt/user/zip/P-1|/mnt/user/bot/a", ""},
 		{"restic|--password-file|/root/pw|backup|/mnt/x", ""},
 		{"restic|--password-file=/root/pw|backup", ""},
@@ -77,6 +80,10 @@ func TestMaskSecrets(t *testing.T) {
 	long := "git\x00" + strings.Repeat("a", 370) + "\x00https://bob:hunter2hunter2hunter2@h/r\x00"
 	if got := cmdString([]byte(long)); strings.Contains(got, "hunter2") {
 		t.Errorf("secret at the cut: %q", got)
+	}
+	long = "sh\x00-c\x00" + strings.Repeat("a", 370) + ` --password "hunter2 ` + strings.Repeat("hunter2 ", 200) + `"`
+	if got := cmdString([]byte(long)); strings.Contains(got, "hunter2") {
+		t.Errorf("quoted secret at the cut: %q", got)
 	}
 }
 

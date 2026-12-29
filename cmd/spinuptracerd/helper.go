@@ -74,14 +74,22 @@ func helperMain() int {
 	}()
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
-	var late <-chan time.Time
+	var stop syscall.Signal
+	var again *time.Ticker
+	var tick, late <-chan time.Time
 	for {
 		select {
 		case s := <-sig:
-			_ = cmd.Process.Signal(s)
+			stop = s.(syscall.Signal)
+			_ = cmd.Process.Signal(stop)
 			if late == nil {
 				late = time.After(8 * time.Second) // the rc script waits 10
+				again = time.NewTicker(500 * time.Millisecond)
+				tick = again.C
 			}
+			continue
+		case <-tick: // it is process 1 of its own, which misses a signal that comes before it listens
+			_ = cmd.Process.Signal(stop)
 			continue
 		case <-late:
 			log.Print("spinuptracer: the worker does not stop, killing it")

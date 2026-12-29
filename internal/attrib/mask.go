@@ -11,7 +11,7 @@ import (
 
 const (
 	secretName = `(?:[\w.-]*[_.-])?(?:\w*passw(?:or)?d|\w*passphrase|pass(?:in|out)?|\w+pwd|pwd|secret|\w*token|\w*api[_-]?key|(?:access|private|secret|encryption|auth|account)[_-]?key|credentials?)`
-	quotedOr   = `(?:"[^"]*(?:"|$)|'[^']*(?:'|$)|` // the closing quote can be cut off
+	quotedOr   = `(?:"[^"]*"|'[^']*'|`
 )
 
 type maskRule struct {
@@ -37,8 +37,8 @@ var maskRules = []maskRule{
 	{regexp.MustCompile(`(\bcurl\s(?:.*?\s)?(?:-\w*b\s*|--cookie[\s=]+))` + quotedOr + `[^\s"']+)`), "${1}***"},
 	{regexp.MustCompile(`(\bsshpass\s+-p\s*)` + quotedOr + `[^\s"']+)`), "${1}***"},
 	{regexp.MustCompile(`((?:^|[\s/;&|"'])(?:mysql\w*|mariadb[\w-]*|7z\w*|unrar|rar)\s(?:.*?\s)?-h?p)` + quotedOr + `[^\s"']+)`), "${1}***"},
-	{regexp.MustCompile(`((?:^|[\s/;&|"'])mongo\w*\s(?:.*?\s)?-p[\s=]*)` + quotedOr + `[^\s"']+)`), "${1}***"},
-	{regexp.MustCompile(`((?:^|[\s/;&|"'])(?:zip|unzip|ipmitool|mosquitto_\w+)\s(?:.*?\s)?-P\s*)` + quotedOr + `[^\s"']+)`), "${1}***"},
+	{regexp.MustCompile(`((?:^|[\s/;&|"'])mongo(?:dump|restore|export|import|stat|top|sh)\s(?:.*?\s)?-p[\s=]*)` + quotedOr + `[^\s"']+)`), "${1}***"},
+	{regexp.MustCompile(`((?:^|[\s/;&|"'])(?:zip|unzip|ipmitool|mosquitto_\w+)\s(?:.*?\s)?-P\s*)` + quotedOr + `[^\s"'/][^\s"']*)`), "${1}***"},
 	{regexp.MustCompile(`(\bopenssl\s(?:.*?\s)?-[kK]\s+)` + quotedOr + `[^\s"']+)`), "${1}***"},
 	// Addresses that are a password themselves: Telegram bots, Discord and Slack webhooks
 	{regexp.MustCompile(`(/bot\d+:)[\w-]+`), "${1}***"},

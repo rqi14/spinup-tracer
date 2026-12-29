@@ -213,6 +213,7 @@ type Monitor struct {
 	advice     AdviceList
 	adviceAt   float64
 	dataDirErr error
+	saveErr    error // of the last attempt
 
 	traceOK     bool
 	traceLag    float64
@@ -971,7 +972,13 @@ func (m *Monitor) Save() error {
 	if err != nil {
 		return err
 	}
-	return m.o.Store.Save(b)
+	err = m.o.Store.Save(b)
+	m.mu.Lock()
+	if m.saveErr = err; err != nil {
+		m.dirty = true
+	}
+	m.mu.Unlock()
+	return err
 }
 
 // Stop finalizes pending wakes and saves. Call once on shutdown.

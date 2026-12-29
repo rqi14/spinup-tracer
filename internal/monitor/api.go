@@ -69,6 +69,8 @@ func (m *Monitor) stateJSON() map[string]any {
 	hist := "" // why the history is not saved
 	if m.dataDirErr != nil {
 		hist = m.dataDirErr.Error()
+	} else if m.saveErr != nil {
+		hist = m.saveErr.Error()
 	}
 	cpuPct, perSec := m.usage.rates()
 	return map[string]any{

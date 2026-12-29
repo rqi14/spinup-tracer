@@ -55,3 +55,22 @@ func TestPendingIsCapped(t *testing.T) {
 		t.Errorf("%d pending", p)
 	}
 }
+
+func TestOverBudgetKeepsTheScript(t *testing.T) {
+	defer func() { maskSec, maskTime = 0, 0 }()
+	for time.Now().Nanosecond() > 9e8 { // not across the end of a second
+		time.Sleep(10 * time.Millisecond)
+	}
+	maskSec, maskTime = time.Now().Unix(), time.Second
+	for in, want := range map[string]string{
+		"/bin/bash|/boot/x/script|--password=hunter2|a": "/bin/bash /boot/x/script …",
+		"sh|-c|curl -u bob:hunter2 h":                   "sh -c …",
+		"mysql|-phunter2":                               "mysql …",
+		"smbclient|//h/s|-U|bob%hunter2":                "smbclient //h/s -U …",
+		"/bin/bash|/boot/plain/script|now":              "/bin/bash /boot/plain/script now",
+	} {
+		if got := cmdString([]byte(strings.ReplaceAll(in, "|", "\x00"))); got != want {
+			t.Errorf("%q", got)
+		}
+	}
+}

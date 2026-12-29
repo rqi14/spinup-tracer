@@ -116,3 +116,44 @@ func TestCorruptThatFails(t *testing.T) {
 type stuckStore struct{ badStore }
 
 func (*stuckStore) Corrupt() error { return os.ErrPermission }
+
+// Unassigned Devices keeps a small tmpfs on /mnt/disks; the folder of a disk that is not mounted yet is only that.
+func TestDiskNotMountedOnTmpfs(t *testing.T) {
+	os.MkdirAll("/mnt/disks", 0o755)
+	if err := syscall.Mount("tmpfs", "/mnt/disks", "tmpfs", 0, ""); err != nil {
+		t.Skip("cannot mount here:", err)
+	}
+	defer syscall.Unmount("/mnt/disks", 0)
+	os.Mkdir("/mnt/disks/usb", 0o755)
+	if err := DirStore("/mnt/disks/usb/x").Save(nil); err == nil || !strings.Contains(err.Error(), "not mounted") {
+		t.Errorf("%v", err)
+	}
+	if err := syscall.Mount("/sys", "/mnt/disks/usb", "", syscall.MS_BIND, ""); err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Unmount("/mnt/disks/usb", 0)
+	if err := poolMounted("/mnt/disks/usb/x"); err != nil {
+		t.Errorf("mounted: %v", err)
+	}
+}
+
+func TestFailedSaveIsShown(t *testing.T) {
+	s := &failStore{err: os.ErrPermission}
+	m := New(Options{DataDir: "/x", Store: s, Defer: -1})
+	m.Save()
+	if e := m.stateJSON()["history_error"]; e != os.ErrPermission.Error() || !m.dirty {
+		t.Errorf("%v %v", e, m.dirty)
+	}
+	s.err = nil
+	m.Save()
+	if e := m.stateJSON()["history_error"]; e != "" {
+		t.Errorf("%v", e)
+	}
+}
+
+type failStore struct {
+	badStore
+	err error
+}
+
+func (s *failStore) Save([]byte) error { return s.err }

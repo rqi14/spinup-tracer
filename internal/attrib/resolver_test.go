@@ -358,7 +358,7 @@ func fakeDirTree(t *testing.T, root string, tid int, fds map[int]string, isDir m
 	base := filepath.Join(root, strconv.Itoa(tid))
 	os.MkdirAll(filepath.Join(base, "fd"), 0o755)
 	os.MkdirAll(filepath.Join(base, "fdinfo"), 0o755)
-	mounts := fmt.Sprintf("1 0 %d:%d / %s rw - xfs /dev/x rw\n", devOf["cwd"]>>20, devOf["cwd"]&0xfffff, cwd)
+	mounts := "2 0 0:1 / / rw - rootfs rootfs rw\n" + fmt.Sprintf("1 0 %d:%d / %s rw - xfs /dev/x rw\n", devOf["cwd"]>>20, devOf["cwd"]&0xfffff, cwd)
 	links := map[string]string{filepath.Join(base, "cwd"): cwd}
 	for n, target := range fds {
 		s := strconv.Itoa(n)

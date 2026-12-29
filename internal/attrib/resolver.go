@@ -30,7 +30,7 @@ const (
 	maxFDs         = 4096
 	maxDirFDs      = 16384                  // the newest ones matter there, and they come last
 	maxProcRead    = 4096                   // of a file in /proc: a program can make its own command line gigabytes long
-	maxMaskTime    = 100 * time.Millisecond // per second
+	maxMaskTime    = 200 * time.Millisecond // per second
 	pfKthread      = 0x00200000             // PF_KTHREAD in /proc/<tid>/stat flags
 )
 
@@ -98,8 +98,8 @@ type ProcResolver struct {
 	readlink   func(string) (string, error)
 	readFile   func(string) ([]byte, error) // readProc; tests count calls
 	mounts     map[uint32]string            // see SetMounts
-	scanSec    int64
-	scans      int
+	scans      budget
+	sshScans   budget
 }
 
 func NewProcResolver(procRoot, dockerSock string) *ProcResolver {
@@ -243,13 +243,21 @@ func cmdString(raw []byte) string {
 	}
 	key := string(raw)
 	if len(raw) > 1000 { // longer than what is kept: a secret cut in half may not be recognized
-		raw = raw[:1000]
-	}
-	if busy && needsMask(string(raw)) { // a flood of programs, each with another command line: only the name
-		if i := bytes.IndexAny(raw, "\x00 "); i >= 0 {
-			raw = raw[:i]
+		raw = raw[:1000:1000]
+		for _, q := range []byte(`"'`) { // the end of a quoted value was cut off
+			if bytes.Count(raw, []byte{q})%2 == 1 {
+				raw = append(raw, q)
+				break
+			}
 		}
-		return trunc(strings.ToValidUTF8(string(raw), "")+" …", 400)
+	}
+	if busy && needsMask(string(raw)) { // a flood of programs, each with another command line: only what is harmless
+		words := strings.FieldsFunc(string(raw), func(c rune) bool { return c == 0 || c == ' ' })
+		n := min(1, len(words))
+		for n < len(words) && !needsMask(strings.Join(words[:n+1], " ")) {
+			n++
+		}
+		return trunc(strings.ToValidUTF8(strings.Join(words[:n], " "), "")+" …", 400)
 	}
 	t0 := time.Now()
 	s = trunc(strings.ToValidUTF8(strings.TrimSpace(maskArgs(strings.TrimRight(string(raw), "\x00"))), ""), 400)
@@ -657,8 +665,19 @@ type mountTab struct {
 // it is on. A stat would ask the file system: a FUSE or network file system that does not answer would hang us, and the
 // user share could wake another disk to answer.
 func (r *ProcResolver) mountsOf(tid int) mountTab {
+	own, t := r.readMounts("self"), r.readMounts(strconv.Itoa(tid))
+	if _, ok := t.dirs["/"]; !ok { // a program in a chroot does not see what is mounted outside of it
+		t.dirs = own.dirs
+	}
+	for id, dev := range own.byID { // the ids are the same everywhere
+		t.byID[id] = dev
+	}
+	return t
+}
+
+func (r *ProcResolver) readMounts(pid string) mountTab {
 	t := mountTab{map[string]uint32{}, map[string]uint32{}}
-	b, _ := readMax(filepath.Join(r.root, strconv.Itoa(tid), "mountinfo"), 1<<20)
+	b, _ := readMax(filepath.Join(r.root, pid, "mountinfo"), 1<<20)
 	oct := strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
 	for _, l := range strings.Split(string(b), "\n") {
 		f := strings.Fields(l) // id parent major:minor root mountpoint
@@ -711,7 +730,7 @@ func (r *ProcResolver) PathOf(serverTID int, dev uint32, ino uint64) string {
 		r.mu.Unlock()
 		return e.path
 	}
-	if !r.scanBudget(now) {
+	if !r.scans.take(now) {
 		r.mu.Unlock()
 		return ""
 	}
@@ -728,13 +747,18 @@ func (r *ProcResolver) PathOf(serverTID int, dev uint32, ino uint64) string {
 	return p
 }
 
-// scanBudget caps fd scans per second (r.mu held).
-func (r *ProcResolver) scanBudget(now time.Time) bool {
-	if sec := now.Unix(); sec != r.scanSec {
-		r.scanSec, r.scans = sec, 0
+// budget caps fd scans per second (r.mu held).
+type budget struct {
+	sec int64
+	n   int
+}
+
+func (b *budget) take(now time.Time) bool {
+	if sec := now.Unix(); sec != b.sec {
+		b.sec, b.n = sec, 0
 	}
-	r.scans++
-	return r.scans <= maxScansPerSec
+	b.n++
+	return b.n <= maxScansPerSec
 }
 
 // fdNames lists the first max entries of an fd directory; the kernel gives them in ascending order.
@@ -816,7 +840,7 @@ func (r *ProcResolver) DirOf(tid int, dev uint32) string {
 		r.mu.Unlock()
 		return e.path
 	}
-	if !r.scanBudget(now) {
+	if !r.scans.take(now) {
 		r.mu.Unlock()
 		return ""
 	}
