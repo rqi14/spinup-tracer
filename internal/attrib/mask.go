@@ -2,6 +2,7 @@ package attrib
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -9,8 +10,8 @@ import (
 // ponytail: best effort by well-known option, variable and header names; a bare positional password is not recognizable.
 
 const (
-	secretName = `(?:[\w.-]*[_.-])?(?:\w*passw(?:or)?d|\w*passphrase|pass(?:in|out)?|\w+pwd|pwd|secret|\w*token|\w*api[_-]?key|(?:access|private|secret|encryption|auth|account)[_-]?key)`
-	quotedOr   = `(?:"[^"]*"|'[^']*'|`
+	secretName = `(?:[\w.-]*[_.-])?(?:\w*passw(?:or)?d|\w*passphrase|pass(?:in|out)?|\w+pwd|pwd|secret|\w*token|\w*api[_-]?key|(?:access|private|secret|encryption|auth|account)[_-]?key|credentials?)`
+	quotedOr   = `(?:"[^"]*(?:"|$)|'[^']*(?:'|$)|` // the closing quote can be cut off
 )
 
 type maskRule struct {
@@ -32,25 +33,40 @@ var maskRules = []maskRule{
 	// --password x
 	{regexp.MustCompile(`(?i)((?:^|[\s"'])--?` + secretName + `\s+)` + quotedOr + `[^\s"'-][^\s"']*)`), "${1}***"},
 	// Short options of common programs
-	{regexp.MustCompile(`(\bcurl\s(?:.*?\s)?(?:-u|--user|--proxy-user)[\s=]*["']?[^\s:"']+:)[^\s"']+`), "${1}***"},
+	{regexp.MustCompile(`(\bcurl\s(?:.*?\s)?(?:-\w*[uU]|--user|--proxy-user)[\s=]*["']?[^\s:"']+:)[^\s"']+`), "${1}***"},
+	{regexp.MustCompile(`(\bcurl\s(?:.*?\s)?(?:-\w*b\s*|--cookie[\s=]+))` + quotedOr + `[^\s"']+)`), "${1}***"},
 	{regexp.MustCompile(`(\bsshpass\s+-p\s*)` + quotedOr + `[^\s"']+)`), "${1}***"},
 	{regexp.MustCompile(`((?:^|[\s/;&|"'])(?:mysql\w*|mariadb[\w-]*|7z\w*|unrar|rar)\s(?:.*?\s)?-h?p)` + quotedOr + `[^\s"']+)`), "${1}***"},
+	{regexp.MustCompile(`((?:^|[\s/;&|"'])mongo\w*\s(?:.*?\s)?-p[\s=]*)` + quotedOr + `[^\s"']+)`), "${1}***"},
+	{regexp.MustCompile(`((?:^|[\s/;&|"'])(?:zip|unzip|ipmitool|mosquitto_\w+)\s(?:.*?\s)?-P\s*)` + quotedOr + `[^\s"']+)`), "${1}***"},
+	{regexp.MustCompile(`(\bopenssl\s(?:.*?\s)?-[kK]\s+)` + quotedOr + `[^\s"']+)`), "${1}***"},
+	// Addresses that are a password themselves: Telegram bots, Discord and Slack webhooks
+	{regexp.MustCompile(`(/bot\d+:)[\w-]+`), "${1}***"},
+	{regexp.MustCompile(`(/webhooks/\d+/|hooks\.slack\.com/services/)[\w/-]+`), "${1}***"},
 	{regexp.MustCompile(`(\bredis-cli\s(?:.*?\s)?-a\s+)` + quotedOr + `[^\s"']+)`), "${1}***"},
 	{regexp.MustCompile(`((?:^|\s)(?:-U|--user)[\s=]*["']?[^\s%"']+%)[^\s"']+`), "${1}***"},
 }
 
 // Every rule needs one of these; checking first keeps the usual command line away from the regexps.
-var maskHints = []string{"://", "pass", "pwd", "secret", "token", "key", "auth", "cookie", "bearer", "curl", "mysql", "mariadb", "7z", "rar ", "redis-cli", "%"}
+var maskHints = []string{"://", "pass", "pwd", "secret", "token", "key", "auth", "cookie", "bearer", "curl", "mysql", "mariadb", "7z", "rar ", "redis-cli", "%",
+	"credential", "mongo", "zip", "ipmitool", "mosquitto", "openssl", "/bot", "webhook", "hooks.slack"}
+
+func needsMask(s string) bool {
+	low := strings.ToLower(s)
+	return slices.ContainsFunc(maskHints, func(h string) bool { return strings.Contains(low, h) })
+}
+
+// In a list of arguments the end of a value is known, whatever quotes are in it.
+var (
+	argValue = regexp.MustCompile(`(?i)^(--?` + secretName + `=).`)
+	argName  = regexp.MustCompile(`(?i)^--?` + secretName + `$`)
+)
 
 // MaskSecrets replaces what looks like a password, token or key in a command line with ***.
 func MaskSecrets(s string) string {
-	low := strings.ToLower(s)
-	for _, h := range maskHints {
-		if strings.Contains(low, h) {
-			for _, r := range maskRules {
-				s = r.re.ReplaceAllString(s, r.with)
-			}
-			break
+	if needsMask(s) {
+		for _, r := range maskRules {
+			s = r.re.ReplaceAllString(s, r.with)
 		}
 	}
 	return s
@@ -62,8 +78,21 @@ func maskArgs(raw string) string {
 	if strings.IndexByte(raw, 0) < 0 {
 		return MaskSecrets(raw) // one argument, or a title set by the program
 	}
+	if !needsMask(raw) {
+		return strings.ReplaceAll(raw, "\x00", " ")
+	}
 	args := strings.Split(raw, "\x00")
 	for i, a := range args {
+		if strings.ContainsAny(a, `"'`) {
+			if m := argValue.FindStringSubmatch(a); m != nil {
+				args[i] = m[1] + "***"
+				continue
+			}
+			if i > 0 && a[0] != '-' && argName.MatchString(args[i-1]) {
+				args[i] = "***"
+				continue
+			}
+		}
 		if i > 0 && shellFlag(args[i-1]) {
 			continue
 		}

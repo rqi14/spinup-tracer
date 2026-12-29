@@ -1,6 +1,7 @@
 package attrib
 
 import (
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -136,37 +137,16 @@ func TestResolverDockerNames(t *testing.T) {
 	}
 }
 
-func TestKernelDev(t *testing.T) {
-	// st_dev for 9:1 is 0x901; for 259:65537 minor spills into the high bits
-	if got := kernelDev(0x901); got != 9<<20|1 {
-		t.Fatalf("%x", got)
-	}
-	st := uint64(0x103)<<8 | 0x01 | uint64(0x10000)<<12 // major 0x103, minor 0x10001
-	if got := kernelDev(st); got != 0x103<<20|0x10001 {
-		t.Fatalf("%x", got)
-	}
-}
-
 func TestPathOf(t *testing.T) {
 	root := t.TempDir()
-	fd := filepath.Join(root, "55", "fd")
-	os.MkdirAll(fd, 0o755)
-	target := filepath.Join(root, "file-a")
-	os.WriteFile(target, nil, 0o644)
-	if err := os.Symlink(target, filepath.Join(fd, "3")); err != nil {
-		t.Skip("symlinks unavailable:", err)
-	}
-	os.Symlink(filepath.Join(root, "file-b"), filepath.Join(fd, "4")) // dangling: stat fails, skipped
-	old := devInoOf
-	defer func() { devInoOf = old }()
-	devInoOf = func(fi os.FileInfo) (uint32, uint64, bool) { return dev91, 0x99, fi.Name() == "3" }
+	fakeDirTree(t, root, 55, map[int]string{2: "socket:[99]", 3: "/data/x", 4: "/mnt/disk1/other", 5: "/mnt/disk1/file-a"}, nil, "/",
+		map[string]uint32{"3": 7, "4": dev91, "5": dev91}, map[int]int{2: 0x99, 3: 0x99, 4: 0x98, 5: 0x99}) // 3: the same number elsewhere
 	r := NewProcResolver(root, "")
-	if got := r.PathOf(55, dev91, 0x99); got != target {
-		t.Fatalf("got %q", got)
-	}
-	os.Remove(filepath.Join(fd, "3")) // cached
-	if got := r.PathOf(55, dev91, 0x99); got != target {
-		t.Fatalf("not cached: %q", got)
+	for i := 0; i < 2; i++ { // the second time from the cache
+		if got := r.PathOf(55, dev91, 0x99); got != "/mnt/disk1/file-a" {
+			t.Fatalf("got %q", got)
+		}
+		os.RemoveAll(filepath.Join(root, "55"))
 	}
 	// misses are cached too, and scans are rate-limited
 	for i := 0; i < 20; i++ {
@@ -371,35 +351,37 @@ func TestContainerInheritedThroughTable(t *testing.T) {
 	}
 }
 
-// fakeDirTree makes <root>/<tid>/{fd/N, fdinfo/N, cwd} as plain files/dirs and fakes readlink and st_dev.
-func fakeDirTree(t *testing.T, root string, tid int, fds map[int]string, isDir map[int]bool, cwd string, devOf map[string]uint32) {
+// fakeDirTree makes <root>/<tid>/{fd/N, fdinfo/N, cwd} as plain files/dirs and fakes readlink; devOf by fd number,
+// or cwd. Nothing below fd or cwd can be stat'ed: only /proc may be asked.
+func fakeDirTree(t *testing.T, root string, tid int, fds map[int]string, isDir map[int]bool, cwd string, devOf map[string]uint32, inos ...map[int]int) {
 	t.Helper()
 	base := filepath.Join(root, strconv.Itoa(tid))
 	os.MkdirAll(filepath.Join(base, "fd"), 0o755)
 	os.MkdirAll(filepath.Join(base, "fdinfo"), 0o755)
-	os.MkdirAll(filepath.Join(base, "cwd"), 0o755)
+	mounts := fmt.Sprintf("1 0 %d:%d / %s rw - xfs /dev/x rw\n", devOf["cwd"]>>20, devOf["cwd"]&0xfffff, cwd)
 	links := map[string]string{filepath.Join(base, "cwd"): cwd}
 	for n, target := range fds {
 		s := strconv.Itoa(n)
 		os.WriteFile(filepath.Join(base, "fd", s), nil, 0o644)
-		fl := "0100000"
+		ino, fl := 1, "0100000"
+		if len(inos) > 0 {
+			ino = inos[0][n]
+		}
 		if isDir[n] {
 			fl = "02200000"
 		}
-		os.WriteFile(filepath.Join(base, "fdinfo", s), []byte("pos:\t0\nflags:\t"+fl+"\nmnt_id:\t5\n"), 0o644)
+		os.WriteFile(filepath.Join(base, "fdinfo", s), []byte("pos:\t0\nflags:\t"+fl+fmt.Sprintf("\nmnt_id:\t%d\nino:\t%d\n", 100+n, ino)), 0o644)
+		mounts += fmt.Sprintf("%d 0 %d:%d / /m%d rw - xfs /dev/x rw\n", 100+n, devOf[s]>>20, devOf[s]&0xfffff, n)
 		links[filepath.Join(base, "fd", s)] = target
 	}
-	oldL, oldD := readLink, devInoOf
-	t.Cleanup(func() { readLink, devInoOf = oldL, oldD })
+	os.WriteFile(filepath.Join(base, "mountinfo"), []byte(mounts), 0o644)
+	oldL := readLink
+	t.Cleanup(func() { readLink = oldL })
 	readLink = func(p string) (string, error) {
 		if v, ok := links[p]; ok {
 			return v, nil
 		}
 		return "", os.ErrNotExist
-	}
-	devInoOf = func(fi os.FileInfo) (uint32, uint64, bool) {
-		n, ok := devOf[fi.Name()]
-		return n, 1, ok
 	}
 }
 

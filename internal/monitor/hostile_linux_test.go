@@ -1,0 +1,73 @@
+package monitor
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"spinuptracer/internal/attrib"
+)
+
+// What a container with access to appdata could put in place of the history.
+func TestHostileHistory(t *testing.T) {
+	d := t.TempDir()
+	p := filepath.Join(d, "state.json")
+	load := func(what string) {
+		t.Helper()
+		done := make(chan error, 1)
+		go func() { _, err := DirStore(d).Load(); done <- err }()
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Errorf("%s: read", what)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: hangs", what)
+		}
+		os.Remove(p)
+	}
+	syscall.Mkfifo(p, 0o600)
+	load("pipe")
+	os.Symlink("/dev/zero", p)
+	load("link")
+	os.WriteFile(p, nil, 0o600)
+	os.Truncate(p, maxState+1)
+	load("huge")
+
+	l := filepath.Join(d, "link")
+	os.Symlink("/mnt/user", l)
+	os.MkdirAll("/mnt/user", 0o755)
+	if err := DirStore(l).Save([]byte("{}")); err == nil || !strings.Contains(err.Error(), "array") {
+		t.Errorf("a link to the array: %v", err)
+	}
+}
+
+func TestInsaneHistory(t *testing.T) {
+	s := &badStore{data: []byte(`{"transitions":[{"t":1000,"disk":"disk1","to":"asleep"},{"t":1e300,"disk":"disk1","to":"awake"},{"t":-5,"disk":"disk1","to":"awake"}],
+"wakes":[{"id":1,"t":1e300,"disk":"disk1"},{"id":2,"t":1500,"disk":"disk1"}],"notes":[{"t0":0,"t1":1e18}],
+"busy":{"disk1":{"from":-9223372036854775808,"pct":"AQID"},"disk2":null},
+"uses":{"disk1":{"a":[[-9223372036854775808,9223372036854775807]],"b":[[5,9],[9,5]],"c":[]},"disk2":null},"uses_from":1e300,"last_seen":1e300,"wake_seq":9223372036854775807}`)}
+	m := New(Options{DataDir: "/x", Store: s, Defer: -1})
+	if len(m.transitions) != 1 || len(m.wakes) != 1 || len(m.notes) != 0 || len(m.busy) != 0 || m.wakeSeq != 1<<40 || m.lastSeen != 1000 ||
+		len(m.uses.spans["disk1"]) != 1 || len(m.uses.spans["disk1"]["b"]) != 1 {
+		t.Errorf("%+v %+v %+v %+v %v %v %+v", m.transitions, m.wakes, m.notes, m.busy, m.wakeSeq, m.lastSeen, m.uses.spans)
+	}
+	for _, u := range []string{"state", "stats", "timeline", "culprits", "advice", "wakes"} {
+		if c, _, b := m.Serve("GET", "/api/"+u, nil); c != 200 {
+			t.Errorf("%s: %d %s", u, c, b)
+		}
+	}
+}
+
+func TestExecsAreCapped(t *testing.T) {
+	m := New(Options{Store: &badStore{}, Defer: -1})
+	for i := 0; i < 3*maxExecs; i++ {
+		m.OnExec(attrib.ExecRec{T: float64(i), Exe: "/bin/x"})
+	}
+	if n := len(m.execs); n > maxExecs || m.execs[n-1].T != 3*maxExecs-1 {
+		t.Errorf("%d", n)
+	}
+}

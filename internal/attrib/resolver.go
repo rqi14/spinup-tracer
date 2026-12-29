@@ -1,6 +1,7 @@
 package attrib
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net"
@@ -27,7 +28,10 @@ const (
 	mapCap         = 4096
 	maxScansPerSec = 5
 	maxFDs         = 4096
-	pfKthread      = 0x00200000 // PF_KTHREAD in /proc/<tid>/stat flags
+	maxDirFDs      = 16384                  // the newest ones matter there, and they come last
+	maxProcRead    = 4096                   // of a file in /proc: a program can make its own command line gigabytes long
+	maxMaskTime    = 100 * time.Millisecond // per second
+	pfKthread      = 0x00200000             // PF_KTHREAD in /proc/<tid>/stat flags
 )
 
 type procEnt struct {
@@ -92,7 +96,7 @@ type ProcResolver struct {
 	ancs       map[int]ancProc
 	ssh        map[int]sshEnt // sshd session pid -> client, see ssh.go
 	readlink   func(string) (string, error)
-	readFile   func(string) ([]byte, error) // os.ReadFile; tests count calls
+	readFile   func(string) ([]byte, error) // readProc; tests count calls
 	mounts     map[uint32]string            // see SetMounts
 	scanSec    int64
 	scans      int
@@ -112,7 +116,7 @@ func NewProcResolver(procRoot, dockerSock string) *ProcResolver {
 		chains:   map[ancKey]ancEnt{},
 		ancs:     map[int]ancProc{},
 		readlink: os.Readlink,
-		readFile: os.ReadFile,
+		readFile: readProc,
 	}
 	r.ops = localOps{r}
 	return r
@@ -198,6 +202,18 @@ func (r *ProcResolver) Lookup(tid int, comm string) Proc {
 	return p
 }
 
+// readProc reads the beginning of a file in /proc.
+func readProc(name string) ([]byte, error) { return readMax(name, maxProcRead) }
+
+func readMax(name string, max int64) ([]byte, error) {
+	f, err := os.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, max))
+}
+
 func trunc(s string, n int) string {
 	if len(s) > n {
 		s = strings.ToValidUTF8(s[:n], "")
@@ -209,29 +225,41 @@ func trunc(s string, n int) string {
 var (
 	cmdMu    sync.Mutex
 	cmdCache = map[string]string{}
+	maskSec  int64
+	maskTime time.Duration // spent in this second
 )
 
 // cmdString turns /proc/<pid>/cmdline into text, with passwords masked. Every recorded command line comes from here.
 func cmdString(raw []byte) string {
 	cmdMu.Lock()
 	s, ok := cmdCache[string(raw)]
+	if sec := time.Now().Unix(); sec != maskSec {
+		maskSec, maskTime = sec, 0
+	}
+	busy := maskTime > maxMaskTime
 	cmdMu.Unlock()
 	if ok {
 		return s
 	}
 	key := string(raw)
-	if len(raw) > 2000 { // longer than what is kept: a secret cut in half may not be recognized
-		raw = raw[:2000]
+	if len(raw) > 1000 { // longer than what is kept: a secret cut in half may not be recognized
+		raw = raw[:1000]
 	}
-	s = trunc(strings.ToValidUTF8(strings.TrimSpace(maskArgs(strings.TrimRight(string(raw), "\x00"))), ""), 400)
-	if len(key) <= 4096 {
-		cmdMu.Lock()
-		if len(cmdCache) >= 256 {
-			clear(cmdCache)
+	if busy && needsMask(string(raw)) { // a flood of programs, each with another command line: only the name
+		if i := bytes.IndexAny(raw, "\x00 "); i >= 0 {
+			raw = raw[:i]
 		}
-		cmdCache[key] = s
-		cmdMu.Unlock()
+		return trunc(strings.ToValidUTF8(string(raw), "")+" …", 400)
 	}
+	t0 := time.Now()
+	s = trunc(strings.ToValidUTF8(strings.TrimSpace(maskArgs(strings.TrimRight(string(raw), "\x00"))), ""), 400)
+	cmdMu.Lock()
+	maskTime += time.Since(t0)
+	if len(cmdCache) >= 256 {
+		clear(cmdCache)
+	}
+	cmdCache[key] = s
+	cmdMu.Unlock()
 	return s
 }
 
@@ -619,6 +647,49 @@ func (r *ProcResolver) fetchNames() map[string]string {
 // every btrfs subvolume has a device number of its own. Call it before use.
 func (r *ProcResolver) SetMounts(m map[uint32]string) { r.mounts = m }
 
+// mountTab is where the file systems are mounted, as one process sees them.
+type mountTab struct {
+	byID map[string]uint32 // mount id, as in fdinfo -> device
+	dirs map[string]uint32
+}
+
+// mountsOf reads the mount table of a process. With it, what fdinfo says about an open file is enough to tell which disk
+// it is on. A stat would ask the file system: a FUSE or network file system that does not answer would hang us, and the
+// user share could wake another disk to answer.
+func (r *ProcResolver) mountsOf(tid int) mountTab {
+	t := mountTab{map[string]uint32{}, map[string]uint32{}}
+	b, _ := readMax(filepath.Join(r.root, strconv.Itoa(tid), "mountinfo"), 1<<20)
+	oct := strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
+	for _, l := range strings.Split(string(b), "\n") {
+		f := strings.Fields(l) // id parent major:minor root mountpoint
+		if len(f) < 5 {
+			continue
+		}
+		ma, mi, _ := strings.Cut(f[2], ":")
+		major, e1 := strconv.ParseUint(ma, 10, 12)
+		minor, e2 := strconv.ParseUint(mi, 10, 20)
+		if e1 == nil && e2 == nil {
+			dev := uint32(major<<20 | minor)
+			t.byID[f[0]], t.dirs[oct.Replace(f[4])] = dev, dev
+		}
+	}
+	return t
+}
+
+// ofPath returns the device of the closest mount point above p, 0 if unknown.
+func (t mountTab) ofPath(p string) uint32 {
+	for {
+		if d, ok := t.dirs[p]; ok {
+			return d
+		}
+		i := strings.LastIndexByte(p, '/')
+		if i < 0 || p == "/" {
+			return 0
+		}
+		p = p[:max(i, 1)]
+	}
+}
+
 // onDev reports whether a file with device number d, open under the name target, lives on block device dev.
 // mount is where dev is mounted if its files do not report it (SetMounts), else "".
 func onDev(d, dev uint32, target, mount string) bool {
@@ -629,7 +700,7 @@ func onDev(d, dev uint32, target, mount string) bool {
 }
 
 // PathOf finds the path of (dev, ino) among the open fds of a FUSE server process, best effort.
-// stat() through /proc/<tid>/fd/N reaches the open inode without a path walk, so no disk I/O.
+// Only /proc is read, never the file, so no disk I/O.
 // /proc/<tid>/fd of a thread shows the shared fd table, so the tgid is not needed.
 // Results, including misses, are cached; the number of scans per second is capped.
 func (r *ProcResolver) PathOf(serverTID int, dev uint32, ino uint64) string {
@@ -666,36 +737,38 @@ func (r *ProcResolver) scanBudget(now time.Time) bool {
 	return r.scans <= maxScansPerSec
 }
 
-func (r *ProcResolver) scanFDs(tid int, dev uint32, ino uint64, mount string) string {
-	dir := filepath.Join(r.root, strconv.Itoa(tid), "fd")
-	ents, err := os.ReadDir(dir)
+// fdNames lists the first max entries of an fd directory; the kernel gives them in ascending order.
+func fdNames(dir string, max int) []string {
+	f, err := os.Open(dir)
 	if err != nil {
-		return ""
+		return nil
 	}
-	for i, e := range ents {
-		if i >= maxFDs {
-			break
-		}
-		p := filepath.Join(dir, e.Name())
-		fi, err := os.Stat(p)
-		if err != nil {
+	defer f.Close()
+	names, _ := f.Readdirnames(max)
+	return names
+}
+
+func (r *ProcResolver) scanFDs(tid int, dev uint32, ino uint64, mount string) string {
+	base := filepath.Join(r.root, strconv.Itoa(tid))
+	var mnts mountTab
+	want := strconv.FormatUint(ino, 10)
+	for _, n := range fdNames(filepath.Join(base, "fd"), maxFDs) {
+		target, err := readLink(filepath.Join(base, "fd", n))
+		if err != nil || !strings.HasPrefix(target, "/") { // a socket, a pipe
 			continue
 		}
-		if d, n, ok := devInoOf(fi); ok && n == ino {
-			if t, err := os.Readlink(p); err == nil && onDev(d, dev, t, mount) {
-				return t
-			}
+		fi := readFdinfo(filepath.Join(base, "fdinfo", n))
+		if fi.ino != want {
+			continue
+		}
+		if mnts.byID == nil {
+			mnts = r.mountsOf(tid)
+		}
+		if onDev(mnts.byID[fi.mnt], dev, target, mount) {
+			return target
 		}
 	}
 	return ""
-}
-
-// kernelDev converts a userspace st_dev (glibc/new_encode_dev layout) to the kernel-internal
-// major<<20|minor used by trace events.
-func kernelDev(st uint64) uint32 {
-	major := (st >> 8) & 0xfff
-	minor := (st & 0xff) | ((st >> 12) & 0xfff00)
-	return uint32(major<<20 | minor)
 }
 
 var readLink = os.Readlink // tests replace it: symlinks need privileges on Windows
@@ -704,26 +777,37 @@ func inUserShare(p string) bool { return p == "/mnt/user" || strings.HasPrefix(p
 
 const oDirectory = 0o200000 // x86_64
 
-// isDirFD reports whether the fd was opened with O_DIRECTORY, from fdinfo: no stat, so no FUSE round trip.
-func isDirFD(info string) bool {
-	b, err := os.ReadFile(info)
+// fdinfo is what the kernel says about an open file by itself, without asking its file system.
+type fdinfo struct {
+	dir      bool // opened with O_DIRECTORY
+	mnt, ino string
+}
+
+func readFdinfo(name string) (fi fdinfo) {
+	b, err := readProc(name)
 	if err != nil {
-		return false
+		return
 	}
 	for _, l := range strings.Split(string(b), "\n") {
-		if v, ok := strings.CutPrefix(l, "flags:"); ok {
-			n, err := strconv.ParseUint(strings.TrimSpace(v), 8, 64)
-			return err == nil && n&oDirectory != 0
+		k, v, _ := strings.Cut(l, ":")
+		v = strings.TrimSpace(v)
+		switch k {
+		case "flags":
+			n, err := strconv.ParseUint(v, 8, 64)
+			fi.dir = err == nil && n&oDirectory != 0
+		case "mnt_id":
+			fi.mnt = v
+		case "ino":
+			fi.ino = v
 		}
 	}
-	return false
+	return
 }
 
 // DirOf names the directory a task is reading right now: the highest-numbered directory fd (the most
 // recently opened), else the cwd. dev != 0: the directory must live on that device (a direct scan of a disk);
 // dev == 0: it must be under /mnt/user (a client of the user share, whose server thread touches the disk).
-// Fds under /mnt/user are never stat'ed in the first mode, and none are in the second: a stat on a FUSE
-// file can turn into a request to the very disk that is spinning up. Cached for a few seconds.
+// No file is ever stat'ed (see mountsOf). Cached for a few seconds.
 func (r *ProcResolver) DirOf(tid int, dev uint32) string {
 	now := r.now()
 	k := dirKey{tid, dev}
@@ -751,24 +835,16 @@ func (r *ProcResolver) DirOf(tid int, dev uint32) string {
 
 func (r *ProcResolver) scanDirs(tid int, dev uint32, mount string) string {
 	base := filepath.Join(r.root, strconv.Itoa(tid))
-	ok := func(link, target string) bool {
-		if inUserShare(target) != (dev == 0) {
-			return false
-		}
-		if dev == 0 {
-			return true
-		}
-		fi, err := os.Stat(link)
-		if err != nil {
-			return false
-		}
-		d, _, ok := devInoOf(fi)
-		return ok && onDev(d, dev, target, mount)
+	var mnts mountTab
+	if dev != 0 {
+		mnts = r.mountsOf(tid)
 	}
-	ents, _ := os.ReadDir(filepath.Join(base, "fd"))
+	ok := func(target string, on uint32) bool {
+		return inUserShare(target) == (dev == 0) && (dev == 0 || onDev(on, dev, target, mount))
+	}
 	var fds []int
-	for _, e := range ents {
-		if n, err := strconv.Atoi(e.Name()); err == nil {
+	for _, e := range fdNames(filepath.Join(base, "fd"), maxDirFDs) {
+		if n, err := strconv.Atoi(e); err == nil {
 			fds = append(fds, n)
 		}
 	}
@@ -778,15 +854,15 @@ func (r *ProcResolver) scanDirs(tid int, dev uint32, mount string) string {
 	}
 	for _, n := range fds {
 		s := strconv.Itoa(n)
-		link := filepath.Join(base, "fd", s)
-		target, err := readLink(link)
-		if err != nil || !isDirFD(filepath.Join(base, "fdinfo", s)) || !ok(link, target) {
+		target, err := readLink(filepath.Join(base, "fd", s))
+		if err != nil || !strings.HasPrefix(target, "/") {
 			continue
 		}
-		return target
+		if fi := readFdinfo(filepath.Join(base, "fdinfo", s)); fi.dir && ok(target, mnts.byID[fi.mnt]) {
+			return target
+		}
 	}
-	link := filepath.Join(base, "cwd")
-	if target, err := readLink(link); err == nil && ok(link, target) {
+	if target, err := readLink(filepath.Join(base, "cwd")); err == nil && ok(target, mnts.ofPath(target)) {
 		return target
 	}
 	return ""

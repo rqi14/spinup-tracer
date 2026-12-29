@@ -49,6 +49,10 @@ func (r *ProcResolver) sshRemote(pid, ppid int, user string) string {
 		r.mu.Unlock()
 		return e.remote
 	}
+	if !r.scanBudget(now) { // any program can call itself "sshd: a@b"
+		r.mu.Unlock()
+		return ""
+	}
 	r.mu.Unlock()
 	remote := ""
 	if addr := r.ops.SSHAddr(pid, ppid); addr != "" {
@@ -89,16 +93,9 @@ func (r *ProcResolver) sshClientAddr(pid, ppid int) string {
 // socketInodes lists the socket inodes held in the fd table of pid.
 func (r *ProcResolver) socketInodes(pid int) []string {
 	dir := filepath.Join(r.root, strconv.Itoa(pid), "fd")
-	ents, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
 	var out []string
-	for i, e := range ents {
-		if i >= maxFDs {
-			break
-		}
-		t, err := r.readlink(filepath.Join(dir, e.Name()))
+	for _, n := range fdNames(dir, maxFDs) {
+		t, err := r.readlink(filepath.Join(dir, n))
 		if err != nil {
 			continue
 		}

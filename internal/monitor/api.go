@@ -63,7 +63,8 @@ func (m *Monitor) stateJSON() map[string]any {
 	}
 	var pu *float64
 	if paused {
-		pu = &m.pausedUntil
+		until := m.pausedUntil // a copy: the caller reads it without the lock
+		pu = &until
 	}
 	cpuPct, perSec := m.usage.rates()
 	return map[string]any{

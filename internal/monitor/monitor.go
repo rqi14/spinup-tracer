@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,6 +30,8 @@ const (
 	maxNotes       = 500
 	ringSeconds    = 180 // how long Access/ExecRec stay in memory (covers window + dirty look-back + defer)
 	maxAccesses    = 100000
+	maxExecs       = 20000
+	maxTime        = 4.2e9 // 2103
 	saveEvery      = 3600
 )
 
@@ -543,6 +546,9 @@ func (m *Monitor) OnExec(e attrib.ExecRec) {
 	e.Exe = exe
 	m.mu.Lock()
 	m.events++
+	if len(m.execs) >= maxExecs {
+		m.execs = dropFront(m.execs, maxExecs/2)
+	}
 	m.execs = append(m.execs, e)
 	m.mu.Unlock()
 }
@@ -820,6 +826,43 @@ type stateFile struct {
 	Masked   bool    `json:"masked"` // written by a version that masks passwords
 }
 
+// sane removes what no version writes. Others can often write to appdata, and a time far in the future would keep loops
+// over days busy for ever.
+func (s *stateFile) sane() {
+	ok := func(ts ...float64) bool {
+		for _, t := range ts {
+			if !(t >= 0 && t < maxTime) {
+				return false
+			}
+		}
+		return true
+	}
+	s.Transitions = slices.DeleteFunc(s.Transitions, func(t Transition) bool { return !ok(t.T, t.GapFrom) })
+	s.Wakes = slices.DeleteFunc(s.Wakes, func(w Wake) bool { return !ok(w.T) })
+	s.Notes = slices.DeleteFunc(s.Notes, func(n Note) bool { return !ok(n.T0, n.T1) })
+	for n, l := range s.Busy {
+		if l == nil || len(l.Pct) > busyKeep || !ok(float64(l.From)*busyStep) {
+			delete(s.Busy, n)
+		}
+	}
+	for _, by := range s.Uses {
+		for k, v := range by {
+			if v = slices.DeleteFunc(v, func(p span) bool { return !ok(float64(p[0]), float64(p[1])) || p[1] < p[0] }); len(v) == 0 {
+				delete(by, k)
+			} else {
+				by[k] = v
+			}
+		}
+	}
+	if !ok(s.UsesFrom) {
+		s.UsesFrom = 0
+	}
+	if !ok(s.LastSeen) {
+		s.LastSeen = 0
+	}
+	s.WakeSeq = min(max(s.WakeSeq, 0), 1<<40)
+}
+
 func (m *Monitor) load() {
 	p := filepath.Join(m.o.DataDir, "state.json")
 	b, err := m.o.Store.Load()
@@ -838,6 +881,7 @@ func (m *Monitor) load() {
 		_ = m.o.Store.Corrupt()
 		return
 	}
+	s.sane()
 	m.transitions, m.wakes, m.notes, m.wakeSeq = s.Transitions, s.Wakes, s.Notes, s.WakeSeq
 	for i := range m.wakes {
 		w := &m.wakes[i]
@@ -851,16 +895,9 @@ func (m *Monitor) load() {
 		}
 	}
 	for n, l := range s.Busy {
-		if l != nil && len(l.Pct) <= busyKeep {
-			m.busy[n] = l
-		}
+		m.busy[n] = l
 	}
 	for n, by := range s.Uses {
-		for k, v := range by {
-			if len(v) == 0 {
-				delete(by, k)
-			}
-		}
 		if by != nil {
 			m.uses.spans[n] = by
 		}

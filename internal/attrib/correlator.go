@@ -8,6 +8,8 @@ const (
 	idleThread     = 600.0 // forget server-thread state after this long without events
 	lastFileWindow = 2.0   // direct reader: block event attaches to the file event this recent
 	unknownComm    = "<...>"
+	maxPend        = 2000   // disk-side events kept per request: a FUSE request moves 1 MB at most
+	maxSends       = 100000 // ends that never show up, when events are lost
 )
 
 type key struct {
@@ -182,6 +184,9 @@ func (c *Correlator) Stats() (sends, pending int) { return len(c.sends), c.npend
 func (c *Correlator) Feed(ev trace.Event) (acc []Access, exec *ExecRec) {
 	switch ev.Kind {
 	case trace.KindFuseSend:
+		if len(c.sends) >= maxSends {
+			clear(c.sends)
+		}
 		c.sends[key{ev.Conn, ev.Req}] = send{ev.TID, ev.Comm, ev.Op, ev.T, ev.Bytes}
 	case trace.KindFuseEnd:
 		return c.end(ev), nil
@@ -228,6 +233,9 @@ func (c *Correlator) disk(ev trace.Event) []Access {
 		}
 		if len(th.pend) == 0 {
 			th.firstT = ev.T
+		}
+		if len(th.pend) >= maxPend { // grouping them takes time that grows with the square
+			return nil
 		}
 		th.pend = append(th.pend, d)
 		c.npend++
