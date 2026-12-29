@@ -1,6 +1,6 @@
 #!/bin/bash
 # Run by the "Record download counts" workflow in a clone of this branch. Adds changed counts to downloads.csv, writes
-# README.md and replaces the only commit of the branch (the history is in the CSV).
+# README.md and commits both. Nothing is committed when no count has changed.
 set -euo pipefail
 api="repos/$GITHUB_REPOSITORY/releases?per_page=100"
 gh api --paginate "$api" \
@@ -12,9 +12,8 @@ awk -F, -v now="$(date -u +%Y-%m-%dT%H:%MZ)" '
 cat ../new.csv
 cat ../new.csv >> downloads.csv
 python3 report.py downloads.csv ../releases.csv > README.md
-git checkout -q --orphan next
 git add -A
-if git diff --cached --quiet origin/stats; then exit 0; fi
+if git diff --cached --quiet; then exit 0; fi
 git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
   commit -qm "Download counts"
-git push -q --force-with-lease=stats origin next:stats
+git push -q origin HEAD:stats
