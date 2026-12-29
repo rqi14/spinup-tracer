@@ -62,8 +62,9 @@ Correlation (`internal/attrib`, streaming, raw events are not kept):
 Process info (`Resolver`): `/proc/<tid>/cmdline`, `/proc/<tid>/cgroup` (docker id → name via `docker.sock`
 `GET /containers/json`, fetched only when an unknown id shows up; `machine-qemu…` → `vm:<name>`). Short-lived
 processes are registered from exec events before they exit.
-Inode → path: only from already-open file descriptors (`stat /proc/<server pid>/fd/*`, compare dev+ino — no path
-walk, no disk I/O). Otherwise the inode number is shown. Never `find` on a disk.
+Inode → path: only from already-open file descriptors: `/proc/<server pid>/fd`, with the inode from `fdinfo` and the device from
+the process's mount table. The files themselves are never stat'ed: a FUSE or network file system that does not answer would
+hang the daemon, and the user share could wake another disk to answer. Otherwise the inode number is shown. Never `find` on a disk.
 
 ## Root cause, not just a process name
 

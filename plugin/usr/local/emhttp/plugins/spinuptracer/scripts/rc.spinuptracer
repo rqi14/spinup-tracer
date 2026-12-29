@@ -54,6 +54,7 @@ do_start() {
 	# Detached: own session, stdin/stdout/stderr off the caller. The output goes straight to a file, never to a
 	# pipe: when the reader of a pipe goes away, the next line written kills the daemon (SIGPIPE).
 	cd / # not in a folder that somebody wants to unmount
+	umask 077
 	setsid "$BIN" </dev/null >>"$LOG" 2>&1 9>&- &
 	echo $! > "$PIDFILE"
 	sleep 0.5
