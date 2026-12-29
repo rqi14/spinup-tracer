@@ -10,6 +10,10 @@ It is one small static daemon on the host, a page under **Tools**, a dashboard t
 
 ![The Spinup Tracer page: disk states, SSD pool activity, timeline, top causes and recent wake-ups (made-up data)](https://raw.githubusercontent.com/rqi14/spinup-tracer/main/docs/screenshot.png)
 
+The tile on the Unraid dashboard shows the last 24 hours of every disk at a glance. Point at a bar to see what kept the disk awake:
+
+<img src="https://raw.githubusercontent.com/rqi14/spinup-tracer/main/docs/dashboard.png" width="528" alt="The dashboard tile: a bar per disk, green while asleep, orange while awake, with a pop-up that names what kept the disk awake (made-up data)">
+
 ## Let your AI agent find the fix
 
 What wakes a disk, or never lets it sleep, is usually a setting: a library scan that runs too often, jobs spread over the night, a log written to the array. If you use an AI agent that can log in to your server, give it this:
