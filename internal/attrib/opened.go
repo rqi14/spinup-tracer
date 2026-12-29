@@ -8,6 +8,9 @@ import (
 // maxOpens is how many of the files opened last are remembered until somebody asks for a name.
 const maxOpens = 512
 
+// maxInoAsks per second: a program that goes through many files makes one request for each.
+const maxInoAsks = 50
+
 type inoKey struct {
 	dir string // where the disk is mounted
 	ino uint64
@@ -35,8 +38,10 @@ func (r *ProcResolver) openedPath(dev uint32, ino uint64) string {
 		return ""
 	}
 	r.mu.Lock()
-	ask := r.opens[max(0, len(r.opens)-maxOpens):]
-	r.opens = nil
+	var ask []string
+	if len(r.opens) > 0 && r.inoAsks.take(r.now(), maxInoAsks) {
+		ask, r.opens = r.opens[max(0, len(r.opens)-maxOpens):], nil
+	}
 	r.mu.Unlock()
 	var got []uint64
 	if len(ask) > 0 {

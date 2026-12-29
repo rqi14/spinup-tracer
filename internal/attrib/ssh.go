@@ -49,7 +49,7 @@ func (r *ProcResolver) sshRemote(pid, ppid int, user string) string {
 		r.mu.Unlock()
 		return e.remote
 	}
-	if !r.sshScans.take(now) { // any program can call itself "sshd: a@b"
+	if !r.sshScans.take(now, maxScansPerSec) { // any program can call itself "sshd: a@b"
 		r.mu.Unlock()
 		return ""
 	}

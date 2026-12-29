@@ -140,7 +140,7 @@ func Serve(conn io.ReadWriter, w *Work) error {
 	defer saves.Wait() // the worker can be gone before its last save is written
 	all := make(chan struct{}, inFlight)
 	slots := map[string]chan struct{}{}
-	for _, op := range []string{"file", "dir", "ssh", "names", "smb", "io", "cron", "load", "save", "corrupt"} {
+	for _, op := range []string{"file", "inodes", "dir", "ssh", "names", "smb", "io", "cron", "load", "save", "corrupt"} {
 		n := atOnce
 		switch op {
 		case "save", "load", "corrupt", "smb", "io":
@@ -162,7 +162,7 @@ func Serve(conn io.ReadWriter, w *Work) error {
 			}
 			return err
 		}
-		if len(q.Mount) > 4096 || q.State != nil && q.Op != "save" {
+		if len(q.Mount) > 4096 || len(q.Paths) > 4096 || q.State != nil && q.Op != "save" {
 			return errors.New("not a request")
 		}
 		slot := slots[q.Op]

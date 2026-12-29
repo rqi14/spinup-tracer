@@ -21,7 +21,7 @@ func work() *Work {
 			}
 			return "/mnt/disk1/<\u00e9>\x01 \xff" + mount
 		},
-		Inodes:      func(p []string) []uint64 { return make([]uint64, len(p)) },
+		Inodes:      func(p []string) []uint64 { return []uint64{uint64(len(p)), 1 << 60} },
 		ReadDir:     func(tid int, dev uint32, mount string) string { return "/dir" },
 		SSHAddr:     func(pid, ppid int) string { return "192.0.2.9" },
 		DockerNames: func() map[string]string { return map[string]string{"a": "b"} },
@@ -50,6 +50,9 @@ func TestAllOperations(t *testing.T) {
 	c, _, _, _ := pair(t, w)
 	if s := c.OpenFile(1, 2, 3, "/m"); !strings.HasPrefix(s, "/mnt/disk1/<\u00e9>\x01 ") || !strings.HasSuffix(s, "/m") {
 		t.Errorf("%q", s)
+	}
+	if n := c.Inodes([]string{"a", "b"}); len(n) != 2 || n[0] != 2 || n[1] != 1<<60 {
+		t.Errorf("%v", n)
 	}
 	if c.ReadDir(1, 2, "") != "/dir" || c.SSHAddr(1, 2) != "192.0.2.9" || c.DockerNames()["a"] != "b" || c.Cron()[0] != "x" {
 		t.Error("wrong answer")

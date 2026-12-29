@@ -107,6 +107,7 @@ type ProcResolver struct {
 	inos       map[inoKey]pathEnt
 	scans      budget
 	sshScans   budget
+	inoAsks    budget
 }
 
 func NewProcResolver(procRoot, dockerSock string) *ProcResolver {
@@ -775,14 +776,15 @@ func (r *ProcResolver) PathOf(serverTID int, dev uint32, ino uint64) string {
 		r.mu.Unlock()
 		return e.path
 	}
-	if !r.scans.take(now) {
-		r.mu.Unlock()
-		return ""
-	}
 	r.mu.Unlock()
-
 	p := r.openedPath(dev, ino)
 	if p == "" {
+		r.mu.Lock()
+		ok := r.scans.take(now, maxScansPerSec)
+		r.mu.Unlock()
+		if !ok {
+			return ""
+		}
 		p = r.ops.OpenFile(serverTID, dev, ino, r.mounts[dev])
 	}
 
@@ -801,12 +803,12 @@ type budget struct {
 	n   int
 }
 
-func (b *budget) take(now time.Time) bool {
+func (b *budget) take(now time.Time, max int) bool {
 	if sec := now.Unix(); sec != b.sec {
 		b.sec, b.n = sec, 0
 	}
 	b.n++
-	return b.n <= maxScansPerSec
+	return b.n <= max
 }
 
 // fdNames lists the first max entries of an fd directory; the kernel gives them in ascending order.
@@ -888,7 +890,7 @@ func (r *ProcResolver) DirOf(tid int, dev uint32) string {
 		r.mu.Unlock()
 		return e.path
 	}
-	if !r.scans.take(now) {
+	if !r.scans.take(now, maxScansPerSec) {
 		r.mu.Unlock()
 		return ""
 	}
