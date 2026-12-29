@@ -176,10 +176,10 @@ Culprit kinds: `user-share` (a process reached the disk through a user share), `
 
 Reading the kernel's trace events needs root, but working on them does not. The plugin therefore runs as two processes:
 
-- a small **helper** keeps root. It takes no text from users. It answers a fixed list of questions from the other process (the path of a file that is open, the docker container names, the address of an SSH login, the schedules, the SMB clients) and keeps the history file. There is no request to run a command or to read or write a file of the caller's choice.
-- the **worker** does everything else: it parses the trace events, attributes them and answers the page. It opens the trace files, then gives up root for good (own user id, no capabilities, `no_new_privs`), and the disks, pools, the flash drive and docker's data are not mounted in its view of the system.
+- a small **helper** keeps root. It takes no text from users. It answers a fixed list of questions from the other process (the path of a file that is open, the docker container names, the address of an SSH login, the schedules, the SMB clients) and keeps the history file. There is no request to run a command or to read or write a file of the caller's choice. The history is only read and written in the data directory itself, which must not be a link.
+- the **worker** does everything else: it parses the trace events, attributes them and answers the page. It opens the trace files, then gives up root for good (own user id, no capabilities, `no_new_privs`, no network). The disks, pools, the flash drive, docker's data and the sockets of other services are not in its view of the system.
 
-If the worker cannot give up root on some system, the plugin still works, in the way it did before, and the page says so. The page is behind the login of the Unraid web UI; the plugin opens no network port.
+If the worker cannot give up all of this on some system, the plugin still works and the page says so. The page is behind the login of the Unraid web UI; the plugin opens no network port.
 
 ## Overhead
 

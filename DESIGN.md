@@ -158,18 +158,24 @@ unix socket `/var/run/spinuptracer.sock` (0600), no TCP. The API is served by a 
 The started process is the helper: it keeps root, its pid is the one in the pid file, and it starts the same binary again
 as the worker, joined by a socket pair (length-prefixed JSON, `internal/helper`).
 
-- Worker start (`cmd/spinuptracerd/isolate_linux.go`): own mount namespace; opens the trace files and the API socket as
+- The helper mounts tracefs if it is not mounted yet. If the worker did, nobody outside could see the mount, and tracing
+  could not be switched off after a stop.
+- Worker start (`cmd/spinuptracerd/isolate_linux.go`): own process id, network, IPC and mount namespaces (everything it
+  starts ends with it), only `PATH`, `TZ` and `ST_*` in the environment; opens the trace files and the API socket as
   root; self-test; detaches every mount that is not a memory or kernel file system (except `/usr`, `/lib`) and everything
-  below `/mnt`, `/boot` and docker's and libvirt's directories; then uid/gid 62619, no groups, no capabilities,
+  below `/mnt`, `/boot`, `/run` and docker's and libvirt's directories; then uid/gid 62619, no groups, no capabilities,
   `no_new_privs`, and checks the result in `/proc/self/status`. Not `nobody`: containers run as that user and could signal
   or trace the worker. The mounts have to go because a mount kept in this namespace keeps its disk busy after the server
   unmounts it, and Unraid's mounts do not propagate.
 - Helper operations are fixed: path of an open file, listed directory, SSH origin, docker names, `smbstatus`, I/O counters,
   schedules, load / save / set aside the history. None takes a command, or a path to read or write. At most 4 of a kind at a
-  time (1 for saving, `smbstatus` and I/O counters); a panic in one is an error answer.
+  time (1 for the history, `smbstatus` and I/O counters) and 32 answers in all, until they are read; a panic in one is an error answer.
 - Either process ends when the other does. The helper then removes the socket and the trace instance; if it was killed
   itself, the next start does.
-- If the worker cannot be isolated it runs with root as before, and `isolation` in `/api/state` says why (the page shows it).
+- What is not possible on a system is left out, and `isolation` in `/api/state` says what (the page shows it).
+- The history (`internal/monitor/store.go`): others can often write to appdata, so the directory must not be a link, only a
+  regular file of a sane size is read, and nothing is written below `/mnt` when the pool is not mounted. If the history
+  cannot be read or set aside, it is not overwritten either; `history_error` says why.
 
 | | |
 |---|---|

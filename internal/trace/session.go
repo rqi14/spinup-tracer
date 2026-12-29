@@ -88,9 +88,24 @@ type Session struct {
 	missed  uint64 // events the kernel flagged as lost on pages we read
 }
 
+const defaultRoot = "/sys/kernel/tracing"
+
+// Mount mounts tracefs if it is not. The process that calls Remove later has to do it: a mount made by the worker shows
+// only there, and tracing would stay on for ever after a stop.
+func Mount() error { return mounted(defaultRoot) }
+
+func mounted(root string) error {
+	if _, err := os.Stat(filepath.Join(root, "tracing_on")); err != nil {
+		if err := mountTracefs(root); err != nil {
+			return fmt.Errorf("trace: tracefs not available at %s: %w", root, err)
+		}
+	}
+	return nil
+}
+
 func Open(cfg Config) (*Session, error) {
 	if cfg.Root == "" {
-		cfg.Root = "/sys/kernel/tracing"
+		cfg.Root = defaultRoot
 	}
 	if cfg.Instance == "" {
 		cfg.Instance = "spinuptracer"
@@ -101,10 +116,8 @@ func Open(cfg Config) (*Session, error) {
 	if cfg.uptime == nil {
 		cfg.uptime = readUptime
 	}
-	if _, err := os.Stat(filepath.Join(cfg.Root, "tracing_on")); err != nil {
-		if err := mountTracefs(cfg.Root); err != nil {
-			return nil, fmt.Errorf("trace: tracefs not available at %s: %w", cfg.Root, err)
-		}
+	if err := mounted(cfg.Root); err != nil {
+		return nil, err
 	}
 	s := &Session{
 		inst:   filepath.Join(cfg.Root, "instances", cfg.Instance),
@@ -460,11 +473,14 @@ func (s *Session) Close() error {
 }
 
 // Dir is where the kernel keeps an instance.
-func Dir(instance string) string { return filepath.Join("/sys/kernel/tracing/instances", instance) }
+func Dir(instance string) string { return filepath.Join(defaultRoot, "instances", instance) }
 
 // Remove switches an instance off and deletes it, with its buffers. No error when there is none.
 func Remove(dir string) error {
 	if _, err := os.Stat(dir); os.IsNotExist(err) {
+		if _, err := os.Stat(filepath.Dir(dir)); err != nil { // tracefs is not there: nothing can be said
+			return err
+		}
 		return nil
 	}
 	_ = os.WriteFile(filepath.Join(dir, "tracing_on"), []byte("0"), 0o644)

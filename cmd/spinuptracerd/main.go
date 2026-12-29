@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net"
 	"os"
@@ -51,6 +52,7 @@ func workerMain() {
 		}
 	}
 	mountErr := ownMounts()
+	_ = os.WriteFile("/proc/self/comm", []byte("spinuptracerd"), 0) // it would show up as "exe"
 
 	hc := helper.NewClient(helperConn(), func(err error) {
 		log.Fatalf("spinuptracer: the helper process is gone (%v), stopping", err)
@@ -96,9 +98,13 @@ func workerMain() {
 		mountErr = hideDisks()
 	}
 	keeps(mountErr)
-	keeps(dropRoot())
-	monitor.HelperPID = os.Getppid()
-	log.Printf("spinuptracer: started, pid %d", os.Getpid())
+	if fi, err := os.Stat("/var/local/emhttp/disks.ini"); err == nil && fi.Mode()&4 == 0 {
+		keeps(errors.New("disks.ini is readable by root only"))
+	} else {
+		keeps(dropRoot())
+	}
+	monitor.HelperPID, _ = strconv.Atoi(os.Getenv("ST_HELPER"))
+	log.Print("spinuptracer: started")
 
 	lookback, _ := strconv.Atoi(env("ST_DIRTY_LOOKBACK", "60"))
 	res := attrib.NewProcResolver("/proc", dockerSock)

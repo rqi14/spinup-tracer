@@ -87,7 +87,7 @@ func (m *Monitor) textState(st map[string]any) string {
 	putf(&b, "tracing  %s  lag %.1fs  events %s/s  cpu %.1f%% (60s)  mem %s  lost %d", ok, st["trace_lag_s"].(float64),
 		strings.TrimSuffix(strconv.FormatFloat(st["events_per_s"].(float64), 'f', 1, 64), ".0"), st["cpu_pct"].(float64), mem, st["lost_events"].(uint64))
 	if why, _ := st["isolation"].(string); why != "" {
-		putf(&b, "  still has root: %s", why)
+		putf(&b, "  less isolated: %s", why)
 	}
 	if at, _ := st["lost_at"].(float64); at > 0 {
 		putf(&b, " (last %s)", m.ts(at))

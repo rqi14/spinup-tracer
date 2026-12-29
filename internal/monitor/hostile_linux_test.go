@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"spinuptracer/internal/attrib"
+	"spinuptracer/internal/helper"
 )
 
 // What a container with access to appdata could put in place of the history.
@@ -34,7 +35,7 @@ func TestHostileHistory(t *testing.T) {
 	os.Symlink("/dev/zero", p)
 	load("link")
 	os.WriteFile(p, nil, 0o600)
-	os.Truncate(p, maxState+1)
+	os.Truncate(p, helper.MaxState+1)
 	load("huge")
 
 	l := filepath.Join(d, "link")
@@ -71,3 +72,47 @@ func TestExecsAreCapped(t *testing.T) {
 		t.Errorf("%d", n)
 	}
 }
+
+func TestDataDirIsChecked(t *testing.T) {
+	d := t.TempDir()
+	real, link := filepath.Join(d, "real"), filepath.Join(d, "link")
+	os.Mkdir(real, 0o700)
+	os.Symlink(real, link)
+	if err := DirStore(link).Save([]byte("{}")); err == nil || !strings.Contains(err.Error(), "is a link") {
+		t.Errorf("link: %v", err)
+	}
+	s := DirStore(filepath.Join(real, "new"))
+	if b, err := s.Load(); b != nil || err != nil {
+		t.Errorf("none yet: %q %v", b, err)
+	}
+	if err := s.Save([]byte(`{"a":1}`)); err != nil {
+		t.Error(err)
+	}
+	if b, err := s.Load(); string(b) != `{"a":1}` || err != nil {
+		t.Errorf("%q %v", b, err)
+	}
+	if err := s.Corrupt(); err != nil {
+		t.Error(err)
+	}
+	os.MkdirAll("/mnt/nopool", 0o755)
+	defer os.Remove("/mnt/nopool")
+	s = "/mnt/nopool/appdata/spinuptracer"
+	if err := s.Save(nil); err == nil || !strings.Contains(err.Error(), "not mounted") {
+		t.Errorf("no pool: %v", err)
+	}
+	if _, err := s.Load(); err == nil {
+		t.Error("no pool: a new history would begin")
+	}
+}
+
+func TestCorruptThatFails(t *testing.T) {
+	s := &stuckStore{badStore{data: []byte("{broken")}}
+	m := New(Options{DataDir: "/x", Store: s, Defer: -1})
+	if err := m.Save(); err == nil || s.saved != 0 {
+		t.Error("overwritten", err)
+	}
+}
+
+type stuckStore struct{ badStore }
+
+func (*stuckStore) Corrupt() error { return os.ErrPermission }

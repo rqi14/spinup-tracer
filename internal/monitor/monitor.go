@@ -877,8 +877,12 @@ func (m *Monitor) load() {
 	var s stateFile
 	if err := json.Unmarshal(b, &s); err != nil {
 		// Keep the unreadable file for a human instead of overwriting it with an empty history on the next save.
+		if e := m.o.Store.Corrupt(); e != nil {
+			m.dataDirErr = fmt.Errorf("the history is damaged and could not be set aside, so nothing is saved: %w", e)
+			log.Printf("spinuptracer: %v", m.dataDirErr)
+			return
+		}
 		log.Printf("spinuptracer: %s unreadable (%v); moved to state.json.corrupt", p, err)
-		_ = m.o.Store.Corrupt()
 		return
 	}
 	s.sane()

@@ -56,6 +56,9 @@ func helperMain() int {
 		},
 	}
 
+	if err := trace.Mount(); err != nil {
+		log.Printf("spinuptracer: %v", err) // the worker goes on without
+	}
 	cmd, conn, err := startWorker()
 	if err != nil {
 		log.Printf("spinuptracer: starting the worker: %v", err)
@@ -71,10 +74,18 @@ func helperMain() int {
 	}()
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
+	var late <-chan time.Time
 	for {
 		select {
 		case s := <-sig:
 			_ = cmd.Process.Signal(s)
+			if late == nil {
+				late = time.After(8 * time.Second) // the rc script waits 10
+			}
+			continue
+		case <-late:
+			log.Print("spinuptracer: the worker does not stop, killing it")
+			_ = cmd.Process.Kill()
 			continue
 		case err = <-done:
 		}

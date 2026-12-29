@@ -66,6 +66,9 @@ func sharePool(cfg string) string {
 // MoveDataDir moves the history from old to dir and removes old, and the appdata folder above it, if that leaves them
 // empty. When both hold a history the newer one is used and the other kept as state.json.old.
 func MoveDataDir(old, dir string) {
+	if fi, err := os.Lstat(dir); err == nil && !fi.IsDir() {
+		return // a link
+	}
 	src, dst := filepath.Join(old, "state.json"), filepath.Join(dir, "state.json")
 	from, err := os.Lstat(src)
 	if err == nil && from.Mode().IsRegular() {

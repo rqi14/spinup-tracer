@@ -1,14 +1,15 @@
 package monitor
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"syscall"
-)
 
-const maxState = 40 << 20 // it is under 1 MB on a busy server; the helper sends up to 64 MB, in base64
+	"spinuptracer/internal/helper"
+)
 
 // Store keeps the history, state.json in the data directory.
 type Store interface {
@@ -17,31 +18,57 @@ type Store interface {
 	Corrupt() error // put an unreadable history aside
 }
 
-// DirStore is a data directory that this process can reach.
+// DirStore is a data directory that this process can reach. Others can often write to appdata, so nothing in it is
+// trusted: everything goes through the opened directory, which must not be a link.
 type DirStore string
 
-func (d DirStore) file(name string) string { return filepath.Join(string(d), name) }
-
-// check refuses a directory that is a link to the array.
-func (d DirStore) check() error {
+func (d DirStore) open() (*os.Root, error) {
 	real, err := filepath.EvalSymlinks(string(d))
-	if err != nil {
-		return err
-	}
-	return ValidateDataDir(real)
-}
-
-// readRegular reads the history. Others can often write to appdata: a link is not followed, a pipe not waited for.
-func readRegular(p string) ([]byte, error) {
-	li, err := os.Lstat(p)
 	if err != nil {
 		return nil, err
 	}
-	bad := fmt.Errorf("%s is not a file of a usual size", p)
-	if !li.Mode().IsRegular() || li.Size() > maxState {
+	if err := ValidateDataDir(real); err != nil {
+		return nil, err
+	}
+	li, err := os.Lstat(string(d))
+	if err != nil {
+		return nil, err
+	}
+	r, err := os.OpenRoot(string(d))
+	if err != nil {
+		return nil, err
+	}
+	if fi, err := r.Stat("."); err != nil || !os.SameFile(li, fi) {
+		r.Close()
+		return nil, fmt.Errorf("%s is a link; set the data directory to %s", string(d), real)
+	}
+	return r, nil
+}
+
+const stateName = "state.json"
+
+func (d DirStore) Load() ([]byte, error) {
+	if err := poolMounted(string(d)); err != nil {
+		return nil, err
+	}
+	r, err := d.open()
+	if os.IsNotExist(err) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	li, err := r.Lstat(stateName)
+	if os.IsNotExist(err) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	bad := errors.New(stateName + " is not a file of a usual size")
+	if !li.Mode().IsRegular() || li.Size() > helper.MaxState {
 		return nil, bad
 	}
-	f, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	f, err := r.OpenFile(stateName, os.O_RDONLY|syscall.O_NONBLOCK, 0) // a pipe is not waited for
 	if err != nil {
 		return nil, err
 	}
@@ -49,46 +76,44 @@ func readRegular(p string) ([]byte, error) {
 	if fi, err := f.Stat(); err != nil || !os.SameFile(li, fi) { // exchanged in between
 		return nil, bad
 	}
-	b, err := io.ReadAll(io.LimitReader(f, maxState+1))
-	if err == nil && len(b) > maxState {
+	b, err := io.ReadAll(io.LimitReader(f, helper.MaxState+1))
+	if err == nil && len(b) > helper.MaxState {
 		err = bad
 	}
-	return b, err
-}
-
-func (d DirStore) Load() ([]byte, error) {
-	p := d.file("state.json")
-	b, err := readRegular(p)
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
-	if e := d.check(); e != nil {
-		return nil, e
-	}
-	if fi, e := os.Lstat(p); err == nil && e == nil && fi.Mode().Perm()&0o077 != 0 {
+	if err == nil && li.Mode().Perm()&0o077 != 0 {
 		_ = d.Save(b) // written by a version before 2026.12.26b, readable by others
 	}
 	return b, err
 }
 
 func (d DirStore) Corrupt() error {
-	return os.Rename(d.file("state.json"), d.file("state.json.corrupt"))
+	r, err := d.open()
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	return r.Rename(stateName, stateName+".corrupt")
 }
 
 // Save writes a new file and renames it.
 func (d DirStore) Save(b []byte) error {
+	if err := poolMounted(string(d)); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(string(d), 0o700); err != nil {
 		return err
 	}
-	if err := d.check(); err != nil {
+	r, err := d.open()
+	if err != nil {
 		return err
 	}
-	tmp := d.file("state.json.tmp")
-	// Appdata is often writable by others: never open a file or symlink that is already there.
-	if err := os.Remove(tmp); err != nil && !os.IsNotExist(err) {
+	defer r.Close()
+	const tmp = stateName + ".tmp"
+	// Never open a file or link that is already there.
+	if err := r.Remove(tmp); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := r.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
@@ -99,9 +124,11 @@ func (d DirStore) Save(b []byte) error {
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
-	if err != nil {
-		os.Remove(tmp)
-		return err
+	if err == nil {
+		err = r.Rename(tmp, stateName)
 	}
-	return os.Rename(tmp, d.file("state.json"))
+	if err != nil {
+		_ = r.Remove(tmp)
+	}
+	return err
 }

@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -167,4 +168,61 @@ func FuzzServe(f *testing.F) {
 			io.Writer
 		}{strings.NewReader(string(in)), io.Discard}, work())
 	})
+}
+
+// A worker that never reads its answers must not make the helper pile them up.
+func TestWorkerThatDoesNotRead(t *testing.T) {
+	a, b := net.Pipe()
+	defer b.Close()
+	w := work()
+	var n atomic.Int32
+	w.ReadDir = func(int, uint32, string) string { n.Add(1); return strings.Repeat("x", 1<<16) }
+	go Serve(a, w)
+	b.SetWriteDeadline(time.Now().Add(500 * time.Millisecond))
+	for i := 0; i < 1000; i++ {
+		if writeMsg(b, request{ID: uint64(i), Op: "dir"}) != nil {
+			break
+		}
+	}
+	if n.Load() > inFlight {
+		t.Errorf("%d answers", n.Load())
+	}
+}
+
+func TestStateOnlyWithSave(t *testing.T) {
+	a, b := net.Pipe()
+	defer b.Close()
+	done := make(chan error, 1)
+	go func() { done <- Serve(a, work()) }()
+	go writeMsg(b, request{Op: "dir", State: []byte("x")})
+	if <-done == nil {
+		t.Error("taken")
+	}
+}
+
+// Serve ends only when the last save is written, even if the worker is gone.
+func TestServeWaitsForTheSave(t *testing.T) {
+	a, b := net.Pipe()
+	w := work()
+	started := make(chan struct{})
+	var saved atomic.Bool
+	w.Save = func([]byte) error { close(started); time.Sleep(300 * time.Millisecond); saved.Store(true); return nil }
+	done := make(chan error, 1)
+	go func() { done <- Serve(a, w) }()
+	writeMsg(b, request{Op: "save", State: []byte("x")})
+	<-started
+	b.Close()
+	if <-done; !saved.Load() {
+		t.Error("did not wait")
+	}
+}
+
+func TestHistoryTooLarge(t *testing.T) {
+	c, _, _, _ := pair(t, work())
+	if err := c.Save(make([]byte, MaxState+1)); err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Error(err)
+	}
+	if c.ReadDir(1, 2, "") != "/dir" {
+		t.Error("the helper is gone")
+	}
 }

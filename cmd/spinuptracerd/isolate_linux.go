@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 )
@@ -26,14 +27,33 @@ func startWorker() (*exec.Cmd, *os.File, error) {
 	}
 	ours, theirs := os.NewFile(uintptr(fds[0]), "worker"), os.NewFile(uintptr(fds[1]), "helper")
 	defer theirs.Close()
-	cmd := exec.Command("/proc/self/exe", "worker")
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	cmd.ExtraFiles = []*os.File{theirs}
-	if err := cmd.Start(); err != nil {
-		ours.Close()
-		return nil, nil, err
+	// Whoever started this process may have left files open in it.
+	names, _ := os.ReadDir("/proc/self/fd")
+	for _, n := range names {
+		if fd, err := strconv.Atoi(n.Name()); err == nil && fd > 2 {
+			syscall.CloseOnExec(fd)
+		}
 	}
-	return cmd, ours, nil
+	env := []string{"ST_HELPER=" + strconv.Itoa(os.Getpid())}
+	for _, v := range os.Environ() {
+		if k, _, _ := strings.Cut(v, "="); k == "PATH" || k == "TZ" || strings.HasPrefix(k, "ST_") {
+			env = append(env, v)
+		}
+	}
+	// With process ids of its own, everything it ever starts ends with it. It has no use for a network.
+	for _, flags := range []uintptr{syscall.CLONE_NEWPID | syscall.CLONE_NEWNET | syscall.CLONE_NEWIPC, 0} {
+		cmd := exec.Command("/proc/self/exe", "worker")
+		cmd.Args[0] = "spinuptracerd"
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		cmd.ExtraFiles = []*os.File{theirs}
+		cmd.Env, cmd.Dir = env, "/"
+		cmd.SysProcAttr = &syscall.SysProcAttr{Cloneflags: flags}
+		if err = cmd.Start(); err == nil {
+			return cmd, ours, nil
+		}
+	}
+	ours.Close()
+	return nil, nil, err
 }
 
 func helperConn() *os.File {
@@ -58,8 +78,9 @@ func ownMounts() error {
 	return syscall.Exec("/proc/self/exe", []string{os.Args[0], "worker", "mounts"}, os.Environ())
 }
 
-// kept from the worker's view: every disk and pool, the flash drive, and what is mounted from files on them.
-var hiddenDirs = []string{"/mnt", "/boot", "/var/lib/docker", "/etc/libvirt", "/var/lib/libvirt", "/run/docker", "/var/run/docker"}
+// kept from the worker's view: every disk and pool, the flash drive, what is mounted from files on them, and
+// the sockets of other services.
+var hiddenDirs = []string{"/mnt", "/boot", "/var/lib/docker", "/etc/libvirt", "/var/lib/libvirt", "/run", "/var/run"}
 
 // File systems that are in memory or made up by the kernel. Any other mount (a USB disk, a network share, a ZFS dataset
 // with a mount point of its own) goes too, wherever it is: Unraid does not pass unmounts on to other views, so a mount
@@ -98,25 +119,25 @@ func parseMounts(info string) (out []mount) {
 
 // hideDisks removes them from the view that ownMounts made.
 func hideDisks() error {
-	b, err := os.ReadFile("/proc/self/mountinfo")
-	if err != nil {
-		return err
-	}
-	ms := parseMounts(string(b))
-	for i := len(ms) - 1; i >= 0; i-- { // the last mounted first
-		if ms[i].hide() {
-			_ = syscall.Unmount(ms[i].dir, syscall.MNT_DETACH) // checked below
+	left := ""
+	for range 10 { // again when something else was mounted over it
+		b, err := os.ReadFile("/proc/self/mountinfo")
+		if err != nil {
+			return err
+		}
+		left = ""
+		ms := parseMounts(string(b))
+		for i := len(ms) - 1; i >= 0; i-- { // the last mounted first
+			if ms[i].hide() {
+				left = ms[i].dir
+				_ = syscall.Unmount(left, syscall.MNT_DETACH) // the next round looks
+			}
+		}
+		if left == "" {
+			return nil
 		}
 	}
-	if b, err = os.ReadFile("/proc/self/mountinfo"); err != nil {
-		return err
-	}
-	for _, m := range parseMounts(string(b)) {
-		if m.hide() {
-			return errors.New(m.dir + " is still mounted")
-		}
-	}
-	return nil
+	return errors.New(left + " is still visible")
 }
 
 // dropRoot gives up root for good, in every thread.

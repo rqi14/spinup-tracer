@@ -66,11 +66,16 @@ func (m *Monitor) stateJSON() map[string]any {
 		until := m.pausedUntil // a copy: the caller reads it without the lock
 		pu = &until
 	}
+	hist := "" // why the history is not saved
+	if m.dataDirErr != nil {
+		hist = m.dataDirErr.Error()
+	}
 	cpuPct, perSec := m.usage.rates()
 	return map[string]any{
 		"cpu_pct": cpuPct, "events_per_s": perSec, "lost_events": m.lost, "lost_at": m.lostAt, "rss_kb": rssKB(),
-		"isolation": m.o.Isolation, // why the daemon still has root; "" = it has given it up
-		"now":       now, "uptime_s": int64(now - m.started), "paused": paused, "paused_until": pu,
+		"isolation":     m.o.Isolation, // what could not be given up of root and the disks; "" = nothing is left
+		"history_error": hist,
+		"now":           now, "uptime_s": int64(now - m.started), "paused": paused, "paused_until": pu,
 		"trace_ok": m.traceOK, "trace_lag_s": m.traceLag, "fuse_tracepoints": m.fuseTP,
 		"events": m.events, "disks": disks, "wakes_total": len(m.wakes), "cpu_s": cpuSeconds(),
 	}

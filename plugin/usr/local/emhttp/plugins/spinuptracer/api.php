@@ -164,7 +164,7 @@ function st_diag(string $root = '', string $sock = ST_SOCKET): array {
 	$report = implode("\n", [
 		'Spinup Tracer ' . $ver . ', Unraid ' . ($val($read('/etc/unraid-version'), 'version') ?: '?') . ', kernel ' . php_uname('r') . ', ' . trim((string)@shell_exec('date')),
 		'status: ' . $reason . '; service ' . ($service ?: '?') . ', array ' . ($array ?: '?') . ', data directory ' . ($val($cfg, 'DATA_DIR') ?: '(default)'),
-		'process: ' . ($running ? "pid $pid, state " . $val($status, 'State') . ', memory ' . $val($status, 'VmRSS') : 'none') . '; socket: ' . ($fp ? 'answers' : $errstr),
+		'process: ' . ($running ? "pid $pid, state " . $val($status, 'State') . ', helper memory ' . $val($status, 'VmRSS') : 'none') . '; socket: ' . ($fp ? 'answers' : $errstr),
 		'', '--- log of this run', $log('/var/log/spinuptracer.log'),
 		'', '--- log of the previous run', $log('/var/log/spinuptracer.log.1'),
 		'', '--- kernel messages', $kernel ?: '(none)',

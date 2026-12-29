@@ -15,13 +15,17 @@ import (
 )
 
 const (
-	maxRequest = 64 << 20 // the history, on save
-	maxReply   = 64 << 20 // the history, on load
-	atOnce     = 4        // per operation; one that hangs in the kernel must not pile up others behind it
+	MaxState = 100 << 20           // the history; it is under 1 MB on a busy server
+	maxMsg   = MaxState/3*4 + 4096 // in base64
+	atOnce   = 4                   // per operation; one that hangs in the kernel must not pile up others behind it
+	inFlight = 32                  // answers in the making or on their way, for a worker that does not read them
 )
 
 // callTimeout is how long the worker waits. A variable for the tests.
 var callTimeout = 10 * time.Second
+
+// The history can be on a disk that has to spin up first, or on a very busy one.
+var stateTimeout = 60 * time.Second
 
 type request struct {
 	ID    uint64 `json:"id"`
@@ -126,10 +130,14 @@ func readMsg(r io.Reader, max int64, v any) error {
 // Serve answers the worker until it is gone or sends something that is no request.
 func Serve(conn io.ReadWriter, w *Work) error {
 	var out sync.Mutex
+	var saves sync.WaitGroup
+	defer saves.Wait() // the worker can be gone before its last save is written
+	all := make(chan struct{}, inFlight)
 	slots := map[string]chan struct{}{}
 	for _, op := range []string{"file", "dir", "ssh", "names", "smb", "io", "cron", "load", "save", "corrupt"} {
 		n := atOnce
-		if op == "save" || op == "smb" || op == "io" {
+		switch op {
+		case "save", "load", "corrupt", "smb", "io":
 			n = 1
 		}
 		slots[op] = make(chan struct{}, n)
@@ -142,11 +150,14 @@ func Serve(conn io.ReadWriter, w *Work) error {
 	in := bufio.NewReader(conn)
 	for {
 		var q request
-		if err := readMsg(in, maxRequest, &q); err != nil {
+		if err := readMsg(in, maxMsg, &q); err != nil {
 			if err == io.EOF {
 				return nil
 			}
 			return err
+		}
+		if len(q.Mount) > 4096 || q.State != nil && q.Op != "save" {
+			return errors.New("not a request")
 		}
 		slot := slots[q.Op]
 		if slot == nil {
@@ -159,13 +170,25 @@ func Serve(conn io.ReadWriter, w *Work) error {
 			answer(reply{ID: q.ID, Err: "busy"})
 			continue
 		}
+		all <- struct{}{}
+		if q.Op == "save" {
+			saves.Add(1)
+		}
 		go func() {
+			defer func() { <-all }()
 			r := reply{Err: "failed"}
 			defer func() {
 				if x := recover(); x != nil { // one bad answer must not end the helper
 					r = reply{Err: fmt.Sprint("failed: ", x)}
 				}
-				<-slot
+				if q.Op == "save" {
+					saves.Done()
+				}
+				if q.Op == "load" { // a big answer: no second one next to it
+					defer func() { <-slot }()
+				} else {
+					<-slot // before the answer, which can bring the next request
+				}
 				r.ID = q.ID
 				answer(r)
 			}()
@@ -192,7 +215,7 @@ func NewClient(conn io.ReadWriter, lost func(error)) *Client {
 		in := bufio.NewReader(conn)
 		for {
 			var r reply
-			if err := readMsg(in, maxReply*2, &r); err != nil {
+			if err := readMsg(in, maxMsg, &r); err != nil {
 				c.mu.Lock()
 				c.gone = true
 				for id, ch := range c.wait {
@@ -215,7 +238,9 @@ func NewClient(conn io.ReadWriter, lost func(error)) *Client {
 	return c
 }
 
-func (c *Client) call(q request) (reply, error) {
+func (c *Client) call(q request) (reply, error) { return c.callFor(callTimeout, q) }
+
+func (c *Client) callFor(limit time.Duration, q request) (reply, error) {
 	ch := make(chan reply, 1)
 	c.mu.Lock()
 	if c.gone {
@@ -230,7 +255,7 @@ func (c *Client) call(q request) (reply, error) {
 	err := writeMsg(c.conn, q)
 	c.out.Unlock()
 	if err == nil {
-		t := time.NewTimer(callTimeout)
+		t := time.NewTimer(limit)
 		defer t.Stop()
 		select {
 		case r := <-ch:
@@ -284,16 +309,19 @@ func (c *Client) Cron() []string {
 }
 
 func (c *Client) Load() ([]byte, error) {
-	r, err := c.call(request{Op: "load"})
+	r, err := c.callFor(stateTimeout, request{Op: "load"})
 	return r.State, err
 }
 
 func (c *Client) Save(b []byte) error {
-	_, err := c.call(request{Op: "save", State: b})
+	if len(b) > MaxState {
+		return fmt.Errorf("the history is too large (%d MB)", len(b)>>20)
+	}
+	_, err := c.callFor(stateTimeout, request{Op: "save", State: b})
 	return err
 }
 
 func (c *Client) Corrupt() error {
-	_, err := c.call(request{Op: "corrupt"})
+	_, err := c.callFor(stateTimeout, request{Op: "corrupt"})
 	return err
 }
