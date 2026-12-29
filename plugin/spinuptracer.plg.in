@@ -22,6 +22,11 @@
 <CHANGES>
 ##&name;
 ###&version;
+- Sleep share per day is a chart now, below the timeline. SSD pool activity moved below the hard disk sections.
+- SSD pool activity can be paused, to read it at leisure, and hidden. Nothing is measured meanwhile.
+- Its list has a fixed height, so the rest of the page no longer moves up and down with it.
+
+###2026.12.28
 - Fixed: after saving only the dashboard tile setting, the plugin treated itself as turned off at its next start (an update, or stopping and starting the array), although the page still showed it as enabled.
 
 ###2026.12.27c

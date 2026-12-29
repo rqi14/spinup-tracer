@@ -18,6 +18,18 @@ $st_dash = $st_cfg['DASHBOARD'] ?? 'enable';
 table.dw-t{width:100%;border-collapse:collapse}
 table.dw-t th,table.dw-t td{text-align:left;vertical-align:top;padding:4px 8px;border-bottom:1px solid rgba(128,128,128,.3)}
 .dw-path{word-break:break-all}
+.dw-days{overflow-x:auto}
+.dw-days table{border-collapse:collapse;width:auto}
+.dw-days th,.dw-days td{padding:3px 10px;text-align:left;white-space:nowrap;line-height:1.2;font-variant-numeric:tabular-nums}
+.dw-days td{font-size:.9em}
+.dw-day{display:inline-block;vertical-align:middle;position:relative;width:14px;height:30px;margin-right:6px;border-radius:3px;overflow:hidden;background:rgba(128,128,128,.22)}
+.dw-day i{position:absolute;left:0;right:0;bottom:0;background:currentColor}
+.dw-day+span{display:inline-block;vertical-align:middle}
+/* The list changes every few seconds: a fixed height keeps the rest of the page in place. */
+.dw-procs{height:320px;overflow-y:auto;scrollbar-gutter:stable}
+.dw-procs table{table-layout:fixed}
+.dw-procs th:nth-child(n+2){width:7em}
+.dw-procs .dw-path{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 tr.dw-hl td{background:rgba(255,190,0,.3)}
 .dw-rep{max-height:320px;overflow:auto;white-space:pre-wrap;word-break:break-word;margin:8px 0 0}
 button.dw-more{font:inherit;font-size:.9em;padding:0 6px;margin:0 2px;cursor:pointer}
@@ -47,14 +59,6 @@ Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoin
 <span class="dw-mut">Pausing only stops the "who woke it" tracing; asleep/awake state is still recorded. Resumes automatically.</span>
 </p>
 
-<div id="dw-pool" hidden>
-<h3>SSD pool activity <span id="dw-pool-state" class="dw-mut"></span></h3>
-<div id="dw-pool-devs" class="dw-cards"></div>
-<table class="dw-t" id="dw-pool-procs"></table>
-<p class="dw-mut">Measured only while this page is open. Writes count when a program hands them to the system; the SSD gets them a little later, and a mirrored pool writes them to each device. Reads through a user share may come from memory instead of the SSD.
-<span id="dw-pool-untraced" class="orange-text" hidden>Tracing is off, so reads and writes on array disks are included.</span></p>
-</div>
-
 <h3>Timeline
 <select id="dw-tl-range">
 <option value="24">24 hours</option>
@@ -64,14 +68,27 @@ Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoin
 <span class="dw-mut">green = asleep, orange = awake, hatched = not observed, red tick = wake-up</span></h3>
 <div id="dw-tl"></div>
 
+<h3>Sleep share per day <span class="dw-mut">bar = part of the day asleep, 3× = 3 wake-ups</span></h3>
+<div class="dw-days"><table id="dw-stats"></table></div>
+
 <h3>Top causes (7 days)</h3>
 <table class="dw-t" id="dw-causes"></table>
 
+<div id="dw-pool" hidden>
+<h3>SSD pool activity
+<button type="button" class="dw-more" id="dw-pool-hide" aria-expanded="true" aria-controls="dw-pool-body" onclick="dwPool('hidden')">Hide</button>
+<button type="button" class="dw-more" id="dw-pool-pause" onclick="dwPool('paused')">Pause</button>
+<span id="dw-pool-state" class="dw-mut"></span></h3>
+<div id="dw-pool-body">
+<div id="dw-pool-devs" class="dw-cards"></div>
+<div class="dw-procs"><table class="dw-t" id="dw-pool-procs"></table></div>
+<p class="dw-mut">Measured only while this page is open. Writes count when a program hands them to the system; the SSD gets them a little later, and a mirrored pool writes them to each device. Reads through a user share may come from memory instead of the SSD.
+<span id="dw-pool-untraced" class="orange-text" hidden>Tracing is off, so reads and writes on array disks are included.</span></p>
+</div>
+</div>
+
 <h3>Recent wake-ups</h3>
 <table class="dw-t" id="dw-wakes"></table>
-
-<h3>Sleep share per day</h3>
-<table class="dw-t" id="dw-stats"></table>
 
 <p><input type="button" value="Diagnostic report" onclick="dwDiag()"></p>
 
@@ -272,12 +289,18 @@ function render(s,w,t,c,tl){
   SpinupTimeline.attach(d.getElementById('dw-tl'),tl,ST_TZ,{onWake:jumpToWake});
   d.getElementById('dw-causes').innerHTML=causesHtml(c);
   renderWakes(w);
-  var st=t.stats||{}, disks=Object.keys(st).sort();
+  var st=t.stats||{}, disks=Object.keys(st).sort(function(a,b){return a.localeCompare(b,'en',{numeric:true})});   // disk2 before disk10
   var days=Object.keys(disks.reduce(function(m,k){Object.keys(st[k]).forEach(function(x){m[x]=1});return m},{})).sort().reverse();
-  var th='<tr><th>Day'+disks.map(function(k){return '<th>'+E(k)}).join('')+'</tr>';
-  d.getElementById('dw-stats').innerHTML=th+days.map(function(day){
-    return '<tr><td>'+E(day)+disks.map(function(k){var r=st[k][day];return '<td>'+(r?'asleep '+E(r.asleep_pct)+'% '+mut('('+E(r.wakes)+' wake-ups)'):'-')}).join('');
-  }).join('');
+  days.reverse();   // oldest first, like the timeline
+  d.getElementById('dw-stats').innerHTML='<tr><th></th>'+days.map(function(day){
+    var wd=new Date(day+'T12:00:00Z').toLocaleDateString('en',{timeZone:'UTC',weekday:'short'});
+    return '<th scope="col">'+E(wd)+'<br>'+mut(E(day.slice(5)))+'</th>'}).join('')+'</tr>'
+    +disks.map(function(k){return '<tr><th scope="row">'+E(k)+'</th>'+days.map(function(day){
+      var r=st[k][day];
+      if(!r||r.asleep_pct==null) return '<td class="dw-mut" title="'+E(k+' '+day)+': not observed">-</td>';
+      var w=r.wakes+' wake-up'+(r.wakes===1?'':'s');
+      return '<td title="'+E(k+' '+day+': asleep '+r.asleep_pct+'%, '+w+', longest sleep '+(r.longest_sleep_min/60).toFixed(1)+' h')+'"><span class="dw-day green-text"><i style="height:'+Number(r.asleep_pct)+'%"></i></span><span>'
+        +E(r.asleep_pct)+'%<br>'+mut(E(r.wakes)+'\u00d7')+'</span></td>'}).join('')+'</tr>'}).join('');
 }
 
 function load(){
@@ -288,9 +311,25 @@ function load(){
     .then(function(){busy=false});
 }
 // ---- SSD pool activity: the daemon measures it only while this keeps asking
-var ioTimer=null;
+var ioTimer=null, io={hidden:false,paused:false};
+try{io.hidden=localStorage.getItem('spinuptracer.pool.hidden')==='1'}catch(e){}
+function ioShow(){
+  var d=document, h=d.getElementById('dw-pool-hide'), p=d.getElementById('dw-pool-pause');
+  d.getElementById('dw-pool-body').hidden=io.hidden;
+  h.textContent=io.hidden?'Show':'Hide'; h.setAttribute('aria-expanded',String(!io.hidden));
+  p.textContent=io.paused?'Continue':'Pause'; p.hidden=io.hidden;
+  d.getElementById('dw-pool-state').textContent=io.paused&&!io.hidden?'(paused)':'';
+}
+window.dwPool=function(what){
+  io[what]=!io[what];
+  if(what==='hidden') try{localStorage.setItem('spinuptracer.pool.hidden',io.hidden?'1':'0')}catch(e){}
+  ioShow();
+  if(ioTimer){clearTimeout(ioTimer);ioTimer=null}
+  ioTick();
+};
 function rate(b){return b>=1e6?(b/1e6).toFixed(1)+' MB/s':b>=1e3?Math.round(b/1e3)+' KB/s':b>0?'<1 KB/s':'-'}
 function renderPool(p){
+  if(io.hidden||io.paused) return;   // an answer that was still on its way
   var d=document, devs=p.devices||[], procs=p.procs||[];
   d.getElementById('dw-pool').hidden=!devs.length;
   d.getElementById('dw-pool-state').textContent=p.ready?'':'(measuring...)';
@@ -299,12 +338,12 @@ function renderPool(p){
   d.getElementById('dw-pool-devs').innerHTML=devs.map(function(x){
     return '<div class="dw-card"><b>'+E(x.name)+'</b> '+mut(E(x.device))+'<br>read '+rate(x.read_bps)+'<br>write '+rate(x.write_bps)+'</div>'}).join('');
   d.getElementById('dw-pool-procs').innerHTML='<tr><th>Who<th>Read<th>Write</tr>'+(procs.map(function(x){
-    return '<tr><td>'+E(x.who)+(x.container?tag('container'):'')+'<br><span class="dw-mut dw-path">'+E(x.cmd||'')+'</span><td>'+rate(x.read_bps)+'<td>'+rate(x.write_bps)}).join('')
+    return '<tr><td>'+E(x.who)+(x.container?tag('container'):'')+'<span class="dw-mut dw-path" title="'+E(x.cmd||'')+'">'+(E(x.cmd||'')||'&nbsp;')+'</span><td>'+rate(x.read_bps)+'<td>'+rate(x.write_bps)}).join('')
     ||'<tr><td colspan=3>'+mut('nothing above 1 KB/s'));
 }
 function ioTick(){
   ioTimer=null;
-  if(document.visibilityState!=='visible') return;
+  if(document.visibilityState!=='visible'||io.hidden||io.paused) return;   // not asked, not measured
   call('/api/pool-io').then(renderPool,function(){}).then(function(){   // load() already reports a daemon that is down
     if(!ioTimer) ioTimer=setTimeout(ioTick,4000)});
 }
@@ -317,6 +356,7 @@ document.addEventListener('visibilitychange',function(){
   if(document.visibilityState==='visible'){tick();ioTick()}
 });
 tick();
+if(io.hidden){ioShow();document.getElementById('dw-pool').hidden=false}   // hidden earlier, so there is a pool
 ioTick();
 })();
 </script>
