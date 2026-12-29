@@ -48,6 +48,8 @@ t('invalid -> 400, never reaches daemon', $out === '{"error":"bad limit"}|400' &
 $code = 'define("ST_NO_MAIN",1);define("ST_SOCKET",' . var_export($sock, true) . ');require ' . var_export($api, true) . ';$r=st_relay("GET","/api/culprits?format=text");echo $r[2]."|".$r[1];$r=st_relay("GET","/api/state");echo $r[2];';
 $out = shell_exec('php -r ' . escapeshellarg($code));
 t('text/plain passed through', $out === "text/plain|#1  plain text\napplication/json");
+$out = run($api, $sock, 'GET', ['path' => '/api/notes']);
+t('an answer cut short is no answer', $out === '{"error":"spinuptracer unavailable"}|502');
 echo "daemon saw:\n" . file_get_contents('/tmp/dw-req.log');
 proc_terminate($proc); @unlink($sock);
 exit($fail ? 1 : 0);

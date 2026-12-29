@@ -58,50 +58,62 @@ func ownMounts() error {
 	return syscall.Exec("/proc/self/exe", []string{os.Args[0], "worker", "mounts"}, os.Environ())
 }
 
-// kept from the worker's view: every disk and pool, the flash drive, and what is mounted from files on them. A mount
-// that stayed here would also keep a disk busy when the array is stopped.
+// kept from the worker's view: every disk and pool, the flash drive, and what is mounted from files on them.
 var hiddenDirs = []string{"/mnt", "/boot", "/var/lib/docker", "/etc/libvirt", "/var/lib/libvirt", "/run/docker", "/var/run/docker"}
 
-func hidden(dir string) bool {
-	for _, h := range hiddenDirs {
-		if dir == h || strings.HasPrefix(dir, h+"/") {
+// File systems that are in memory or made up by the kernel. Any other mount (a USB disk, a network share, a ZFS dataset
+// with a mount point of its own) goes too, wherever it is: Unraid does not pass unmounts on to other views, so a mount
+// that stayed here would keep its disk busy after the server has unmounted it.
+var memoryFS = map[string]bool{"rootfs": true, "ramfs": true, "tmpfs": true, "devtmpfs": true, "devpts": true, "mqueue": true,
+	"hugetlbfs": true, "proc": true, "sysfs": true, "tracefs": true, "debugfs": true, "securityfs": true, "configfs": true,
+	"cgroup": true, "cgroup2": true, "bpf": true, "pstore": true, "efivarfs": true, "fusectl": true, "nfsd": true, "rpc_pipefs": true, "binfmt_misc": true}
+
+func under(dir string, tops ...string) bool {
+	for _, t := range tops {
+		if dir == t || strings.HasPrefix(dir, t+"/") {
 			return true
 		}
 	}
 	return false
 }
 
-func mountPoints() (dirs []string, err error) {
-	b, err := os.ReadFile("/proc/self/mountinfo")
-	if err != nil {
-		return nil, err
-	}
+type mount struct{ dir, fs string }
+
+func (m mount) hide() bool {
+	return under(m.dir, hiddenDirs...) || m.dir != "/" && !memoryFS[m.fs] && !under(m.dir, "/usr", "/lib", "/lib64")
+}
+
+// parseMounts reads mountinfo: the mount point is field 5, the type is the first field after the lone "-".
+func parseMounts(info string) (out []mount) {
 	oct := strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
-	for _, l := range strings.Split(string(b), "\n") {
-		if f := strings.Fields(l); len(f) > 4 {
-			dirs = append(dirs, oct.Replace(f[4]))
+	for _, l := range strings.Split(info, "\n") {
+		pre, post, ok := strings.Cut(l, " - ")
+		f, g := strings.Fields(pre), strings.Fields(post)
+		if ok && len(f) > 4 && len(g) > 0 {
+			out = append(out, mount{oct.Replace(f[4]), g[0]})
 		}
 	}
-	return dirs, nil
+	return out
 }
 
 // hideDisks removes them from the view that ownMounts made.
 func hideDisks() error {
-	dirs, err := mountPoints()
+	b, err := os.ReadFile("/proc/self/mountinfo")
 	if err != nil {
 		return err
 	}
-	for i := len(dirs) - 1; i >= 0; i-- { // the last mounted first
-		if hidden(dirs[i]) {
-			_ = syscall.Unmount(dirs[i], syscall.MNT_DETACH) // checked below
+	ms := parseMounts(string(b))
+	for i := len(ms) - 1; i >= 0; i-- { // the last mounted first
+		if ms[i].hide() {
+			_ = syscall.Unmount(ms[i].dir, syscall.MNT_DETACH) // checked below
 		}
 	}
-	if dirs, err = mountPoints(); err != nil {
+	if b, err = os.ReadFile("/proc/self/mountinfo"); err != nil {
 		return err
 	}
-	for _, d := range dirs {
-		if hidden(d) {
-			return errors.New(d + " is still mounted")
+	for _, m := range parseMounts(string(b)) {
+		if m.hide() {
+			return errors.New(m.dir + " is still mounted")
 		}
 	}
 	return nil

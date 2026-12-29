@@ -3,6 +3,7 @@ package attrib
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -80,17 +81,18 @@ func TestSmbstatusRealRunnerMissingBinary(t *testing.T) {
 func TestSmbstatusStuckRunDoesNotBlock(t *testing.T) {
 	defer func(d time.Duration) { smbWait = d }(smbWait)
 	smbWait = 20 * time.Millisecond
-	now, runs, release := time.Unix(1000, 0), 0, make(chan struct{})
+	now, release := time.Unix(1000, 0), make(chan struct{})
+	var runs atomic.Int32
 	s := &SmbStatus{now: func() time.Time { return now },
-		run: func(context.Context) ([]byte, error) { runs++; <-release; return []byte(smbOut), nil }}
+		run: func(context.Context) ([]byte, error) { runs.Add(1); <-release; return []byte(smbOut), nil }}
 	for i := 0; i < 3; i++ {
 		if got := s.Remote(12345); got != "" {
 			t.Fatalf("got %q from a stuck run", got)
 		}
 		now = now.Add(31 * time.Second)
 	}
-	if runs != 1 {
-		t.Errorf("%d runs next to a stuck one", runs)
+	if n := runs.Load(); n != 1 {
+		t.Errorf("%d runs next to a stuck one", n)
 	}
 	close(release)
 }

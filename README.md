@@ -133,7 +133,7 @@ spinuptracer help
 
 Exit status: 0 success, 1 the daemon rejected the request (its error is printed to stderr), 2 the daemon is not reachable, 64 usage error.
 
-`wait` is meant for the start of a script that is not urgent, for example `spinuptracer wait disk2 --max 20h`. It returns when something else has woken the disk, so that the script does not have to. Name every disk the script uses: it waits until all of them are awake at the same time (with `--any`, until one is). After `--max` (`90m`, `20h`, `2d`; 20 hours if not given) it returns anyway, and at once if the daemon is not running, so the script is delayed but never skipped. It looks at the state once a minute, which does not touch a disk. A script in a container cannot use it.
+`wait` is meant for the start of a script that is not urgent, for example `spinuptracer wait disk2 --max 20h`. It returns when something else has woken the disk, so that the script does not have to. Name every disk the script uses: it waits until all of them are awake at the same time (with `--any`, until one is). After `--max` (`90m`, `20h`, `2d`; 20 hours if not given) it returns anyway, and at once, with a warning, if the daemon is not running or does not know the disk. It always reports success, so the script goes on in every case: also when the array was stopped in the meantime, so a script that must not run then has to check that itself. Keep the script on the flash drive (as User Scripts does) or an SSD: reading it from a hard disk would wake that disk. It looks at the state once a minute, which does not touch a disk. A script in a container cannot use it.
 
 Example (names invented):
 
@@ -171,6 +171,15 @@ The same data is available from the daemon's unix socket (`/var/run/spinuptracer
 | `POST /api/pause`, `/api/resume`, `/api/note` | `minutes` 1..720; `text` 1..200 characters | Pause tracing, resume, or mark the next minutes as expected activity. |
 
 Culprit kinds: `user-share` (a process reached the disk through a user share), `direct` (it used `/mnt/diskN` itself), `write-back` (a kernel thread flushed data that a user process had written earlier; the group is that process), `kernel` (only kernel threads were seen), `no-io` (no data I/O; the most unusual program started just before), `no-io/unknown`, `unattributed` (tracing was paused, or an old record).
+
+## Security
+
+Reading the kernel's trace events needs root, but working on them does not. The plugin therefore runs as two processes:
+
+- a small **helper** keeps root. It takes no text from users. It answers a fixed list of questions from the other process (the path of a file that is open, the docker container names, the address of an SSH login, the schedules, the SMB clients) and keeps the history file. There is no request to run a command or to read or write a file of the caller's choice.
+- the **worker** does everything else: it parses the trace events, attributes them and answers the page. It opens the trace files, then gives up root for good (own user id, no capabilities, `no_new_privs`), and the disks, pools, the flash drive and docker's data are not mounted in its view of the system.
+
+If the worker cannot give up root on some system, the plugin still works, in the way it did before, and the page says so. The page is behind the login of the Unraid web UI; the plugin opens no network port.
 
 ## Overhead
 

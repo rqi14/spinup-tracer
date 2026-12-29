@@ -124,6 +124,28 @@ func sinceParam(s string, now float64) (float64, error) {
 	return v, nil
 }
 
+// escapeC1 writes the control characters U+007F to U+009F as \u00XX. JSON allows them as they are, but some terminals
+// obey them, and "spinuptracer --json" prints names of files and programs.
+func escapeC1(b []byte) []byte {
+	var out []byte
+	last := 0
+	for i := 0; i < len(b); i++ {
+		n, c := 1, b[i]
+		if c == 0xC2 && i+1 < len(b) && b[i+1] >= 0x80 && b[i+1] <= 0x9F {
+			n, c = 2, b[i+1]
+		} else if c != 0x7F {
+			continue
+		}
+		out = append(append(out, b[last:i]...), fmt.Sprintf("\\u%04x", c)...)
+		i += n - 1
+		last = i + 1
+	}
+	if last == 0 {
+		return b
+	}
+	return append(out, b[last:]...)
+}
+
 // Serve is the whole API, independent of any transport: the daemon's tiny HTTP server and the tests both call
 // it. Every input is validated here; query-string parameters only. JSON is the default; format=text gives the
 // compact line-per-record form on the read endpoints. It returns the status, the Content-Type and the body.
@@ -133,7 +155,7 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, string, []byte) {
 		if err != nil {
 			return 500, jsonType, []byte(`{"error":"encoding failed"}`)
 		}
-		return code, jsonType, b
+		return code, jsonType, escapeC1(b)
 	}
 	fail := func(code int, format string, a ...any) (int, string, []byte) {
 		return reply(code, map[string]string{"error": fmt.Sprintf(format, a...)})

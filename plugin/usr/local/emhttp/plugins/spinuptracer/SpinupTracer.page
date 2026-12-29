@@ -329,6 +329,7 @@ var autoDiag=false, WHY={
   ok:'Spinup Tracer did not answer in time. If this message stays, please report it.'};
 function diag(){return call('/diag').then(function(j){
   document.getElementById('dw-report').textContent=j.report;
+  document.getElementById('dw-restart').hidden=j.reason==='array_stopped';
   document.getElementById('dw-diag').hidden=false; return j})}
 window.dwDiag=function(){autoDiag=false;diag().then(function(){document.getElementById('dw-diag').scrollIntoView()},showErr)};
 window.dwCopy=function(b){
