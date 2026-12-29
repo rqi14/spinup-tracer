@@ -1,10 +1,10 @@
 #!/bin/bash
 # Stop before something private is published. The words to look for (one regular expression per line, # for comments)
-# are in a file outside the repository, because the list would give them away itself.
+# are in .git/private-words, which git never commits: the list would give them away itself.
 #   check-private.sh PATH...   files or folders, and what is committed
 #   check-private.sh --push    as .git/hooks/pre-push: every commit that is about to be pushed, with its message
 set -euo pipefail
-LIST=${PRIVATE_WORDS:-$HOME/.config/spinup-tracer/private-words}
+LIST=${PRIVATE_WORDS:-$(git rev-parse --git-common-dir)/private-words}
 [ -f "$LIST" ] || { echo "no list of private words ($LIST): not checked" >&2; exit 0; }
 WORDS=$(tr -d '\r' < "$LIST" | grep -vE '^[[:space:]]*(#|$)') || { echo "ERROR: $LIST is empty" >&2; exit 1; }
 
