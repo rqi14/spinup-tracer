@@ -172,7 +172,7 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, string, []byte) {
 	var want string
 	switch {
 	case p == "/api/state", p == "/api/wakes", strings.HasPrefix(p, "/api/wakes/"), p == "/api/stats", p == "/api/notes",
-		p == "/api/culprits", p == "/api/advice", p == "/api/timeline", p == "/api/pool-io":
+		p == "/api/culprits", p == "/api/advice", p == "/api/timeline", p == "/api/holders", p == "/api/pool-io":
 		want = "GET"
 	case p == "/api/pause", p == "/api/resume", p == "/api/note":
 		want = "POST"
@@ -335,6 +335,16 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, string, []byte) {
 		m.mu.Unlock()
 		tl := Timeline(trs, ws, busy, names, now, hours)
 		return out(tl, func() string { return m.textTimeline(tl) })
+	case p == "/api/holders":
+		hours, err := intParam(q, "hours", 24, 1, 720)
+		if err != nil {
+			return fail(400, "%v", err)
+		}
+		disk := q.Get("disk")
+		if !m.knownDisk(disk) {
+			return fail(400, "unknown disk %q", disk)
+		}
+		return reply(200, m.Holders(disk, hours))
 	case p == "/api/pool-io":
 		return reply(200, m.PoolIO())
 	case p == "/api/notes":

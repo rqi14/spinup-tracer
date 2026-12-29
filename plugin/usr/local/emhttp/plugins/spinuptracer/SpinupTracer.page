@@ -472,7 +472,7 @@ function drawTimeline(){
   document.getElementById('dw-key-use').classList.toggle('dw-key-ramp',shadeBox.checked);
   if(!lastTl) return;
   document.getElementById('dw-tl').innerHTML=timelineHtml(lastTl);
-  SpinupTimeline.attach(document.getElementById('dw-tl'),lastTl,ST_TZ,{onWake:function(id){jumpToWake(id)}});
+  SpinupTimeline.attach(document.getElementById('dw-tl'),lastTl,ST_TZ,{onWake:function(id){jumpToWake(id)},holders:function(d){return call('/api/holders',{disk:d,hours:tlHours})}});
 }
 shadeBox.checked=SpinupTimeline.shade();
 shadeBox.addEventListener('change',function(){SpinupTimeline.shade(shadeBox.checked); drawTimeline()});

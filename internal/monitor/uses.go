@@ -401,6 +401,55 @@ func awakePieces(trs []Transition, notes []Note, name string, from, now float64,
 	return out
 }
 
+// Holders says who kept one disk awake and when, for the pop-up of the timeline.
+type Holders struct {
+	From  float64  `json:"from"`  // nothing is known before this
+	Hold  int64    `json:"hold"`  // seconds an access keeps the disk awake
+	Never bool     `json:"never"` // set to never spin down: the setting keeps it awake, no program
+	Users []Holder `json:"users"` // the one that held it longest first
+}
+
+type Holder struct {
+	Who   string `json:"who"`
+	Type  string `json:"type"`
+	Spans []span `json:"spans"` // first and last access of each period of use
+	total int64
+}
+
+const maxHolders = 100 // programs in one answer
+
+func (m *Monitor) Holders(disk string, hours int) Holders {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.clock()
+	m.readDelaysLocked(now)
+	d := m.disks[disk]
+	from := int64(now) - int64(hours)*3600
+	res := Holders{From: max(m.uses.from, float64(from)), Hold: d.hold(), Never: d.delayKnown && d.delay == 0, Users: []Holder{}}
+	if res.Never {
+		return res
+	}
+	for key, spans := range m.uses.spans[disk] {
+		typ, _, _ := strings.Cut(key, ":")
+		h := Holder{Who: groupLabel(key), Type: typ}
+		for _, s := range spans {
+			if s[1]+res.Hold > from {
+				h.Spans = append(h.Spans, s)
+				h.total += s[1] + res.Hold - max(s[0], from)
+			}
+		}
+		if h.Spans != nil {
+			res.Users = append(res.Users, h)
+		}
+	}
+	sort.Slice(res.Users, func(i, j int) bool {
+		a, b := &res.Users[i], &res.Users[j]
+		return a.total > b.total || a.total == b.total && a.Who < b.Who
+	})
+	res.Users = res.Users[:min(len(res.Users), maxHolders)]
+	return res
+}
+
 type CauseList struct {
 	Culprits []Culprit          `json:"culprits"`
 	Never    []string           `json:"never,omitempty"` // disks set to never spin down: the setting keeps them awake, no program

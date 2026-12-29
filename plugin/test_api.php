@@ -62,6 +62,8 @@ t('culprits days 91', target('GET', '/api/culprits', ['days' => '91']) === 'ERR4
 t('culprits expected 2', target('GET', '/api/culprits', ['expected' => '2']) === 'ERR400');
 t('culprits POST', target('POST', '/api/culprits') === 'ERR405');
 t('timeline', target('GET', '/api/timeline', ['hours' => '720', 'disk' => 'disk2']) === '/api/timeline?hours=720&disk=disk2');
+t('holders', target('GET', '/api/holders', ['hours' => '24', 'disk' => 'disk2']) === '/api/holders?hours=24&disk=disk2');
+t('holders needs a disk', target('GET', '/api/holders', ['hours' => '24']) === 'ERR400');
 t('timeline hours 721', target('GET', '/api/timeline', ['hours' => '721']) === 'ERR400');
 t('timeline hours 0', target('GET', '/api/timeline', ['hours' => '0']) === 'ERR400');
 t('format text', target('GET', '/api/state', ['format' => 'text']) === '/api/state?format=text');

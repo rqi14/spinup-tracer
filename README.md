@@ -165,6 +165,7 @@ The same data is available from the daemon's unix socket (`/var/run/spinuptracer
 | `GET /api/wakes` | `disk`, `since` (unix seconds, or `90m`, `24h`, `7d`), `limit` 1..500 (100), `verbose` 0/1, `format` | Newest first. JSON carries the full attribution; text is one line per wake-up and `verbose=1` adds the evidence. |
 | `GET /api/wakes/<id>` | `verbose`, `format` | One wake-up. |
 | `GET /api/timeline` | `hours` 1..720 (24), `disk`, `format` | Per disk: segments `{t0,t1,state}` with state `awake`, `asleep` or `unknown` (time the daemon was not running is never guessed; only a restart of up to 15 seconds with the same state before and after is not shown as a gap), the wake-ups in the window (`who` = the program and its container or script, `summary` = the whole sentence), and for array disks `busy` `{from,step,pct}`: the percentage of the awake time with reads or writes per 5 minutes (`-1` = asleep or not known). |
+| `GET /api/holders` | `disk`, `hours` 1..720 (24) | Who kept one disk awake and when: `users` (`who`, `type`, `spans` = first and last access of each period of use), the one that held it longest first. An access keeps the disk awake for `hold` seconds. Nothing is known before `from`; `never` = the disk is set to never spin down. |
 | `GET /api/stats` | `days` 1..90 (7), `format` | Per disk and day: minutes asleep and awake, asleep share, wake-ups, longest sleep. |
 | `GET /api/pool-io` | | SSD pool activity: bytes per second per device and per container or process. The first request starts the measurement (`ready` is false for a few seconds); it stops 10 seconds after the last request. |
 | `GET /api/notes` | | Notes and pauses. |
@@ -229,7 +230,7 @@ What Spinup Tracer does differently:
 - It works from the block layer and FUSE request ids, so it reports what actually reached the device, including bytes and whether it was file data or metadata.
 - It names who dirtied a disk before a delayed kernel-thread write woke it.
 - It lists the programs started around a wake-up that did no I/O.
-- It shows when each disk was awake or asleep as a timeline, on the page and on the Unraid dashboard, with the start, end and duration of every block on hover (or tap on a touch screen).
+- It shows when each disk was awake or asleep as a timeline, on the page and on the Unraid dashboard, with the start, end and duration of every block on hover (or tap on a touch screen), and what kept the disk awake at that moment.
 - It reports the chain of parent processes, so a `find` or `rsync` is traced to the script, cron job, container or ssh session that started it, and it names the user and machine behind an SMB access.
 - It ranks the recurring causes over the last days, with the hours of day they happen in (`spinuptracer culprits`), and prints plain text meant to be readable by scripts and AI agents as well as people.
 - It does one thing and never moves or changes files.

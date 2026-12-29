@@ -170,13 +170,33 @@ function hitLines(h,tz,t,busy){
   return l;
 }
 
+// Who kept the disk awake at time t; u = answer of /api/holders. The ones using it at that moment come first, then the
+// ones whose last use is most recent. The system works for the programs, so it is only named when it is the only one.
+function holdLine(u,t){
+  if(!u) return 'Kept awake by: \u2026';
+  if(u.failed) return 'Kept awake by: could not be read';
+  if(u.never) return 'This disk is set to never spin down';
+  var l=[];
+  (u.users||[]).forEach(function(x){
+    for(var i=x.spans.length-1;i>=0;i--){
+      var s=x.spans[i];
+      if(s[0]<=t&&t<s[1]+u.hold){l.push({who:x.who,rank:x.type==='system'?2:x.type==='unknown'?1:0,ago:Math.max(0,t-s[1])});break}
+    }
+  });
+  if(l.some(function(x){return x.rank<2})) l=l.filter(function(x){return x.rank<2});
+  l.sort(function(a,b){return a.rank-b.rank||a.ago-b.ago});
+  if(!l.length) return 'Kept awake by: '+(t<u.from+u.hold?'not recorded':'nothing seen');
+  return 'Kept awake by: '+l.slice(0,2).map(function(x){return clip(x.who,60)}).join(', ')+(l.length>2?' (+'+(l.length-2)+' more)':'');
+}
+
 // ---- interaction
 var tip=null;
 function tipEl(){
   if(!tip){tip=document.createElement('div');tip.className='stl-tip';tip.setAttribute&&tip.setAttribute('role','tooltip');tip.hidden=true;document.body.appendChild(tip)}
   return tip;
 }
-function hideTip(){if(tip) tip.hidden=true}
+var last=null;   // the pointer event behind the pop-up, to fill it in when the answer arrives
+function hideTip(){last=null; if(tip) tip.hidden=true}
 function showTip(lines,cx,cy){
   var t=tipEl(); t.textContent=''; t.hidden=false;
   lines.forEach(function(s,i){var e=document.createElement(i?'div':'b');e.textContent=s;t.appendChild(e)});
@@ -196,7 +216,25 @@ function barData(root,ev){
   if(!dk) return null;
   var r=bar.getBoundingClientRect(), x=ev.clientX-r.left;
   var tl=root._stl.tl;
-  return {bar:bar,x:x,h:hit(dk,tl.from,tl.to,x,r.width),tz:root._stl.tz,t:tl.from+x/r.width*(tl.to-tl.from),busy:dk.busy};
+  return {bar:bar,x:x,disk:bar.getAttribute('data-disk'),h:hit(dk,tl.from,tl.to,x,r.width),tz:root._stl.tz,t:tl.from+x/r.width*(tl.to-tl.from),busy:dk.busy};
+}
+function showDetails(root,ev,d){
+  var l=hitLines(d.h,d.tz,d.t,d.busy), s=root._stl;
+  if(d.h.kind==='seg'&&d.h.g.state==='awake'&&s.opts.holders) l.push(holdLine(holders(root,d.disk),Math.min(Math.max(d.t,d.h.g.t0),d.h.g.t1)));
+  showTip(l,ev.clientX,ev.clientY);
+  last=ev;
+}
+// Asked for when a disk is first pointed at, and again after the timeline was refreshed.
+function holders(root,disk){
+  var s=root._stl, u=s.users[disk];
+  if(!u){
+    u=s.users[disk]={};
+    s.opts.holders(disk).then(function(r){u.r=r},function(){u.r={failed:true}}).then(function(){
+      var ev=last, d=ev&&root._stl===s&&barData(root,ev);
+      if(d&&d.h&&d.disk===disk) showDetails(root,ev,d);
+    });
+  }
+  return u.r;
 }
 function onMove(root,ev){
   if(ev.pointerType==='touch') return;   // touch has no hover; taps are handled by click
@@ -204,7 +242,7 @@ function onMove(root,ev){
   if(!d||!d.h){hideTip();return}
   cursorEl(d.bar).style.left=Math.round(d.x)+'px';
   cursorEl(d.bar).style.display='block';
-  showTip(hitLines(d.h,d.tz,d.t,d.busy),ev.clientX,ev.clientY);
+  showDetails(root,ev,d);
 }
 function onOut(root,ev){
   var to=ev.relatedTarget;
@@ -216,12 +254,13 @@ function onClick(root,ev){
   var d=barData(root,ev);
   if(!d||!d.h){hideTip();return}
   if(d.h.kind==='tick'&&root._stl.opts.onWake){hideTip();root._stl.opts.onWake(d.h.w.id);return}
-  showTip(hitLines(d.h,d.tz,d.t,d.busy),ev.clientX,ev.clientY);
+  showDetails(root,ev,d);
 }
 // Bind the interaction to a container whose innerHTML was produced by rowsHtml/barHtml. Call it again after every
-// re-render with the fresh data; the listeners are bound only once. opts.onWake(id) is called when a tick is tapped.
+// re-render with the fresh data; the listeners are bound only once. opts.onWake(id) is called when a tick is tapped;
+// opts.holders(disk) returns a promise of who kept that disk awake.
 function attach(root,tl,tz,opts){
-  root._stl={tl:tl,tz:tz,opts:opts||{}};
+  root._stl={tl:tl,tz:tz,opts:opts||{},users:{}};
   hideTip();
   root.querySelectorAll&&root.querySelectorAll('.stl-bar').forEach(function(b){b.classList.add('stl-live')});
   if(root._stlBound) return;
@@ -236,5 +275,5 @@ function attach(root,tl,tz,opts){
 }
 
 window.SpinupTimeline={shade:shade,esc:esc,dur:dur,durLong:durLong,fmt:fmt,parts:parts,tzOff:tzOff,dayStart:dayStart,rangeText:rangeText,segLines:segLines,tickLines:tickLines,
-  hit:hit,hitLines:hitLines,barHtml:barHtml,axisHtml:axisHtml,rowsHtml:rowsHtml,attach:attach};
+  hit:hit,hitLines:hitLines,holdLine:holdLine,barHtml:barHtml,axisHtml:axisHtml,rowsHtml:rowsHtml,attach:attach};
 })();

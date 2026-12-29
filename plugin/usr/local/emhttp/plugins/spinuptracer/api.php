@@ -45,6 +45,7 @@ function st_routes(): array {
 		'GET /api/culprits' => $c + ['days' => [st_int(1, 90), false], 'disk' => ['st_disk', false], 'limit' => [st_int(1, 100), false], 'expected' => ['st_bool', false]],
 		'GET /api/advice' => $c,
 		'GET /api/timeline' => $c + ['hours' => [st_int(1, 720), false], 'disk' => ['st_disk', false]],
+		'GET /api/holders' => ['hours' => [st_int(1, 720), false], 'disk' => ['st_disk', true]],
 		'GET /api/notes'  => [],
 		'GET /api/pool-io' => [],
 		'POST /api/pause' => ['minutes' => [st_int(1, 720), true]],

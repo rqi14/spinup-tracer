@@ -96,7 +96,7 @@ function build(st,tl,wk){
 }
 function show(b){
   body.innerHTML=b.html;
-  T.attach(body,b.tl,TZ);   // hover/tap details for the bars
+  T.attach(body,b.tl,TZ,{holders:function(d){return get('/api/holders',{disk:d,hours:HOURS})}});   // hover/tap details for the bars
   // The latest wake-up, unless there is something wrong to report.
   status.className=!b.ok?'red-text':b.paused?'orange-text':'st-mut';
   status.textContent=!b.ok?'Tracing does not work':b.paused?'Tracing paused':b.latest;

@@ -253,3 +253,31 @@ func TestSystemCountsOnlyWhatNoProgramExplains(t *testing.T) {
 		}
 	}
 }
+
+func TestHolders(t *testing.T) {
+	e := newEnv(t, t.TempDir())
+	now := int64(e.c.t)
+	d := e.m.disks["disk1"]
+	d.delay, d.delayKnown = 1800, true
+	e.m.uses.spans["disk1"] = map[string][]span{
+		"container:media": {{now - 90000, now - 89000}, {now - 3000, now - 2000}},
+		"script:backup":   {{now - 9000, now - 100}},
+		"program:old":     {{now - 95000, now - 94000}},
+	}
+	code, _, b := e.m.Serve("GET", "/api/holders", url.Values{"disk": {"disk1"}, "hours": {"24"}})
+	var h Holders
+	must(t, json.Unmarshal(b, &h))
+	if code != 200 || h.Hold != 1800 || h.Never || len(h.Users) != 2 || h.Users[0].Who != "backup (script)" ||
+		h.Users[1].Who != "media (container)" || len(h.Users[1].Spans) != 1 || h.Users[1].Spans[0] != (span{now - 3000, now - 2000}) {
+		t.Errorf("%d %s", code, b)
+	}
+	for _, q := range []url.Values{{}, {"disk": {"nope"}}, {"disk": {"disk1"}, "hours": {"721"}}} {
+		if code, _, _ := e.m.Serve("GET", "/api/holders", q); code != 400 {
+			t.Errorf("%v: %d", q, code)
+		}
+	}
+	d.delay = 0
+	if h := e.m.Holders("disk1", 24); !h.Never || len(h.Users) != 0 {
+		t.Errorf("never: %+v", h)
+	}
+}
