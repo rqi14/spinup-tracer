@@ -100,6 +100,7 @@ type Correlator struct {
 	paths   map[pathKey]pathMemo // eagerly resolved paths, see SetAsleep
 	asleep  func(dev uint32) bool
 	writes  func(dev uint32) bool // a write to dev wakes a disk
+	naming  func(dev uint32, write bool, t float64) bool
 	share   func(server, tid int, write, tracked bool, bytes int64)
 	npend   int
 	scratch []diskEv
@@ -129,6 +130,10 @@ func (c *Correlator) SetAsleep(fn func(dev uint32) bool) { c.asleep = fn }
 
 // SetWriteWakes is the same for writes: they also wake a parity disk when the disk written to is awake.
 func (c *Correlator) SetWriteWakes(fn func(dev uint32) bool) { c.writes = fn }
+
+// SetNaming adds the time just after a wake-up, when the files used still go into its record: fn tells whether an access
+// to dev at time t does.
+func (c *Correlator) SetNaming(fn func(dev uint32, write bool, t float64) bool) { c.naming = fn }
 
 const (
 	fuseRead     = 15
@@ -168,7 +173,10 @@ func (c *Correlator) eager(ev trace.Event) {
 	if ev.Kind == trace.KindXfsWrite && c.writes != nil {
 		fn = c.writes
 	}
-	if fn == nil || c.pf == nil || ev.Ino == 0 || !fn(ev.Dev) {
+	if c.pf == nil || ev.Ino == 0 {
+		return
+	}
+	if !(fn != nil && fn(ev.Dev)) && !(c.naming != nil && c.naming(ev.Dev, ev.Kind == trace.KindXfsWrite, ev.T)) {
 		return
 	}
 	k := pathKey{ev.Dev, ev.Ino}

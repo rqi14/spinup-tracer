@@ -643,3 +643,20 @@ func TestClientDirForStalledMetadataRequest(t *testing.T) {
 		t.Fatalf("guessed among several clients: %v", r.calls)
 	}
 }
+
+// The disk is up and seen to be up, but the files read right after still go into the record of the wake-up.
+func TestNamesJustAfterTheWake(t *testing.T) {
+	r := newPathRes()
+	r.comms[500] = "jellyfin"
+	c := warm(New(r), 10)
+	c.SetAsleep(func(uint32) bool { return false })
+	c.SetNaming(func(dev uint32, write bool, t float64) bool { return dev == dev91 && !write && t < 150 })
+	acc := feed(c, send_(100, 500, 1, 15), xread(100, 10, 0x77), blk(100.1, 10, "shfs", 4096), end_(100.2, 10, 1))
+	if len(acc) != 1 || acc[0].Path != "/mnt/disk1/Movies/a.mkv" {
+		t.Fatalf("%+v", acc)
+	}
+	feed(c, send_(200, 500, 2, 15), xread(200, 10, 0x88), blk(200.1, 10, "shfs", 4096), end_(200.2, 10, 2))
+	if r.calls[pathKey{dev91, 0x88}] != 0 {
+		t.Error("scanned long after the wake-up")
+	}
+}

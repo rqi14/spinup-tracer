@@ -335,3 +335,22 @@ func TestSummarizeKernelOnlyAndListedPath(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestJustWoke(t *testing.T) {
+	e := newEnv(t, "")
+	d1, d2 := dev(9, 1), dev(9, 2)
+	st := func(a, b, p string) { e.m.Observe(nil, map[string]string{"disk1": a, "disk2": b, "parity": p}) }
+	st("asleep", "asleep", "asleep")
+	if e.m.JustWoke(d1, false, e.m.clock()) {
+		t.Error("asleep is not awake")
+	}
+	st("awake", "asleep", "asleep")
+	now := e.m.clock()
+	if !e.m.JustWoke(d1, false, now+winAfter) || e.m.JustWoke(d1, false, now+winAfter+1) || e.m.JustWoke(d2, false, now) {
+		t.Error("only disk1, and only for as long as its record takes in accesses")
+	}
+	st("awake", "asleep", "awake")
+	if !e.m.JustWoke(d2, true, now) || e.m.JustWoke(d2, false, now) {
+		t.Error("parity wakes by writes to any data disk, not by reads")
+	}
+}

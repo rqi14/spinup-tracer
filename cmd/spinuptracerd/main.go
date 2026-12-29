@@ -132,6 +132,7 @@ func workerMain() {
 	corr.SetAsleep(mon.DevAsleep) // lock-free; lets the correlator resolve paths while the disk is still spinning up
 
 	corr.SetWriteWakes(mon.WriteWakes)
+	corr.SetNaming(mon.JustWoke)
 	corr.SetShare(mon.OnShare)
 	go func() { log.Printf("spinuptracer: api stopped: %v", httpd.Serve(ln, mon.Serve)) }()
 

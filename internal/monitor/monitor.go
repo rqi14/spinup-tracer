@@ -197,7 +197,8 @@ type Monitor struct {
 	lastByIdx       map[int]Counters
 	iniBuf, mdBuf   []byte // scratch buffers reused by every Sample, so an idle tick allocates (almost) nothing
 
-	asleepDevs atomic.Pointer[map[uint32]bool] // true: devs of tracked disks that are spun down; false: awake, but a write wakes a parity disk. Rebuilt only on a state flip
+	asleepDevs atomic.Pointer[map[uint32]bool]     // true: devs of tracked disks that are spun down; false: awake, but a write wakes a parity disk. Rebuilt only on a state flip
+	wokeDevs   atomic.Pointer[map[wokeKey]float64] // see JustWoke; rebuilt together
 
 	dirty       bool // state changed since the last Save; an unchanged history is not rewritten
 	pausedUntil float64
@@ -492,17 +493,37 @@ func (m *Monitor) Dirs() map[uint32]string {
 
 // rebuildAsleepLocked recomputes the set read by DevAsleep and WriteWakes. Called only when some disk changes state.
 func (m *Monitor) rebuildAsleepLocked() {
-	set := map[uint32]bool{}
+	set, woke := map[uint32]bool{}, map[wokeKey]float64{}
 	for _, d := range m.disks {
+		devs, writesOnly := m.devSet(d)
+		if d.state == "awake" {
+			for dv := range devs {
+				for _, k := range []wokeKey{{dv, true}, {dv, writesOnly}} {
+					woke[k] = max(woke[k], d.since+winAfter)
+				}
+			}
+		}
 		if d.state != "asleep" {
 			continue
 		}
-		devs, writesOnly := m.devSet(d)
 		for dv := range devs {
 			set[dv] = set[dv] || !writesOnly
 		}
 	}
 	m.asleepDevs.Store(&set)
+	m.wokeDevs.Store(&woke)
+}
+
+type wokeKey struct {
+	dev   uint32
+	write bool
+}
+
+// JustWoke reports whether an access to dev at time t still goes into the record of a wake-up that was seen already, see
+// attribute. As cheap as DevAsleep.
+func (m *Monitor) JustWoke(dev uint32, write bool, t float64) bool {
+	p := m.wokeDevs.Load()
+	return p != nil && t <= (*p)[wokeKey{dev, write}]
 }
 
 // DevAsleep reports whether dev belongs to a tracked disk that is currently spun down. It takes no lock:
