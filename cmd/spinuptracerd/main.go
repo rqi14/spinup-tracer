@@ -59,6 +59,7 @@ func main() {
 	corr := attrib.New(res)
 	corr.SetAsleep(mon.DevAsleep) // lock-free; lets the correlator resolve paths while the disk is still spinning up
 
+	corr.SetWriteWakes(mon.WriteWakes)
 	corr.SetShare(mon.OnShare)
 
 	sock := env("ST_SOCKET", "/var/run/spinuptracer.sock")

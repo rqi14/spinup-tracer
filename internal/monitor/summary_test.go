@@ -112,6 +112,9 @@ func TestDevAsleep(t *testing.T) {
 	if e.m.DevAsleep(d1) || !e.m.DevAsleep(d2) || !e.m.DevAsleep(tank) {
 		t.Errorf("asleep: disk1=%v disk2=%v tank=%v", e.m.DevAsleep(d1), e.m.DevAsleep(d2), e.m.DevAsleep(tank))
 	}
+	if !e.m.WriteWakes(d1) || !e.m.WriteWakes(d2) || e.m.WriteWakes(dev(8, 0)) {
+		t.Error("parity sleeps: a write to any data disk wakes something")
+	}
 	if e.m.DevAsleep(dev(8, 0)) {
 		t.Error("untracked dev is never asleep")
 	}

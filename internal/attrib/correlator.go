@@ -94,6 +94,7 @@ type Correlator struct {
 	looks   map[int]lastLook     // direct readers: last name looked up
 	paths   map[pathKey]pathMemo // eagerly resolved paths, see SetAsleep
 	asleep  func(dev uint32) bool
+	writes  func(dev uint32) bool // a write to dev wakes a disk
 	share   func(server, tid int, write, tracked bool, bytes int64)
 	npend   int
 	scratch []diskEv
@@ -119,6 +120,9 @@ func New(r Resolver) *Correlator {
 // 8-15 s waiting for spin-up so the file is still open now, but usually closed by the time the request
 // ends. Otherwise no fd is ever scanned. fn runs once per file-data event and must be cheap.
 func (c *Correlator) SetAsleep(fn func(dev uint32) bool) { c.asleep = fn }
+
+// SetWriteWakes is the same for writes: they also wake a parity disk when the disk written to is awake.
+func (c *Correlator) SetWriteWakes(fn func(dev uint32) bool) { c.writes = fn }
 
 const (
 	fuseRead     = 15
@@ -154,7 +158,11 @@ func (c *Correlator) shareIO(s send, end trace.Event) {
 }
 
 func (c *Correlator) eager(ev trace.Event) {
-	if c.asleep == nil || c.pf == nil || ev.Ino == 0 || !c.asleep(ev.Dev) {
+	fn := c.asleep
+	if ev.Kind == trace.KindXfsWrite && c.writes != nil {
+		fn = c.writes
+	}
+	if fn == nil || c.pf == nil || ev.Ino == 0 || !fn(ev.Dev) {
 		return
 	}
 	k := pathKey{ev.Dev, ev.Ino}

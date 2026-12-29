@@ -179,7 +179,7 @@ type Monitor struct {
 	lastByIdx       map[int]Counters
 	iniBuf, mdBuf   []byte // scratch buffers reused by every Sample, so an idle tick allocates (almost) nothing
 
-	asleepDevs atomic.Pointer[map[uint32]struct{}] // devs of tracked disks that are spun down; rebuilt only on a state flip
+	asleepDevs atomic.Pointer[map[uint32]bool] // true: devs of tracked disks that are spun down; false: awake, but a write wakes a parity disk. Rebuilt only on a state flip
 
 	dirty       bool // state changed since the last Save; an unchanged history is not rewritten
 	pausedUntil float64
@@ -431,14 +431,16 @@ func (m *Monitor) Devs() []uint32 {
 	return out
 }
 
-// rebuildAsleepLocked recomputes the set read by DevAsleep. Called only when some disk changes state.
+// rebuildAsleepLocked recomputes the set read by DevAsleep and WriteWakes. Called only when some disk changes state.
 func (m *Monitor) rebuildAsleepLocked() {
-	set := map[uint32]struct{}{}
+	set := map[uint32]bool{}
 	for _, d := range m.disks {
-		if d.state == "asleep" {
-			for _, dv := range d.devs {
-				set[dv] = struct{}{}
-			}
+		if d.state != "asleep" {
+			continue
+		}
+		devs, writesOnly := m.devSet(d)
+		for dv := range devs {
+			set[dv] = set[dv] || !writesOnly
 		}
 	}
 	m.asleepDevs.Store(&set)
@@ -447,6 +449,15 @@ func (m *Monitor) rebuildAsleepLocked() {
 // DevAsleep reports whether dev belongs to a tracked disk that is currently spun down. It takes no lock:
 // the correlator calls it on the trace hot path.
 func (m *Monitor) DevAsleep(dev uint32) bool {
+	p := m.asleepDevs.Load()
+	if p == nil {
+		return false
+	}
+	return (*p)[dev]
+}
+
+// WriteWakes reports whether a write to dev wakes a disk: dev itself, or a parity disk. As cheap as DevAsleep.
+func (m *Monitor) WriteWakes(dev uint32) bool {
 	p := m.asleepDevs.Load()
 	if p == nil {
 		return false

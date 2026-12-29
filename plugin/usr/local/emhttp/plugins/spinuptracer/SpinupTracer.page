@@ -252,9 +252,9 @@ function kindTag(k){return k?'<span class="dw-tag"'+(KIND[k]?' style="cursor:hel
 // Is text in this list selected? Then the periodic refresh leaves the list alone.
 function picking(id){var g=getSelection(); return !g.isCollapsed&&document.getElementById(id).contains(g.anchorNode)}
 // A click anywhere in a row, or in what it opened, works its arrow. Dragging over text to select it does not, nor
-// does the click that only clears a selection. In the opened text a double click selects a word, hence the short wait there.
+// does the click that only clears a selection. No waiting for a possible double click: that would delay every click.
 function rowClicks(id,attr,act){
-  var box=document.getElementById(id), had=false, timer=null;
+  var box=document.getElementById(id), had=false;
   function go(b,keys){
     var k=b.getAttribute(attr); act(k);
     if(!keys) return;   // focus would draw a frame around the arrow
@@ -264,12 +264,9 @@ function rowClicks(id,attr,act){
   box.addEventListener('click',function(ev){
     var t=ev.target, b=t.closest('button.dw-more');
     if(b){go(b,ev.detail===0);return}
-    if(ev.detail>1){clearTimeout(timer);return}
-    if(had||!getSelection().isCollapsed||t.closest('a,button,input')) return;
-    var tr=t.closest('tr'), text=tr&&tr.classList.contains('dw-opened'); if(text) tr=tr.previousElementSibling;
-    b=tr&&tr.querySelector('button.dw-more:not(.dw-link)'); if(!b) return;
-    text=text||(b.getAttribute('aria-expanded')==='true'&&!!t.closest('span.dw-path,#dw-wakes td:nth-child(n+4)'));
-    if(!text) go(b); else timer=setTimeout(function(){if(getSelection().isCollapsed) go(b)},200);
+    if(ev.detail>1||had||!getSelection().isCollapsed||t.closest('a,button,input')) return;
+    var tr=t.closest('tr'); if(tr&&tr.classList.contains('dw-opened')) tr=tr.previousElementSibling;
+    b=tr&&tr.querySelector('button.dw-more:not(.dw-link)'); if(b) go(b);
   });
 }
 function mut(s){return '<span class="dw-mut">'+s+'</span>'}
@@ -363,13 +360,20 @@ function who(x){
   if(x.legacy) return mut('imported from the old log, no attribution recorded');
   return mut('not captured');
 }
-// Paths on the disk (or a user share) written in the recorded command lines. Words with spaces cannot be told apart.
+// Paths on the disk (or a user share) written in the recorded commands, and in the "sh -c" lines that ran them.
 function cmdPaths(x){
-  var a=x.attribution||{}, out=[], pre=['/mnt/'+x.disk+'/','/mnt/user/','/mnt/user0/'];
-  (a.clients||[]).concat(a.dirtiers||[]).forEach(function(c){
-    String(c.cmd||'').split(/[\s'"=]+/).forEach(function(w){
-      if(pre.some(function(p){return w.indexOf(p)===0})&&w.length<150&&out.indexOf(w)<0) out.push(w)});
-  });
+  var a=x.attribution||{}, out=[], on=x.disk.indexOf('parity')===0?/^\/mnt\/(disk\d+|user0?)\/./:null;
+  function scan(s){
+    s=String(s||''); var re=/(["'])(\/mnt\/[^"']+)\1|(?:^|[\s=])(\/mnt\/[^\s"';]+)/g, m;
+    while(m=re.exec(s)){
+      var p=m[2]||m[3];
+      if(m[3]&&s.length>=150&&re.lastIndex>=s.length) continue;   // cut off
+      if((on?on.test(p):p.indexOf('/mnt/'+x.disk+'/')===0||/^\/mnt\/user0?\/./.test(p))&&out.indexOf(p)<0) out.push(p);
+    }
+  }
+  var l=(a.clients||[]).concat(a.dirtiers||[]);
+  l.forEach(function(c){scan(c.cmd)});
+  if(!out.length) l.forEach(function(c){(c.parents||[]).forEach(function(p){if(/^\S*sh -c /.test(p)) scan(p)})});
   return out;
 }
 // A looked-up name is recorded without its folder. Find it in the recorded paths and commands: '' unless there is one answer.
@@ -426,13 +430,13 @@ function brief(x){
   return !x.paused&&a.summary?E(a.summary):!x.paused&&c?E(c.proc||'?')+tag(c.container):who(x);
 }
 function wakeRow(x){
-  var a=x.attribution||{}, b=a.block_kb, open=wView.all||expanded[x.id]===true, f=open?[]:fileList(x), more=f.length-1, name=more<0?'':f[0].text;
+  var a=x.attribution||{}, b=a.block_kb, open=wView.all||expanded[x.id]===true, f=open?[]:fileList(x), more=f.length-1, name=more<0?'':f[0].text, none=x.legacy||x.paused?'':mut('not recorded');
   var rw=x.reads==null?'-':E(x.reads)+' / '+E(x.writes);
   var arrow=wView.all?'':'<button type="button" class="dw-more" data-wake="'+E(x.id)+'" aria-expanded="'+open+'" aria-label="Details of '+E(x.disk+' '+F(x.t))+'">'+arrowOf(open)+'</button>'+F(x.t);
   var head='<tr id="dw-wake-'+E(x.id)+'"'+(open?'':' class="dw-one"')+'><td>'+(arrow||F(x.t))+'<td>'+E(x.disk)+'<td>'+rw;
-  if(!open) return head+'<td title="'+E(a.summary||'')+'">'+brief(x)+(x.note?' '+tag(x.note):'')+'<td title="'+E(name)+'">'+(more>0?mut('+'+more+' ')+' ':'')+E(name);
+  if(!open) return head+'<td title="'+E(a.summary||'')+'">'+brief(x)+(x.note?' '+tag(x.note):'')+'<td title="'+E(name)+'">'+(more>0?mut('+'+more+' ')+' ':'')+(E(name)||none);
   return head+(b?'<br>'+mut('blk R '+E(b.R)+' W '+E(b.W)+' KB'):'')
-   +'<td>'+who(x)+(x.note?'<br>'+tag(x.note):'')+'<td>'+files(x);
+   +'<td>'+who(x)+(x.note?'<br>'+tag(x.note):'')+'<td>'+(files(x)||none);
 }
 
 // ---- timeline: one bar per disk, positioned in percent of the selected range

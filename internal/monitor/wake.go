@@ -239,13 +239,10 @@ func (m *Monitor) attribute(d *disk, flip, floor float64) *Attribution {
 				f.Path = p
 			}
 		}
-		for _, a := range in {
+		touched := func(a attrib.Access) {
 			k := File{Dev: devString(a.Dev), RW: "R"}
 			if a.Write {
-				at.BlockKB["W"] += a.Bytes / 1024
 				k.RW = "W"
-			} else {
-				at.BlockKB["R"] += a.Bytes / 1024
 			}
 			dir := k // the directory being read; with a name it is an entry of its own, as the name need not be in it
 			dir.Path = a.Path
@@ -265,12 +262,13 @@ func (m *Monitor) attribute(d *disk, flip, floor float64) *Attribution {
 				add(dir, a, a.Path)
 			}
 		}
-		sort.SliceStable(order, func(i, j int) bool { return order[i].N > order[j].N })
-		for i, f := range order {
-			if i == 6 {
-				break
+		for _, a := range in {
+			if a.Write {
+				at.BlockKB["W"] += a.Bytes / 1024
+			} else {
+				at.BlockKB["R"] += a.Bytes / 1024
 			}
-			at.Files = append(at.Files, *f)
+			touched(a)
 		}
 		// A kernel thread writing is only the delayed half of an earlier write(): list who dirtied the disk.
 		if t.Write && (t.Via == "kernel" || t.Proc.Kernel) {
@@ -279,10 +277,18 @@ func (m *Monitor) attribute(d *disk, flip, floor float64) *Attribution {
 			for _, a := range m.acc {
 				if !a.Disk && devs[a.Dev] && a.T >= t.T-lb && a.T <= t.T {
 					dirt = append(dirt, a)
+					touched(a)
 				}
 			}
 			at.Dirtiers = groupClients(dirt, nil)
 			at.LookbackS = int(lb)
+		}
+		sort.SliceStable(order, func(i, j int) bool { return order[i].N > order[j].N })
+		for i, f := range order {
+			if i == 6 {
+				break
+			}
+			at.Files = append(at.Files, *f)
 		}
 		return at
 	}

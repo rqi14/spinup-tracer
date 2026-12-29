@@ -273,7 +273,9 @@ func TestParityWakeByKernelWriteListsRecentDirtiers(t *testing.T) {
 	dirt := func(t float64, comm string, d uint32) attrib.Access {
 		return attrib.Access{T: t, Dev: d, Disk: false, Write: true, Bytes: 1000, Via: "fuse", Op: 16, Proc: attrib.Proc{Comm: comm, Container: "ctr"}}
 	}
-	e.m.OnAccess(dirt(now-30, "recent-writer", dev(9, 2)))     // within lookback
+	recent := dirt(now-30, "recent-writer", dev(9, 2)) // within lookback
+	recent.Ino, recent.Path = 5, "/mnt/disk2/new.txt"
+	e.m.OnAccess(recent)
 	e.m.OnAccess(dirt(now-30, "wrong-disk-writer", dev(8, 9))) // not a data disk
 	e.m.OnAccess(dirt(now-200, "old-writer", dev(9, 2)))       // outside lookback
 	// A read on a data disk never wakes parity and must not become the trigger.
@@ -290,6 +292,9 @@ func TestParityWakeByKernelWriteListsRecentDirtiers(t *testing.T) {
 	}
 	if len(at.Dirtiers) != 1 || at.Dirtiers[0].Proc != "recent-writer" || at.Dirtiers[0].Container != "ctr" {
 		t.Errorf("dirtiers = %+v", at.Dirtiers)
+	}
+	if len(at.Files) != 1 || at.Files[0].Path != "/mnt/disk2/new.txt" || at.Files[0].RW != "W" {
+		t.Errorf("the written file must be named: %+v", at.Files)
 	}
 }
 
