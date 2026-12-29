@@ -71,7 +71,7 @@ function rangeText(t0,t1,tz){
 }
 // Details as lines: the first is the heading of the pop-up.
 function segLines(g,tz){return [(LABEL[g.state]||g.state)+' \u00b7 '+durLong(g.t1-g.t0),rangeText(g.t0,g.t1,tz)]}
-function tickLines(w,tz){var p=parts(w.t,tz);return ['Wake-up #'+w.id,p.date+' '+p.time].concat(w.summary?[clip(w.summary,160)]:[])}
+function tickLines(w,tz){var p=parts(w.t,tz);return ['Wake-up',p.date+' '+p.time].concat(w.summary?[clip(w.summary,160)]:[])}
 
 // How busy the disk was at time t: 0..100, or -1 when that is not known.
 function busyAt(b,t){var v=b&&t>=b.from?b.pct[Math.floor((t-b.from)/b.step)]:-1;return v==null?-1:v}

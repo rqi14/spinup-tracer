@@ -23,7 +23,7 @@
 ##&name;
 ###&version;
 - The timeline shows how busy an awake disk was: the fainter, the less it was used. Point at it to see the time and how busy the disk was then. Array disks only, recorded from this version on; earlier times are plain orange. "Shade by use" switches back to one colour.
-- The dashboard tile mentions tracing only when it is paused or not working.
+- The dashboard tile mentions tracing only when it is paused or not working. The latest wake-up of each disk uses the full width.
 - The timeline can go back 30 days. The dashboard has its own range, in the settings.
 - Sleep share per day is a chart now, below the timeline. SSD pool activity moved below the hard disk sections.
 - Every section can be folded away; the browser remembers it.

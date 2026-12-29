@@ -51,7 +51,7 @@ $st_tz = $GLOBALS['var']['timeZone'] ?? date_default_timezone_get();
 #spinuptracer-dashboard .st-row{margin:6px 0 10px}
 #spinuptracer-dashboard .st-top{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
 #spinuptracer-dashboard .st-mut{opacity:.65;font-size:.9em}
-#spinuptracer-dashboard .st-last{margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#spinuptracer-dashboard .st-last{margin-top:2px;width:0;min-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #spinuptracer-dashboard .stl-axis{margin-top:2px}
 </style>
 <script src="/plugins/spinuptracer/include/timeline.js?v=<?=@filemtime('/usr/local/emhttp/plugins/spinuptracer/include/timeline.js')?>"></script>
@@ -74,7 +74,6 @@ function get(path,params){
     return r.json();
   });
 }
-function clip(s,n){s=String(s==null?'':s);return s.length>n?s.slice(0,n-1)+'\u2026':s}
 
 // Build everything first, then touch the DOM once: a failed refresh never leaves a half-updated tile.
 function build(st,tl,wk){
@@ -83,11 +82,11 @@ function build(st,tl,wk){
     var d=disks[n], dk=(tl.disks&&tl.disks[n])||{segments:[],wakes:[]}, wakes=dk.wakes||[];
     var cls=d.state==='asleep'?'green-text':d.state==='awake'?'orange-text':'', n_today=wakes.filter(function(w){return w.t>=today}).length;
     var last=wakes.length?wakes[wakes.length-1]:null;
-    var lastLine=last?'#'+last.id+' '+T.fmt(last.t,TZ,HOURS<=24)+' \u2014 '+(last.summary||'wake-up'):'no wake-ups in the last '+(HOURS>24?HOURS/24+' days':'24 h');
+    var lastLine=last?T.fmt(last.t,TZ,HOURS<=24)+' \u2014 '+(last.summary||'wake-up'):'no wake-ups in the last '+(HOURS>24?HOURS/24+' days':'24 h');
     return '<div class="st-row"><div class="st-top"><b>'+E(n)+'</b><span class="'+cls+'">'+E(d.state||'unknown')+'</span>'
       +'<span class="st-mut">'+(d.since?'since '+E(T.fmt(d.since,TZ)):'')+' \u00b7 '+n_today+' wake-up'+(n_today===1?'':'s')+' today</span></div>'
       +T.barHtml(dk,tl.from,tl.to,TZ,true,n)
-      +'<div class="st-last st-mut" title="'+E(lastLine)+'">'+E(clip(lastLine,90))+'</div></div>';
+      +'<div class="st-last st-mut" title="'+E(lastLine)+'">'+E(lastLine)+'</div></div>';
   }).join('');
   var w=(wk.wakes||[])[0];
   var latest=w?'<div class="st-mut" title="'+E(w.attribution&&w.attribution.summary||'')+'">Latest wake-up: '+E(w.disk)+' '+E(T.fmt(w.t,TZ))+'</div>':'';
