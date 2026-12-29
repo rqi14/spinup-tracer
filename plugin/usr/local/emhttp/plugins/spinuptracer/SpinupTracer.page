@@ -22,6 +22,17 @@ details.dw-sec>summary{cursor:pointer;margin:18px 0 8px}
 details.dw-sec>summary h3{display:inline;margin:0}
 .dw-detail{padding:4px 0 8px 14px;border-left:3px solid rgba(128,128,128,.4);margin:0 0 10px}
 .dw-detail ol{margin:2px 0 6px;padding-left:22px;list-style:decimal}
+.dw-scroll{max-height:480px;overflow-y:auto;scrollbar-gutter:stable}
+.dw-scroll.dw-full{max-height:none}
+.dw-scroll:not(.dw-full) th,.dw-procs th{position:sticky;top:0;z-index:1;background:var(--background-color,Canvas)}
+#dw-wakes{table-layout:fixed}
+#dw-wakes th:nth-child(1){width:12.5em}
+#dw-wakes th:nth-child(2){width:6em}
+#dw-wakes th:nth-child(3){width:9em}
+#dw-wakes th:nth-child(5){width:28%}
+#dw-wakes td{overflow-wrap:anywhere}
+#dw-wakes tr.dw-one td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:700px){#dw-wakes{table-layout:auto}#dw-wakes tr.dw-one td{white-space:normal}}
 .dw-days{overflow-x:auto}
 .dw-days table{border-collapse:collapse;width:auto}
 .dw-days th,.dw-days td{padding:3px 10px;text-align:left;white-space:nowrap;line-height:1.2;font-variant-numeric:tabular-nums}
@@ -95,9 +106,11 @@ Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoin
 <p>
 <select id="dw-f-disk" aria-label="Disk"><option value="">All disks</option></select>
 <input type="search" id="dw-f-text" placeholder="Program, container, file..." aria-label="Search the wake-ups" maxlength="100">
+<label><input type="checkbox" id="dw-w-all"> Expand all rows</label>
+<label><input type="checkbox" id="dw-w-full"> Full height</label>
 <span id="dw-f-note" class="dw-mut"></span>
 </p>
-<table class="dw-t" id="dw-wakes"></table>
+<div class="dw-scroll" id="dw-wakes-box"><table class="dw-t" id="dw-wakes"></table></div>
 </details>
 
 <p><input type="button" value="Diagnostic report" onclick="dwDiag()"></p>
@@ -209,7 +222,7 @@ function chain(p,wid){
   if(!p||!p.length) return '';
   var open=expanded[wid]===true, cut=p.length>3&&!open;
   var h=E((cut?p.slice(0,3):p).join(' \u2190 '));
-  if(p.length>3) h+=' <button type="button" class="dw-more" data-wake="'+E(wid)+'" aria-expanded="'+(open?'true':'false')+'">'+(open?'show less':'+'+(p.length-3)+' more')+'</button>';
+  if(p.length>3&&wView.all) h+=' <button type="button" class="dw-more" data-wake="'+E(wid)+'" aria-expanded="'+(open?'true':'false')+'">'+(open?'show less':'+'+(p.length-3)+' more')+'</button>';
   return h;
 }
 function opsStr(ops){return Object.keys(ops||{}).map(function(k){return E(k)+'&times;'+E(ops[k])}).join(' ')}
@@ -252,9 +265,29 @@ function files(x){
   if(!f.length) f=(a.inodes||[]).slice(0,3).map(function(i){return 'inode '+E(i.ino)});   // old-format record
   return f.join('<br>');
 }
+// One line per wake-up, opened by its arrow; "Expand all rows" shows every row in full.
+var wView={all:false,full:false};
+try{var wv=JSON.parse(localStorage.getItem('spinuptracer.wakes'))||{}; wView={all:!!wv.all,full:!!wv.full}}catch(e){}
+['all','full'].forEach(function(k){
+  var b=document.getElementById('dw-w-'+k); b.checked=wView[k];
+  b.addEventListener('change',function(){
+    wView[k]=b.checked; try{localStorage.setItem('spinuptracer.wakes',JSON.stringify(wView))}catch(e){}
+    wBox(); if(k==='all'){expanded={};renderWakes(lastWakes)}
+  });
+});
+function wBox(){document.getElementById('dw-wakes-box').classList.toggle('dw-full',wView.full)}
+wBox();
+function brief(x){
+  var a=x.attribution||{}, c=(a.clients||[])[0];
+  return !x.paused&&a.summary?E(a.summary):!x.paused&&c?E(c.proc||'?')+tag(c.container):who(x);
+}
 function wakeRow(x){
-  var a=x.attribution||{}, b=a.block_kb;
-  return '<tr id="dw-wake-'+E(x.id)+'"><td>'+F(x.t)+'<td>'+E(x.disk)+'<td>'+(x.reads==null?'-':E(x.reads)+' / '+E(x.writes))+(b?'<br>'+mut('blk R '+E(b.R)+' W '+E(b.W)+' KB'):'')
+  var a=x.attribution||{}, b=a.block_kb, open=wView.all||expanded[x.id]===true, f=(a.files||[])[0]||{}, more=(a.files||[]).length-1, name=f.path||f.name||'';
+  var rw=x.reads==null?'-':E(x.reads)+' / '+E(x.writes);
+  var arrow=wView.all?'':'<button type="button" class="dw-more" data-wake="'+E(x.id)+'" aria-expanded="'+open+'" aria-label="Details">'+(open?'\u25be':'\u25b8')+'</button> ';
+  var head='<tr id="dw-wake-'+E(x.id)+'"'+(open?'':' class="dw-one"')+'><td>'+arrow+F(x.t)+'<td>'+E(x.disk)+'<td>'+rw;
+  if(!open) return head+'<td title="'+E(a.summary||'')+'">'+brief(x)+(x.note?' '+tag(x.note):'')+'<td title="'+E(name)+'">'+(more>0?mut('+'+more+' ')+' ':'')+E(name);
+  return head+(b?'<br>'+mut('blk R '+E(b.R)+' W '+E(b.W)+' KB'):'')
    +'<td>'+who(x)+(x.note?'<br>'+tag(x.note):'')+'<td>'+files(x);
 }
 
