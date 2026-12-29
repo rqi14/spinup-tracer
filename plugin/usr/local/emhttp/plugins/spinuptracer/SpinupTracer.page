@@ -485,7 +485,8 @@ function procHtml(name,ctr,cmd,parents){
 function hours(h){return h>=10?Math.round(h)+' h':h>=1?h.toFixed(1)+' h':Math.round(h*60)+' min'}
 function causeDetail(x){
   var one=x.uses===1, out='It used the disks '+(one?'once':'in '+E(x.uses||x.count)+' separate periods')+'. A disk stays awake for the spin-down delay after its last use, so that makes '+(x.estimated?'at least ':'')+hours(x.awake_h)+' awake, not '+hours(x.awake_h)+' of reading and writing.';
-  if(!x.estimated) out+=' For '+hours(x.alone_h)+' of it nothing else had used the disk.';
+  if(x.type==='system') out='The system looked up or saved data, and the program behind it was not seen. Only the time in which no program had used the disk is counted here.';
+  else if(!x.estimated) out+=' For '+hours(x.alone_h)+' of it nothing else had used the disk.';
   if(!x.count) return out+' It did not wake a disk in this period, it only kept them from sleeping.';
   var parts=x.parts||[];
   if(parts.length>1) out+='<br>'+mut('It woke disks in these ways:')+parts.slice(0,8).map(function(p){return '<br>'+E(p.count)+'&times; <span class="dw-path">'+E(p.who)+'</span>'+kindTag(p.kind)}).join('')

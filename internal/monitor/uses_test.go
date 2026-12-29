@@ -224,3 +224,32 @@ func TestNeverSpinDownIsNobodysFault(t *testing.T) {
 		t.Errorf("%+v", r.Culprits)
 	}
 }
+
+// The system's own reads and writes while a program uses the disk are not hours of their own.
+func TestSystemCountsOnlyWhatNoProgramExplains(t *testing.T) {
+	for alone, want := range map[bool]float64{false: 0, true: 0.5} {
+		e := newEnv(t, t.TempDir())
+		e.asleepAll()
+		e.m.Observe(map[string]Counters{"disk1": {108, 50}, "parity": {10, 10}, "disk2": {5, 5}}, st("awake", "asleep", "asleep"))
+		t0 := e.c.t
+		use := func(at float64, via string, p attrib.Proc) {
+			e.m.OnAccess(attrib.Access{T: at, Dev: dev(9, 1), Disk: true, Via: via, Proc: p})
+		}
+		use(t0, "direct", attrib.Proc{PID: 9, Comm: "cp", Container: "copy"})
+		use(t0+10, "kernel", attrib.Proc{PID: 3, Comm: "kworker/u8:1", Kernel: true})
+		use(t0+20, "direct", attrib.Proc{PID: 9, Comm: "cp", Container: "copy"})
+		if alone {
+			use(t0+4000, "kernel", attrib.Proc{PID: 3, Comm: "kworker/u8:1", Kernel: true})
+		}
+		e.c.t = t0 + 7200
+		got := 0.0
+		for _, c := range e.m.Causes(7, "disk1", 20, false).Culprits {
+			if c.Type == "system" {
+				got = c.AwakeH
+			}
+		}
+		if math.Abs(got-want) > 0.01 {
+			t.Errorf("alone %v: %v h, want %v", alone, got, want)
+		}
+	}
+}

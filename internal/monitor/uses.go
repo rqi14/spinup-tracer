@@ -484,6 +484,9 @@ func (m *Monitor) Causes(days int, disk string, limit int, expected bool) CauseL
 		}
 		res.AwakeH[n] = sum / 3600
 		for k, h := range holdTimes(s, delay[n], awake) {
+			if k == systemKey { // it works for the programs that use the disk: only what none of them explains is its own
+				h.total = h.alone
+			}
 			if groups[k] == nil && h.total < 60 {
 				continue
 			}
