@@ -75,10 +75,17 @@ function tickLines(w,tz){var p=parts(w.t,tz);return ['Wake-up #'+w.id,p.date+' '
 
 // How busy the disk was at time t: 0..100, or -1 when that is not known.
 function busyAt(b,t){var v=b&&t>=b.from?b.pct[Math.floor((t-b.from)/b.step)]:-1;return v==null?-1:v}
+// Whether awake parts are shaded by use; remembered in this browser, for the page and the dashboard tile.
+function shade(on){
+  try{
+    if(on!==undefined) localStorage.setItem('spinuptracer.shade',on?'1':'0');
+    return localStorage.getItem('spinuptracer.shade')!=='0';
+  }catch(e){return on!==false}
+}
 // The busier, the stronger the colour: a mask over an awake segment, blending from one value to the next.
 // Not known = full colour. A bar gets at most about 300 values, more would be narrower than a pixel.
 function busyMask(b,g,span){
-  if(!b) return '';
+  if(!b||!shade()) return '';
   var k=Math.max(1,Math.ceil(span/b.step/300)), w=k*b.step, out=[], last=null, held=null;
   for(var t=Math.floor(g.t0/w)*w;t<g.t1;t+=w){
     var sum=0,n=0;
@@ -225,6 +232,6 @@ function attach(root,tl,tz,opts){
   if(typeof window.addEventListener==='function') window.addEventListener('blur',hideTip);
 }
 
-window.SpinupTimeline={esc:esc,dur:dur,durLong:durLong,fmt:fmt,parts:parts,tzOff:tzOff,dayStart:dayStart,rangeText:rangeText,segLines:segLines,tickLines:tickLines,
+window.SpinupTimeline={shade:shade,esc:esc,dur:dur,durLong:durLong,fmt:fmt,parts:parts,tzOff:tzOff,dayStart:dayStart,rangeText:rangeText,segLines:segLines,tickLines:tickLines,
   hit:hit,hitLines:hitLines,barHtml:barHtml,axisHtml:axisHtml,rowsHtml:rowsHtml,attach:attach};
 })();
