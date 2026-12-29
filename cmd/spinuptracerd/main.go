@@ -143,8 +143,6 @@ func workerMain() {
 				// The first ones are read at once. A storm of them is read in batches, which finds only those that still run.
 				if n > 20 {
 					time.Sleep(50 * time.Millisecond)
-				} else {
-					time.Sleep(2 * time.Millisecond)
 				}
 				scripts.Drained()
 			}
