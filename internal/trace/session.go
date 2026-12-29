@@ -489,14 +489,14 @@ func Dir(instance string) string { return filepath.Join(defaultRoot, "instances"
 
 // argvProbe defines an event that carries the command line of every program that starts. sched_process_exec has only the
 // file, which is "bash" for most scripts, and /proc/<pid>/cmdline is gone by the time the buffers are read: a script often
-// takes a few milliseconds. start_thread(regs, ip, sp) is the last step of an exec: the new stack is ready, and at sp
+// takes a few milliseconds. start_thread(regs, ip, sp), sp in %dx, is the last step of an exec: the new stack is ready, and at sp
 // are the number of arguments and the pointers to them. The kernel copies them itself, so nothing has to wake up.
 // x86_64, and a kernel with kprobes; without it, short scripts are known by the name of their interpreter only.
 func argvProbe(group string) string {
 	var b strings.Builder
-	b.WriteString("p:" + group + argvEvent + " start_thread n=+u0($arg3):u64")
+	b.WriteString("p:" + group + argvEvent + " start_thread n=+u0(%dx):u64")
 	for i := range maxArgs {
-		fmt.Fprintf(&b, " a%d=+u0(+u%d($arg3)):ustring", i, 8*(i+1))
+		fmt.Fprintf(&b, " a%d=+u0(+u%d(%%dx)):ustring", i, 8*(i+1))
 	}
 	return b.String()
 }
