@@ -17,7 +17,7 @@ var css=
 '.stl-tick{position:absolute;top:0;bottom:0;width:3px;margin-left:-1px;background:currentColor}'+
 '.stl-live>*{pointer-events:none}'+
 '.stl-cursor{position:absolute;top:0;bottom:0;width:1px;background:currentColor;opacity:.7;pointer-events:none}'+
-'.stl-tip{position:fixed;inset:auto;margin:0;z-index:10000;box-sizing:border-box;max-width:min(90vw,420px);padding:8px 12px;border:1px solid #999;border-radius:6px;background:#fff;color:#222;box-shadow:0 4px 16px rgba(0,0,0,.45);font-size:1.2rem;line-height:1.5;word-break:break-word;pointer-events:none}'+
+'.stl-tip{position:fixed;inset:auto;margin:0;z-index:10000;box-sizing:border-box;width:max-content;max-width:min(90vw,420px);padding:8px 12px;border:1px solid #999;border-radius:6px;background:#fff;color:#222;box-shadow:0 4px 16px rgba(0,0,0,.45);font-size:1.2rem;line-height:1.5;word-break:break-word;pointer-events:none}'+
 '.stl-tip b{display:block}'+
 '.stl-axis{position:relative;height:18px;font-size:.85em}'+
 '.stl-axis span{position:absolute;transform:translateX(-50%);white-space:nowrap;opacity:.7}';
@@ -170,7 +170,7 @@ function hideTip(){if(tip) tip.hidden=true}
 function showTip(lines,cx,cy){
   var t=tipEl(); t.textContent=''; t.hidden=false;
   lines.forEach(function(s,i){var e=document.createElement(i?'div':'b');e.textContent=s;t.appendChild(e)});
-  var w=window.innerWidth, h=window.innerHeight;
+  var w=document.documentElement.clientWidth, h=window.innerHeight;   // without the scroll bar
   t.style.left=Math.max(4,Math.min(cx+12,w-t.offsetWidth-4))+'px';
   t.style.top=(cy+18+t.offsetHeight>h?Math.max(4,cy-t.offsetHeight-12):cy+18)+'px';   // above the pointer near the bottom edge
 }
