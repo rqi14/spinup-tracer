@@ -2,6 +2,8 @@
 
 Spinup Tracer is an Unraid plugin that shows why your spinning disks do not sleep: which process wakes them, and which keeps them awake.
 
+**Just want to know why your disks do not sleep?** Install it and look at **Top causes**. There are no rules to set up, and it never touches your files.
+
 Spinning array disks are supposed to sleep, but something keeps touching them: a container scanning a share, a backup job, a kernel thread flushing a write that another process started minutes earlier. The usual answer is to guess from timing. Spinup Tracer instead reads the kernel's own tracing events, so each wake-up is traced to a request that really reached the device, and to the process (and Docker container or VM) behind it.
 
 It is one small static daemon on the host, a page under **Tools**, a dashboard tile that shows when each disk was awake or asleep (a timeline bar per disk, like a history graph), and a command line that prints the same data as text. It has a single purpose: observe and report. It never moves files and never reads from or writes to the disks it watches.
