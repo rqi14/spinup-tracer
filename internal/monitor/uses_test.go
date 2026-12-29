@@ -255,7 +255,8 @@ func TestSystemCountsOnlyWhatNoProgramExplains(t *testing.T) {
 }
 
 func TestHolders(t *testing.T) {
-	e := newEnv(t, t.TempDir())
+	dir := t.TempDir()
+	e := newEnv(t, dir)
 	now := int64(e.c.t)
 	d := e.m.disks["disk1"]
 	d.delay, d.delayKnown = 1800, true
@@ -273,12 +274,23 @@ func TestHolders(t *testing.T) {
 	}
 	e.m.OnAccess(attrib.Access{T: float64(now), Dev: dev(9, 1), Disk: true, Via: "direct", Path: "/mnt/disk1/f",
 		Proc: attrib.Proc{PID: 9, Comm: "cp", Cmd: "cp a b", Parents: []string{"bash /x/backup", "crond"}}})
-	found := false
-	for _, x := range e.m.Holders("disk1", 24).Users {
-		found = found || x.Cmd == "cp a b ← bash /x/backup ← crond" && x.File == "/mnt/disk1/f"
+	e.m.uses.about["program:gone"] = &about{}
+	must(t, e.m.Save()) // survives a restart, except for programs without any use
+	m2 := New(Options{DataDir: dir, DisksIni: e.m.o.DisksIni, Mdstat: e.m.o.Mdstat, SysClassBlock: e.m.o.SysClassBlock, Clock: e.m.o.Clock})
+	must(t, m2.Discover())
+	for _, m := range []*Monitor{e.m, m2} {
+		found := false
+		for _, x := range m.Holders("disk1", 24).Users {
+			found = found || x.Cmd == "cp a b ← bash /x/backup ← crond" && x.File == "/mnt/disk1/f"
+		}
+		if !found || len(m.uses.about) != 1 {
+			t.Errorf("no command and file: %+v", m.Holders("disk1", 24).Users)
+		}
 	}
-	if !found {
-		t.Errorf("no command and file: %+v", e.m.Holders("disk1", 24).Users)
+	var sf stateFile
+	must(t, json.Unmarshal([]byte(`{"about":{"a":null,"b":{"cmd":"x"}}}`), &sf))
+	if sf.sane(); len(sf.About) != 1 || sf.About["b"].File == nil {
+		t.Errorf("about = %+v", sf.About)
 	}
 	for _, q := range []url.Values{{}, {"disk": {"nope"}}, {"disk": {"disk1"}, "hours": {"721"}}} {
 		if code, _, _ := e.m.Serve("GET", "/api/holders", q); code != 400 {

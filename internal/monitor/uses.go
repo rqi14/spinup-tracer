@@ -62,8 +62,8 @@ func (u *devUse) repeated(a *attrib.Access) bool {
 
 // about tells the user which program a short name stands for.
 type about struct {
-	cmd  string            // command line and what started it, of the process seen last
-	file map[string]string // disk -> file used last
+	Cmd  string            `json:"cmd"`            // command line and what started it, of the process seen last
+	File map[string]string `json:"file,omitempty"` // disk -> file used last
 }
 
 type procKey struct {
@@ -83,7 +83,7 @@ type useBook struct {
 	byDev  map[uint32]*devUse
 	labels map[procKey]string // cause key of a process
 	dirt   map[uint32]dirtier // who wrote to the page cache of a device last
-	about  map[string]*about  // cause key -> what else is known; since the start of the daemon only, so not saved
+	about  map[string]*about  // cause key -> what else is known
 	delays float64            // when the spin-down delays were read
 }
 
@@ -157,21 +157,22 @@ func (u *useBook) keyOf(p *attrib.Proc) string {
 		clear(u.labels)
 	}
 	s := groupKey(cause{kind: "direct", name: normName(p.Comm), container: p.Container, origin: origin(p.Cmd, p.Parents), job: sshJob(p.Cmd, p.Parents)}.group())
-	u.labels[k] = s
 	b := u.about[s]
 	if b == nil {
 		if len(u.about) >= maxLabels {
 			clear(u.about)
+			clear(u.labels)
 		}
-		b = &about{file: map[string]string{}}
+		b = &about{File: map[string]string{}}
 		u.about[s] = b
 	}
-	b.cmd = clip(p.Cmd, 200)
-	if b.cmd == "" {
-		b.cmd = p.Comm
+	u.labels[k] = s
+	b.Cmd = clip(p.Cmd, 200)
+	if b.Cmd == "" {
+		b.Cmd = p.Comm
 	}
 	if len(p.Parents) > 0 {
-		b.cmd += " ← " + chain(p.Parents)
+		b.Cmd += " ← " + chain(p.Parents)
 	}
 	return s
 }
@@ -209,7 +210,7 @@ func (m *Monitor) useAccess(a *attrib.Access) {
 			continue
 		}
 		if info != nil {
-			info.file[x.d.name] = a.Path
+			info.File[x.d.name] = a.Path
 		}
 		m.useAt(x.d, key, int64(a.T))
 		l := &x.d.last
@@ -335,6 +336,16 @@ func (m *Monitor) pruneUsesLocked(now float64) {
 			} else if i > 0 {
 				by[k] = append([]span(nil), s[i:]...)
 			}
+		}
+	}
+	for k := range m.uses.about {
+		used := false
+		for _, by := range m.uses.spans {
+			used = used || by[k] != nil
+		}
+		if !used {
+			delete(m.uses.about, k)
+			clear(m.uses.labels) // a process that is still known by its label gets a new entry
 		}
 	}
 }
@@ -467,7 +478,7 @@ func (m *Monitor) Holders(disk string, hours int) Holders {
 		typ, _, _ := strings.Cut(key, ":")
 		h := Holder{Who: groupLabel(key), Type: typ}
 		if b := m.uses.about[key]; b != nil {
-			h.Cmd, h.File = b.cmd, b.file[disk]
+			h.Cmd, h.File = b.Cmd, b.File[disk]
 		}
 		for _, s := range spans {
 			if s[1]+res.Hold > from {

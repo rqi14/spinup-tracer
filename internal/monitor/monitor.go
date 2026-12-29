@@ -821,6 +821,7 @@ type stateFile struct {
 
 	Uses     map[string]map[string][]span `json:"uses,omitempty"`
 	UsesFrom float64                      `json:"uses_from,omitempty"`
+	About    map[string]*about            `json:"about,omitempty"`
 
 	WakeSeq  int     `json:"wake_seq"`
 	LastSeen float64 `json:"last_seen"`
@@ -853,6 +854,13 @@ func (s *stateFile) sane() {
 			} else {
 				by[k] = v
 			}
+		}
+	}
+	for k, b := range s.About {
+		if b == nil {
+			delete(s.About, k)
+		} else if b.File == nil {
+			b.File = map[string]string{}
 		}
 	}
 	if !ok(s.UsesFrom) {
@@ -906,6 +914,9 @@ func (m *Monitor) load() {
 		if by != nil {
 			m.uses.spans[n] = by
 		}
+	}
+	if s.About != nil {
+		m.uses.about = s.About
 	}
 	if s.UsesFrom > 0 {
 		m.uses.from = s.UsesFrom
@@ -967,7 +978,7 @@ func (m *Monitor) Save() error {
 	m.lastSave, m.dirty = now, false
 	m.pruneUsesLocked(now)
 	b, err := json.Marshal(stateFile{Transitions: m.transitions, Wakes: m.wakes, Notes: m.notes, Busy: m.busyLocked(now),
-		Uses: m.uses.spans, UsesFrom: m.uses.from, WakeSeq: m.wakeSeq, LastSeen: now, Masked: true})
+		Uses: m.uses.spans, UsesFrom: m.uses.from, About: m.uses.about, WakeSeq: m.wakeSeq, LastSeen: now, Masked: true})
 	m.mu.Unlock()
 	if err != nil {
 		return err
