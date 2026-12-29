@@ -98,10 +98,10 @@ kernel write-back) the process that dirtied the disk.
 - Kept in memory: 10 minutes of accesses and execs; 5000 wake records and 40000 state transitions, capped by count, never by age.
 - Stats per day (asleep/awake minutes, share, wake/sleep counts, longest sleep), day boundaries in host local time.
 - **Who keeps a disk awake** (`uses.go`). Every access starts the spin-down delay again, so each disk has, per container, VM,
-  script or program, a list of spans (first and last access; accesses closer together than the delay are one span). An entry's
+  plugin, script or program, a list of spans (first and last access; accesses closer together than the delay are one span). An entry's
   awake time is its spans, each extended by the delay, cut to the time the disk was really awake; `alone` is the part no other
   entry covers. A write counts when the program makes it, and again when a kernel thread writes it out. Recorded for every
-  access: 126 ns and no allocation in the benchmark. Kept for 90 days in `state.json` (`uses`, `uses_from`).
+  access, but one that repeats an access of the last half second is skipped: no allocation, 20 ns in the benchmark. Kept for 90 days in `state.json` (`uses`, `uses_from`).
 - Pause only switches tracing off (`tracing_on=0`); it always expires by itself (max 720 min). State sampling continues.
 
 ## Power

@@ -23,10 +23,12 @@ type Culprit struct {
 	Remotes []string `json:"remotes,omitempty"` // distinct SMB clients, at most 5
 
 	// Set on an entry of Causes, which stands for everything one container, VM, script or program did.
-	Type         string             `json:"type,omitempty"` // container | vm | script | ssh | program | system | unknown
+	Type         string             `json:"type,omitempty"` // container | vm | plugin | script | ssh | program | system | unknown
 	Name         string             `json:"name,omitempty"`
-	AwakeH       float64            `json:"awake_h"` // hours it kept disks awake, summed over the disks
-	AloneH       float64            `json:"alone_h"` // of these, hours nothing else did
+	Uses         int                `json:"uses,omitempty"`      // separate periods of use, more than the spin-down delay apart
+	Estimated    bool               `json:"estimated,omitempty"` // part of it is from before the recording: awake_h is a minimum, alone_h not known
+	AwakeH       float64            `json:"awake_h"`             // hours it kept disks awake, the delay after each use included, summed over the disks
+	AloneH       float64            `json:"alone_h"`             // of these, hours nothing else did
 	AwakePerDisk map[string]float64 `json:"awake_per_disk,omitempty"`
 	Parts        []Culprit          `json:"parts,omitempty"` // its different ways to wake a disk, most frequent first
 }
@@ -35,6 +37,7 @@ type cause struct {
 	kind, name, container, parent string
 	remotes                       []string
 	origin                        string // for a program on the host, see origin()
+	job                           string // for a remote login, see sshJob()
 }
 
 func (c cause) key() string {
@@ -131,7 +134,7 @@ func causeOf(w Wake) cause {
 			for _, d := range at.Dirtiers {
 				if !d.Kernel {
 					add(d.Remote)
-					return cause{"write-back", normName(d.Proc), d.Container, nearest(d.Parents), remotes, origin(d.Cmd, d.Parents)}
+					return cause{"write-back", normName(d.Proc), d.Container, nearest(d.Parents), remotes, origin(d.Cmd, d.Parents), sshJob(d.Cmd, d.Parents)}
 				}
 			}
 			return cause{kind: "kernel"}
@@ -140,16 +143,16 @@ func causeOf(w Wake) cause {
 		for _, c := range at.Clients {
 			add(c.Remote)
 		}
-		return cause{viaKind(t.Via), normName(t.Proc.Comm), t.Proc.Container, nearest(t.Proc.Parents), remotes, origin(t.Proc.Cmd, t.Proc.Parents)}
+		return cause{viaKind(t.Via), normName(t.Proc.Comm), t.Proc.Container, nearest(t.Proc.Parents), remotes, origin(t.Proc.Cmd, t.Proc.Parents), sshJob(t.Proc.Cmd, t.Proc.Parents)}
 	}
 	if len(at.Clients) > 0 { // older record without a trigger
 		c := at.Clients[0]
 		add(c.Remote)
-		return cause{viaKind(c.Via), normName(c.Proc), c.Container, nearest(c.Parents), remotes, origin(c.Cmd, c.Parents)}
+		return cause{viaKind(c.Via), normName(c.Proc), c.Container, nearest(c.Parents), remotes, origin(c.Cmd, c.Parents), sshJob(c.Cmd, c.Parents)}
 	}
 	for _, e := range at.Execs {
 		if !e.Background {
-			return cause{"no-io", e.Exe, e.Container, nearest(e.Parents), nil, origin("", e.Parents)}
+			return cause{"no-io", e.Exe, e.Container, nearest(e.Parents), nil, origin("", e.Parents), sshJob("", e.Parents)}
 		}
 	}
 	return cause{kind: "no-io/unknown"}

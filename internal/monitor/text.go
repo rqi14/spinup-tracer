@@ -185,7 +185,11 @@ func (m *Monitor) textCulprits(cs []Culprit) string {
 				hrs = append(hrs, fmt.Sprintf("%02d(%d)", h, n))
 			}
 		}
-		fmt.Fprintf(&b, "%s  kept awake %.1fh (%.1fh alone)  woke %dx", c.Who, c.AwakeH, c.AloneH, c.Count)
+		if c.Estimated {
+			fmt.Fprintf(&b, "%s  kept awake at least %.1fh  woke %dx", c.Who, c.AwakeH, c.Count)
+		} else {
+			fmt.Fprintf(&b, "%s  kept awake %.1fh (%.1fh alone)  woke %dx", c.Who, c.AwakeH, c.AloneH, c.Count)
+		}
 		if c.Count > 0 {
 			fmt.Fprintf(&b, "  disks: %s  hours: %s  last: %s  e.g. #%d",
 				strings.Join(disks, " "), strings.Join(hrs, " "), m.ts(c.Last), c.Example.ID)

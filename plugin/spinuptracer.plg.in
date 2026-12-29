@@ -22,7 +22,7 @@
 <CHANGES>
 ##&name;
 ###&version;
-- Top causes shows what keeps the disks awake, not only what wakes them: hours per container, VM, script or program, and how much of it nothing else used the disks. A program that only looks at a file now and then, and so never lets a disk sleep, is listed too. Everything one container or script does is one entry now. Recorded from this version on.
+- Top causes shows what keeps the disks awake, not only what wakes them: hours per container, VM, plugin, script or program, and how much of it nothing else used the disks. A program that only looks at a file now and then, and so never lets a disk sleep, is listed too. Everything one container or script does is one entry now. Recorded from this version on. The period can be 24 hours, 3, 7 or 30 days.
 - The card of an awake disk shows how long nothing has used it, when it should spin down, and which program used it last.
 - The timeline shows how busy an awake disk was: the fainter, the less it was used. Point at it to see the time and how busy the disk was then. Array disks only, recorded from this version on; earlier times are plain orange. "Shade by use" switches back to one colour.
 - The dashboard tile shows the latest wake-up below its title, and mentions tracing only when it is paused or not working. Per disk it shows only when and who; point at it for the whole sentence.

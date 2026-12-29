@@ -36,6 +36,30 @@ type devUser struct {
 	writesOnly bool // a parity disk: only writes to the data disk reach it
 }
 
+// devUse is what an access to one device needs. A busy program makes thousands of accesses a second while spans are
+// kept in seconds, so one that repeats an access noted less than half a second ago is skipped.
+type devUse struct {
+	users  []devUser
+	recent [4]struct {
+		t           float64
+		pid         int
+		write, disk bool
+	}
+	next int
+}
+
+func (u *devUse) repeated(a *attrib.Access) bool {
+	for i := range u.recent {
+		if x := &u.recent[i]; x.pid == a.Proc.PID && x.write == a.Write && x.disk == a.Disk && a.T-x.t < 0.5 && a.T >= x.t {
+			return true
+		}
+	}
+	x := &u.recent[u.next]
+	x.t, x.pid, x.write, x.disk = a.T, a.Proc.PID, a.Write, a.Disk
+	u.next = (u.next + 1) % len(u.recent)
+	return false
+}
+
 type procKey struct {
 	pid             int
 	comm, container string
@@ -50,7 +74,7 @@ type dirtier struct {
 type useBook struct {
 	spans  map[string]map[string][]span // disk -> program (cause key) -> spans
 	from   float64                      // when recording began
-	byDev  map[uint32][]devUser
+	byDev  map[uint32]*devUse
 	labels map[procKey]string // cause key of a process
 	dirt   map[uint32]dirtier // who wrote to the page cache of a device last
 	delays float64            // when the spin-down delays were read
@@ -67,10 +91,15 @@ func (c cause) group() (typ, name string) {
 		return "vm", c.container[3:]
 	case c.container != "":
 		return "container", c.container
+	case strings.HasPrefix(c.origin, "in plugin "):
+		return "plugin", c.origin[10:]
 	case strings.HasPrefix(c.origin, "in "):
 		return "script", c.origin[3:]
 	case c.origin == "(ssh)":
-		return "ssh", ""
+		if c.job != "" {
+			return "ssh", c.job
+		}
+		return "ssh", c.name
 	}
 	return "program", c.name
 }
@@ -87,10 +116,10 @@ func groupLabel(key string) string {
 		return "the system itself"
 	case "vm":
 		return "VM " + name
-	case "container", "script":
+	case "container", "script", "plugin":
 		return name + " (" + typ + ")"
 	case "ssh":
-		return "ssh login"
+		return name + " (over ssh)"
 	}
 	return name
 }
@@ -105,16 +134,16 @@ func (u *useBook) keyOf(p *attrib.Proc) string {
 	if len(u.labels) >= maxLabels { // also what lets a reused pid get its own label
 		clear(u.labels)
 	}
-	s := groupKey(cause{kind: "direct", name: normName(p.Comm), container: p.Container, origin: origin(p.Cmd, p.Parents)}.group())
+	s := groupKey(cause{kind: "direct", name: normName(p.Comm), container: p.Container, origin: origin(p.Cmd, p.Parents), job: sshJob(p.Cmd, p.Parents)}.group())
 	u.labels[k] = s
 	return s
 }
 
-// useAccess notes an access. It runs for every access, so it is a few map lookups and no allocation.
+// useAccess notes an access. It runs for every access, so it is mostly one map lookup, and no allocation.
 func (m *Monitor) useAccess(a *attrib.Access) {
 	u := &m.uses
 	on := u.byDev[a.Dev]
-	if len(on) == 0 {
+	if on == nil || on.repeated(a) {
 		return
 	}
 	var key string
@@ -134,7 +163,7 @@ func (m *Monitor) useAccess(a *attrib.Access) {
 			key = d.key
 		}
 	}
-	for _, x := range on {
+	for _, x := range on.users {
 		if x.writesOnly && !a.Write {
 			continue
 		}
@@ -234,12 +263,16 @@ func (m *Monitor) readDelaysLocked(now float64) {
 
 // rebuildUsersLocked maps device numbers to the disks an access reaches.
 func (m *Monitor) rebuildUsersLocked() {
-	m.uses.byDev = map[uint32][]devUser{}
+	m.uses.byDev = map[uint32]*devUse{}
 	for _, n := range m.order {
 		d := m.disks[n]
 		devs, writesOnly := m.devSet(d)
 		for dv := range devs {
-			m.uses.byDev[dv] = append(m.uses.byDev[dv], devUser{d, writesOnly})
+			if m.uses.byDev[dv] == nil {
+				m.uses.byDev[dv] = &devUse{}
+			}
+			u := m.uses.byDev[dv]
+			u.users = append(u.users, devUser{d, writesOnly})
 		}
 	}
 }
@@ -420,9 +453,10 @@ func (m *Monitor) Causes(days int, disk string, limit int, expected bool) CauseL
 		g.Parts = append(g.Parts, p)
 	}
 	for _, w := range wakes { // a wake-up from before the recording holds the disk for at least one delay
-		if s := spans[w.Disk]; s != nil && w.T >= from {
+		if s := spans[w.Disk]; s != nil && w.T >= from && w.T < res.From && (expected || !w.Expected) {
 			k := groupKey(causeOf(w).group())
 			s[k] = append(s[k], span{int64(w.T), int64(w.T)})
+			get(k).Estimated = true
 		}
 	}
 	for n, s := range spans {
@@ -440,6 +474,11 @@ func (m *Monitor) Causes(days int, disk string, limit int, expected bool) CauseL
 			g.AwakeH += h.total / 3600
 			g.AloneH += h.alone / 3600
 			g.AwakePerDisk[n] = h.total / 3600
+			for _, x := range s[k] {
+				if float64(x[1]) >= from {
+					g.Uses++
+				}
+			}
 		}
 	}
 	out := make([]Culprit, 0, len(groups))

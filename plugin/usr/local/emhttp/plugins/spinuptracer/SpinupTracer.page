@@ -12,13 +12,13 @@ $st_dash_hours = $st_cfg['DASHBOARD_HOURS'] ?? '24';
 $st_dash_shade = $st_cfg['DASHBOARD_SHADE'] ?? 'enable';
 
 // The first data comes with the page, so that it opens complete instead of filling up piece by piece.
-// The cookie tells what this browser shows: hours of the timeline, view of the wake-up list, SSD section open.
+// The cookie tells what this browser shows: hours of the timeline, view of the wake-up list, SSD section open, days of the top causes.
 defined('ST_NO_MAIN') || define('ST_NO_MAIN', true);
 require_once '/usr/local/emhttp/plugins/spinuptracer/api.php';
 $st_ui = $_COOKIE['spinuptracer_ui'] ?? '';
-if (!is_string($st_ui) || !preg_match('/^(24|72|168|720)-(short|scroll|full)-([01])$/', $st_ui, $st_m)) $st_m = ['', '24', 'short', '1'];
+if (!is_string($st_ui) || !preg_match('/^(24|72|168|720)-(short|scroll|full)-([01])-(1|3|7|30)$/', $st_ui, $st_m)) $st_m = ['', '24', 'short', '1', '7'];
 $st_first = [];
-foreach (['/api/state', '/api/wakes?limit=' . ($st_m[2] === 'short' ? 16 : 500), '/api/stats?days=7', '/api/culprits?days=7&limit=10',
+foreach (['/api/state', '/api/wakes?limit=' . ($st_m[2] === 'short' ? 16 : 500), '/api/stats?days=7', '/api/culprits?limit=10&days=' . $st_m[4],
 	'/api/timeline?hours=' . $st_m[1], $st_m[3] ? '/api/pool-io' : ''] as $st_t) {
 	if ($st_t === '') { $st_first[] = 'null'; continue; }
 	$st_r = st_relay('GET', $st_t);
@@ -60,9 +60,15 @@ table.dw-t :is(th,td):first-child{padding-left:10px}
 #dw-wakes th:nth-child(2){width:6em}
 #dw-wakes th:nth-child(3){width:9em}
 #dw-wakes th:nth-child(5){width:28%}
-#dw-wakes td{overflow-wrap:anywhere;white-space:normal}
+#dw-causes{table-layout:fixed}   /* or opening a row would change the widths */
+#dw-causes th:nth-child(1){width:8em}
+#dw-causes th:nth-child(3){width:7em}
+#dw-causes th:nth-child(4){width:22%}
+#dw-causes th:nth-child(5){width:20%}
+#dw-causes th:nth-child(6){width:12.5em}
+:is(#dw-wakes,#dw-causes) td{overflow-wrap:anywhere;white-space:normal}
 select#dw-f-who.dw-who{width:16em}
-select#dw-tl-range,select#dw-f-who{width:auto;min-width:8em;max-width:22em;display:inline-block;color:inherit}
+select#dw-tl-range,select#dw-c-range,select#dw-f-who{width:auto;min-width:8em;max-width:22em;display:inline-block;color:inherit}
 .dw-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:8px 0}
 .dw-bar label{white-space:nowrap}
 input#dw-f-text{width:14em;margin:0;padding:4px 8px;color:inherit;background:transparent;border:1px solid rgba(128,128,128,.5);border-radius:4px}
@@ -72,7 +78,7 @@ button.dw-chip.dw-chip.dw-chip:hover{border-color:currentColor}
 button.dw-chip.dw-chip.dw-chip[aria-pressed=true]{background:rgba(128,128,128,.3);border-color:currentColor;font-weight:bold}
 button.dw-chip.dw-chip.dw-chip:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 #dw-wakes tr.dw-one td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-@media (max-width:700px){#dw-wakes{table-layout:auto}#dw-wakes tr.dw-one td{white-space:normal}}
+@media (max-width:700px){#dw-wakes,#dw-causes{table-layout:auto}#dw-wakes tr.dw-one td{white-space:normal}}
 .dw-days{overflow-x:auto}
 .dw-days table{border-collapse:collapse;width:auto}
 .dw-days th,.dw-days td{padding:3px 10px;text-align:left;white-space:nowrap;line-height:1.2;font-variant-numeric:tabular-nums}
@@ -149,7 +155,13 @@ Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoin
 <div class="dw-days"><table id="dw-stats"></table></div>
 </details>
 
-<details class="dw-sec" id="dw-sec-causes" open><summary><h3>Top causes (7 days)</h3></summary>
+<details class="dw-sec" id="dw-sec-causes" open><summary><h3>Top causes
+<select id="dw-c-range" aria-label="Period of the top causes">
+<option value="1">24 hours</option>
+<option value="3">3 days</option>
+<option value="7">7 days</option>
+<option value="30">30 days</option>
+</select></h3></summary>
 <p class="dw-mut" id="dw-causes-note"></p>
 <table class="dw-t" id="dw-causes"></table>
 </details>
@@ -456,7 +468,16 @@ shadeBox.checked=SpinupTimeline.shade();
 shadeBox.addEventListener('change',function(){SpinupTimeline.shade(shadeBox.checked); drawTimeline()});
 drawTimeline();
 // A cause opens to its latest wake-up in full: complete command lines, every parent, the files.
-var openCauses={}, wakeCache={}, lastCauses={};
+var openCauses={}, wakeCache={}, lastCauses={}, causeDays=7, causeSel=document.getElementById('dw-c-range');
+try{var cd=parseInt(localStorage.getItem('spinuptracer.causes.days'),10); if(cd===1||cd===3||cd===7||cd===30) causeDays=cd}catch(e){}
+causeSel.value=String(causeDays);
+function getCauses(){return call('/api/culprits',{days:causeDays,limit:10})}
+causeSel.addEventListener('change',function(){
+  causeDays=parseInt(causeSel.value,10)||7;
+  try{localStorage.setItem('spinuptracer.causes.days',String(causeDays))}catch(e){}
+  uiSave();
+  getCauses().then(renderCauses,showErr);
+});
 function causeKey(x){return x.type+':'+x.name}
 function procHtml(name,ctr,cmd,parents){
   return '<div><b>'+E(name||'?')+'</b>'+tag(ctr)+(cmd?'<br><span class="dw-path">'+E(cmd)+'</span>':'')
@@ -464,8 +485,9 @@ function procHtml(name,ctr,cmd,parents){
 }
 function hours(h){return h>=10?Math.round(h)+' h':h>=1?h.toFixed(1)+' h':Math.round(h*60)+' min'}
 function causeDetail(x){
-  var out='It kept disks awake for '+hours(x.awake_h)+'. For '+hours(x.alone_h)+' of that nothing else used them: that is the time they could have slept without it.';
-  if(!x.count) return out+' It did not wake a disk in these days, it only kept them from sleeping.';
+  var one=x.uses===1, out='It used the disks '+(one?'once':'in '+E(x.uses||x.count)+' separate periods')+'. A disk stays awake for the spin-down delay after its last use, so that makes '+(x.estimated?'at least ':'')+hours(x.awake_h)+' awake, not '+hours(x.awake_h)+' of reading and writing.';
+  if(!x.estimated) out+=' For '+hours(x.alone_h)+' of it nothing else had used the disk.';
+  if(!x.count) return out+' It did not wake a disk in this period, it only kept them from sleeping.';
   var parts=x.parts||[];
   if(parts.length>1) out+='<br>'+mut('It woke disks in these ways:')+parts.slice(0,8).map(function(p){return '<br>'+E(p.count)+'&times; <span class="dw-path">'+E(p.who)+'</span>'+kindTag(p.kind)}).join('')
     +(parts.length>8?'<br>'+mut('+'+(parts.length-8)+' more'):'');
@@ -484,6 +506,7 @@ function loadCause(x){
   call('/api/wakes/'+id,{verbose:1}).then(function(w){wakeCache[id]=w},function(e){wakeCache[id]={error:e.message}}).then(renderCauses);
 }
 function renderCauses(c){
+  if(c&&c.days!==causeDays) return;   // asked for before another period was chosen
   if(c) lastCauses=c;
   if(c&&picking('dw-causes')) return;
   document.getElementById('dw-causes').innerHTML=causesHtml(lastCauses);
@@ -496,18 +519,18 @@ rowClicks('dw-causes','data-cause',function(k){
 });
 function causesHtml(c){
   var aw=c.awake_h||{}, since=c.recorded_from>Date.now()/1000-c.days*86400;
-  document.getElementById('dw-causes-note').innerHTML='Awake in these '+E(c.days)+' days: '+Object.keys(aw).sort(function(a,b){return a.localeCompare(b,'en',{numeric:true})}).map(function(d){return E(d)+' '+hours(aw[d])}).join(', ')
-    +'.'+(since?' Who used a disk while it was awake is recorded since '+F(c.recorded_from)+'; an earlier wake-up counts as one spin-down delay.':'');
+  document.getElementById('dw-causes-note').innerHTML='Awake in the last '+(c.days===1?'24 hours':E(c.days)+' days')+': '+Object.keys(aw).sort(function(a,b){return a.localeCompare(b,'en',{numeric:true})}).map(function(d){return E(d)+' '+hours(aw[d])}).join(', ')
+    +'.'+(since?' Who used a disk while it was awake is recorded since '+F(c.recorded_from)+'; what is from before that is a minimum (&ge;): one spin-down delay per wake-up.':'');
   var rows=(c.culprits||[]).map(function(x){
     var k=causeKey(x), open=!!openCauses[k], per=x.awake_per_disk||{}, n=x.per_disk||{};
     var disks=Object.keys(Object.assign({},per,n)).sort(function(a,b){return a.localeCompare(b,'en',{numeric:true})}).map(function(d){return '<span style="white-space:nowrap">'+E(d)+' '+hours(per[d]||0)+'</span>'}).join(', ');
     var hrs=(x.hours||[]).map(function(n,h){return [h,n]}).filter(function(p){return p[1]>0}).sort(function(a,b){return b[1]-a[1]||a[0]-b[0]}).slice(0,3)
       .map(function(p){return ('0'+p[0]).slice(-2)+'–'+('0'+(p[0]+1)).slice(-2)+'h ('+p[1]+'&times;)'}).join(', ');
     var rem=(x.remotes&&x.remotes.length)?'<br>'+mut(E(x.remotes.join(', '))):'';
-    var name=x.name||x.who, ty=/^(container|script|vm)$/.test(x.type)?tag(x.type==='vm'?'VM':x.type):'';
-    return '<tr title="'+E(x.example&&x.example.summary||'')+'"><td>'+hours(x.awake_h)+'<td class="dw-path"><button type="button" class="dw-more" data-cause="'+E(k)+'" aria-expanded="'+open+'" aria-label="Details of '+E(x.who)+'">'+arrowOf(open)+'</button>'+E(name)+ty+rem+'<td>'+E(x.count)+'<td>'+disks+'<td>'+hrs+'<td>'+(x.count?F(x.last):'')+(open?'<tr class="dw-opened"><td><td colspan=5>'+causeDetail(x):'');
+    var name=x.name||x.who, ty=/^(container|plugin|script|vm|ssh)$/.test(x.type)?tag(x.type==='vm'?'VM':x.type):'';
+    return '<tr title="'+E(x.example&&x.example.summary||'')+'"><td>'+(x.estimated?'&ge; ':'')+hours(x.awake_h)+'<td class="dw-path"><button type="button" class="dw-more" data-cause="'+E(k)+'" aria-expanded="'+open+'" aria-label="Details of '+E(x.who)+'">'+arrowOf(open)+'</button>'+E(name)+ty+rem+'<td>'+E(x.count)+'<td>'+disks+'<td>'+hrs+'<td>'+(x.count?F(x.last):'')+(open?'<tr class="dw-opened"><td><td colspan=5>'+causeDetail(x):'');
   }).join('');
-  return '<tr><th title="How long it kept disks awake, all disks added up. Every read or write starts the spin-down delay again.">Awake time<th>Who<th>Wake-ups<th title="Awake time per disk">Disks<th title="Hours of the day at which it woke disks most, to spot scheduled jobs. 03–04h (2×) = twice between 3 and 4 o\'clock.">Wakes at<th>Last wake-up</tr>'+(rows||'<tr><td colspan=6>'+mut('none in this period'));
+  return '<tr><th title="How long disks were awake because of it, all disks added up. This includes the spin-down delay after each use; it is not the time spent reading and writing.">Kept awake<th>Who<th>Wake-ups<th title="Awake time per disk">Disks<th title="Hours of the day at which it woke disks most, to spot scheduled jobs. 03–04h (2×) = twice between 3 and 4 o\'clock.">Wakes at<th>Last wake-up</tr>'+(rows||'<tr><td colspan=6>'+mut('none in this period'));
 }
 function jumpToWake(id,again){
   var row=document.getElementById('dw-wake-'+id);
@@ -650,13 +673,13 @@ function render(s,w,t,c,tl){
 function load(){
   if(busy) return; busy=true;
   Promise.all([call('/api/state'),call('/api/wakes',wakesQuery()),call('/api/stats',{days:7}),
-    call('/api/culprits',{days:7,limit:10}),call('/api/timeline',{hours:tlHours})])
+    getCauses(),call('/api/timeline',{hours:tlHours})])
     .then(function(r){render(r[0],r[1],r[2],r[3],r[4])},showErr)
     .then(function(){busy=false});
 }
 // ---- SSD pool activity: the daemon measures it only while this keeps asking
 var ioTimer=null, ioPaused=false, poolSec=document.getElementById('dw-sec-pool');
-function uiKey(){return tlHours+'-'+wView.view+'-'+(poolSec.open?1:0)}
+function uiKey(){return tlHours+'-'+wView.view+'-'+(poolSec.open?1:0)+'-'+causeDays}
 function uiSave(){document.cookie='spinuptracer_ui='+uiKey()+';path=/;max-age=31536000;SameSite=Lax'}
 function ioRestart(){if(ioTimer){clearTimeout(ioTimer);ioTimer=null} ioTick()}
 window.dwPool=function(){
@@ -716,7 +739,7 @@ if(!poolSec.open) poolSec.hidden=false;   // folded earlier, so there is a pool
 try{
   if(FIRST){render(FIRST[0],FIRST[1],FIRST[2],FIRST[3],FIRST[4]); if(FIRST[5]) renderPool(FIRST[5])}
 }finally{document.documentElement.classList.remove('dw-wait')}
-if(FIRST&&uiKey()==='<?=$st_m[1] . '-' . $st_m[2] . '-' . $st_m[3]?>') timer=setTimeout(tick,15000); else{uiSave();tick()}
+if(FIRST&&uiKey()==='<?=$st_m[1] . '-' . $st_m[2] . '-' . $st_m[3] . '-' . $st_m[4]?>') timer=setTimeout(tick,15000); else{uiSave();tick()}
 ioTimer=setTimeout(ioTick,FIRST?2500:0);
 FIRST=null;
 })();
