@@ -1,8 +1,8 @@
 <Plugin>
   <Name>Spinup Tracer</Name>
-  <Overview>Just want to know why your disks do not sleep? Install it and look at Top causes: what wakes them, and what keeps them awake. There are no rules to set up, and it never moves, changes or deletes your files.
+  <Overview>Just want to know why your disks do not sleep? Install it and look at Top causes: what wakes them, and what keeps them awake. There are no rules to set up, and it never reads, moves, changes or deletes anything on the disks it watches, so it does not wake them either.
 
-It names the program, the Docker container or VM, the script or scheduled job that started it, the file, and for SMB and SSH the user and machine. With a timeline and a dashboard tile. One click turns the records into a question for any AI chat, and a command line serves AI agents and scripts. It never reads from or writes to the disks it watches.</Overview>
+It names the program, the Docker container or VM, the script or scheduled job that started it, the file, and for SMB and SSH the user and machine. With a timeline and a dashboard tile. One click turns the records into a question for any AI chat, and a command line serves AI agents and scripts.</Overview>
   <PluginURL>https://github.com/rqi14/spinup-tracer/releases/latest/download/spinuptracer.plg</PluginURL>
   <PluginAuthor>Spinup Tracer contributors</PluginAuthor>
   <Support>https://github.com/rqi14/spinup-tracer/issues</Support>
