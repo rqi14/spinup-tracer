@@ -109,7 +109,7 @@ button.dw-link.dw-link.dw-link.dw-link{text-decoration:underline;font-size:1.3re
 #dw-w-more.dw-link.dw-link.dw-link{margin-left:0}
 tr:has(button.dw-more:not(.dw-link)),tr.dw-opened{cursor:pointer}
 tr:has(button.dw-more:not(.dw-link)):hover td{background:rgba(128,128,128,.12)}
-.dw-star{margin:0 10px;text-align:right;font-size:1.4rem}
+.dw-star{margin:0 10px;font-size:1.6rem}
 .dw-arrow{display:inline-block;width:16px}
 .dw-arrow i{display:inline-block;border:5px solid transparent;border-left-color:currentColor;border-right-width:0;opacity:.6}
 .dw-arrow.dw-down i{border:5px solid transparent;border-top-color:currentColor;border-bottom-width:0;vertical-align:middle}
