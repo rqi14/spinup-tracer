@@ -220,23 +220,25 @@ KIND.fuse=KIND['user-share'];
 function kindTag(k){return k?'<span class="dw-tag"'+(KIND[k]?' style="cursor:help" title="'+E(KIND[k])+'"':'')+'>'+E(k)+'</span>':''}
 // Is text in this list selected? Then the periodic refresh leaves the list alone.
 function picking(id){var g=getSelection(); return !g.isCollapsed&&document.getElementById(id).contains(g.anchorNode)}
-// A click anywhere in a row, or in what it opened, works its arrow. Selecting text does not: not by dragging, not by a
-// double click (hence the short wait), and not the click that only clears a selection.
+// A click anywhere in a row, or in what it opened, works its arrow. Dragging over text to select it does not, nor
+// does the click that only clears a selection. In the opened text a double click selects a word, hence the short wait there.
 function rowClicks(id,attr,act){
   var box=document.getElementById(id), had=false, timer=null;
-  function go(b){
+  function go(b,keys){
     var k=b.getAttribute(attr); act(k);
+    if(!keys) return;   // focus would draw a frame around the arrow
     var nb=[].find.call(box.querySelectorAll('button['+attr+']:not(.dw-link)'),function(x){return x.getAttribute(attr)===k}); if(nb) nb.focus();   // keep keyboard focus on the arrow
   }
   box.addEventListener('mousedown',function(ev){if(ev.detail<2) had=!getSelection().isCollapsed});
   box.addEventListener('click',function(ev){
     var t=ev.target, b=t.closest('button.dw-more');
-    if(b){go(b);return}
+    if(b){go(b,ev.detail===0);return}
     if(ev.detail>1){clearTimeout(timer);return}
     if(had||!getSelection().isCollapsed||t.closest('a,button,input')) return;
-    var tr=t.closest('tr'); if(tr&&tr.classList.contains('dw-opened')) tr=tr.previousElementSibling;
+    var tr=t.closest('tr'), text=tr&&tr.classList.contains('dw-opened'); if(text) tr=tr.previousElementSibling;
     b=tr&&tr.querySelector('button.dw-more:not(.dw-link)'); if(!b) return;
-    timer=setTimeout(function(){if(getSelection().isCollapsed) go(b)},250);
+    text=text||(b.getAttribute('aria-expanded')==='true'&&!!t.closest('span.dw-path,#dw-wakes td:nth-child(n+4)'));
+    if(!text) go(b); else timer=setTimeout(function(){if(getSelection().isCollapsed) go(b)},200);
   });
 }
 function mut(s){return '<span class="dw-mut">'+s+'</span>'}
@@ -510,7 +512,9 @@ function renderWakes(w){
 }
 rowClicks('dw-wakes','data-wake',function(id){
   if(expanded[id]) delete expanded[id]; else expanded[id]=true;
-  renderWakes(lastWakes);
+  // Only this row: drawing all 500 again takes a noticeable moment.
+  var x=(lastWakes.wakes||[]).find(function(w){return String(w.id)===id}), row=document.getElementById('dw-wake-'+id);
+  if(x&&row) row.outerHTML=wakeRow(x);
 });
 
 function render(s,w,t,c,tl){
