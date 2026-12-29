@@ -120,7 +120,7 @@ tr:has(button.dw-more:not(.dw-link)):hover td{background:rgba(128,128,128,.12)}
 document.documentElement.classList.add('dw-wait');
 setTimeout(function(){document.documentElement.classList.remove('dw-wait')},2000);
 </script>
-<p class="dw-star">⭐ Is it useful to you? <a href="https://github.com/rqi14/spinup-tracer" target="_blank" rel="noopener">Star it on GitHub</a></p>
+<p class="dw-star">⭐ Did it find what wakes your disks? <a href="https://github.com/rqi14/spinup-tracer" target="_blank" rel="noopener">Star it on GitHub</a> to help others find it.</p>
 <div id="dw-err" class="dw-warn red-text" hidden></div>
 <div id="dw-diag" class="dw-warn" hidden>
 <form method="POST" action="/update.php" target="progressFrame">
