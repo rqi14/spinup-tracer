@@ -97,14 +97,14 @@ function build(st,tl,wk){
 function show(b){
   body.innerHTML=b.html;
   T.attach(body,b.tl,TZ);   // hover/tap details for the bars
-  status.className=b.ok?'green-text':'red-text';
-  status.textContent=b.ok?(b.paused?'Tracing: paused':'Tracing: ok'):'Tracing: not working';
+  status.className=b.ok?'orange-text':'red-text';   // says something only when there is something to say
+  status.textContent=b.ok?(b.paused?'Tracing paused':''):'Tracing does not work';
   lostEl.hidden=!b.lost;
 }
 function down(){
   body.innerHTML='<span class="st-mut">Open the Spinup Tracer page (gear) to see why.</span>';
   status.className='red-text';
-  status.textContent='not running';
+  status.textContent='Not running';
   lostEl.hidden=true;
 }
 function refresh(){
