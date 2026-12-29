@@ -70,7 +70,7 @@ Spinup Tracer creates its own tracefs instance and listens to a handful of kerne
 - For directory and metadata access the name being looked up is recorded when the kernel had to read it from disk.
 - When the process behind a wake-up is Samba (`smbd`), the user and machine are looked up with `smbstatus -p` once, while the wake-up record is finalized (never per event), so the record says `smbd for alice@laptop (192.0.2.7)`.
 - A wake-up with no I/O at all lists the non-noise programs that were started around it.
-- File paths are resolved only from files already open (looked up at the moment a sleeping disk is first touched, while the request is still waiting for the spin-up). The daemon never walks a disk to turn an inode number into a name; if there is no open file, the page shows the name that was looked up (as `…/name` when its folder is not known), a path from the recorded command, or the inode number.
+- File paths come from the moment a file is opened: a kernel probe of its own records the path of every file opened on a tracked disk. When a disk wakes up, the inode numbers in the other events are compared with those files, using only what the kernel has in memory; files opened earlier are found among the open files. The daemon never walks a disk to turn an inode number into a name; if there is no open file, the page shows the name that was looked up (as `…/name` when its folder is not known), a path from the recorded command, or the inode number.
 
 [DESIGN.md](DESIGN.md) has the full correlation rules, the retention limits and the reasoning behind them.
 
@@ -197,7 +197,7 @@ Culprit kinds: `user-share` (a process reached the disk through a user share), `
 
 Reading the kernel's trace events needs root, but working on them does not. The plugin therefore runs as two processes:
 
-- a small **helper** keeps root. It takes no text from users. It answers a fixed list of questions from the other process (the path of a file that is open, the docker container names, the address of an SSH login, the schedules, the SMB clients) and keeps the history file. There is no request to run a command or to read or write a file of the caller's choice. The history is only read and written in the data directory itself, which must not be a link.
+- a small **helper** keeps root. It takes no text from users. It answers a fixed list of questions from the other process (the path of a file that is open, the docker container names, the address of an SSH login, the schedules, the SMB clients) and keeps the history file. There is no request to run a command or to read or write a file of the caller's choice; it only tells the inode number of a file below `/mnt`, and only if the kernel has it in memory. The history is only read and written in the data directory itself, which must not be a link.
 - the **worker** does everything else: it parses the trace events, attributes them and answers the page. It opens the trace files, then gives up root for good (own user id, no capabilities, `no_new_privs`, no network). The disks, pools, the flash drive, docker's data and the sockets of other services are not in its view of the system.
 
 If the worker cannot give up all of this on some system, the plugin still works and the page says so. The page is behind the login of the Unraid web UI; the plugin opens no network port.
@@ -229,13 +229,13 @@ The Tracing card shows the daemon's own cost on your hardware: CPU over the last
 - It only knows what happened while it was running. Nothing can be said about the time before it was installed or while it was paused.
 - The cause of a wake-up appears about 20 seconds after it, when the disk has had time to start.
 - Unraid 7.1 and 7.2: accesses through user shares were tested with the kernels of 7.1.4 and 7.2.9 in virtual machines, not yet on a real server.
-- Developed on XFS array disks, and best tested there. On btrfs the program behind an access is found as well (in use on a btrfs array disk with Unraid 7.4), but after a short read there may be only an inode number instead of the file name. File names there need the `mm_filemap_get_pages` kernel event; if the kernel lacks it, only the process is shown.
+- Developed on XFS array disks, and best tested there. On btrfs the program behind an access is found as well (in use on a btrfs array disk with Unraid 7.4) and so are file names. They need the `mm_filemap_get_pages` kernel event; if the kernel lacks it, only the process is shown.
 - ZFS array disks are untested. File names are missing, and the process may be too, because ZFS does its disk I/O in its own kernel threads.
 - SSD pool activity comes from per-process counters. Writes are counted when a program hands them over, not when they reach the SSD; I/O of a process that has just exited is shown under its parent; kernel threads are left out. Checked on a btrfs pool only.
 - No special handling for LUKS.
 - NFS clients are not identified: nfsd is a kernel thread and carries no client, so a remote NFS user shows up as the server-side thread. SMB clients are named (see How it works) when `smbstatus` can map the session.
 - Some kernel-internal metadata I/O has no user process behind it, so a wake-up can be attributed to a kernel thread with nothing to link it to.
-- Path names are best-effort: they exist only when the file was open in the FUSE server at the time. Otherwise you get only a name (`…/name`), a path from the command line, or an inode number.
+- Path names are recorded when a file on a tracked disk is opened through a user share or directly under `/mnt`. For a container that has the disk mounted under another path, or a file opened long before, you may get only a name (`…/name`), a path from the command line, or an inode number.
 - The page is in English only.
 - Tracing is on continuously (except while paused); arming it only while a disk is asleep is not implemented.
 

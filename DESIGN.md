@@ -69,7 +69,9 @@ Correlation (`internal/attrib`, streaming, raw events are not kept):
 Process info (`Resolver`): `/proc/<tid>/cmdline`, `/proc/<tid>/cgroup` (docker id → name via `docker.sock`
 `GET /containers/json`, fetched only when an unknown id shows up; `machine-qemu…` → `vm:<name>`). Short-lived
 processes are registered from exec events before they exit.
-Inode → path: only from already-open file descriptors: `/proc/<server pid>/fd`, with the inode from `fdinfo` and the device from
+Inode → path: first from the files opened lately. A probe on `do_filp_open`, filtered to the mount points of the tracked disks, gives
+their paths; the helper turns those into inode numbers with `openat2(O_PATH, RESOLVE_CACHED)` and `/proc/self/fdinfo`, which fails rather
+than read a disk. Only done for accesses that go into a wake record (disk asleep, or up for less than 5 s). Otherwise from open file descriptors: `/proc/<server pid>/fd`, with the inode from `fdinfo` and the device from
 the process's mount table. The files themselves are never stat'ed: a FUSE or network file system that does not answer would
 hang the daemon, and the user share could wake another disk to answer. Otherwise the inode number is shown. Never `find` on a disk.
 
@@ -174,7 +176,7 @@ as the worker, joined by a socket pair (length-prefixed JSON, `internal/helper`)
   `no_new_privs`, and checks the result in `/proc/self/status`. Not `nobody`: containers run as that user and could signal
   or trace the worker. The mounts have to go because a mount kept in this namespace keeps its disk busy after the server
   unmounts it, and Unraid's mounts do not propagate.
-- Helper operations are fixed: path of an open file, listed directory, SSH origin, docker names, `smbstatus`, I/O counters,
+- Helper operations are fixed: path of an open file, inode numbers of cached files below `/mnt`, listed directory, SSH origin, docker names, `smbstatus`, I/O counters,
   schedules, load / save / set aside the history. None takes a command, or a path to read or write. At most 4 of a kind at a
   time (1 for the history, `smbstatus` and I/O counters) and 32 answers in all, until they are read; a panic in one is an error answer.
 - Either process ends when the other does. The helper then removes the socket and the trace instance; if it was killed
