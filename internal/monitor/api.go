@@ -244,8 +244,10 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, string, []byte) {
 		}
 		trs := append([]Transition(nil), m.transitions...)
 		ws := append([]Wake(nil), m.wakes...)
+		now := m.clock()
+		idles := m.idlesLocked(now)
 		m.mu.Unlock()
-		tl := Timeline(trs, ws, names, m.clock(), hours)
+		tl := Timeline(trs, ws, idles, names, now, hours)
 		return out(tl, func() string { return m.textTimeline(tl) })
 	case p == "/api/pool-io":
 		return reply(200, m.PoolIO())

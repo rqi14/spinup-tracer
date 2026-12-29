@@ -13,6 +13,7 @@ var css=
 '.stl-bar{position:relative;height:22px;border:1px solid rgba(128,128,128,.45);border-radius:3px;overflow:hidden;touch-action:manipulation}'+
 '.stl-bar.stl-thin{height:10px}'+
 '.stl-seg{position:absolute;top:0;bottom:0;min-width:1px;background:currentColor}'+
+'.stl-seg-idle{opacity:.4}'+
 '.stl-seg-unknown{color:transparent;background:repeating-linear-gradient(45deg,rgba(128,128,128,.5) 0 3px,transparent 3px 6px)}'+
 '.stl-tick{position:absolute;top:0;bottom:0;width:3px;margin-left:-1px;background:currentColor}'+
 '.stl-live>*{pointer-events:none}'+
@@ -63,7 +64,7 @@ function tzOff(sec,tz){
 // Unix seconds of the most recent midnight in tz.
 function dayStart(now,tz){var off=tzOff(now,tz);return Math.floor((now+off)/86400)*86400-off}
 
-var LABEL={asleep:'Asleep',awake:'Awake',unknown:'Not observed'};
+var LABEL={asleep:'Asleep',awake:'Awake',idle:'Idle (awake, not used)',unknown:'Not observed'};
 // "2026-12-19 14:05:12 \u2192 16:40:03": the end carries its date only when it is on another day than the start.
 function rangeText(t0,t1,tz){
   var a=parts(t0,tz), b=parts(t1,tz);
@@ -79,7 +80,7 @@ function barHtml(dk,from,to,tz,thin,name){
   var span=to-from;
   if(!(span>0)) return '';
   var segs=(dk.segments||[]).map(function(g){
-    var cls=g.state==='asleep'?'green-text':g.state==='awake'?'orange-text':'stl-seg-unknown';
+    var cls=g.state==='asleep'?'green-text':g.state==='awake'?'orange-text':g.state==='idle'?'orange-text stl-seg-idle':'stl-seg-unknown';
     return '<i class="stl-seg '+cls+'" style="left:'+((g.t0-from)/span*100).toFixed(4)+'%;width:'+((g.t1-g.t0)/span*100).toFixed(4)+'%" title="'+esc(segLines(g,tz).join('\n'))+'"></i>';
   }).join('');
   var ticks=(dk.wakes||[]).map(function(w){

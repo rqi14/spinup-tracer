@@ -7,7 +7,7 @@ import (
 
 func segs(t *testing.T, trs []Transition, ws []Wake, now float64, hours int) DiskTimeline {
 	t.Helper()
-	return Timeline(trs, ws, []string{"d"}, now, hours).Disks["d"]
+	return Timeline(trs, ws, nil, []string{"d"}, now, hours).Disks["d"]
 }
 
 func TestTimelineWindowStartsMidSegmentAndClipsBothEnds(t *testing.T) {
@@ -21,7 +21,7 @@ func TestTimelineWindowStartsMidSegmentAndClipsBothEnds(t *testing.T) {
 	if !reflect.DeepEqual(got.Segments, want) {
 		t.Errorf("segments = %+v", got.Segments)
 	}
-	if tl := Timeline(trs, nil, []string{"d"}, 8000, 1); tl.From != 4400 || tl.To != 8000 {
+	if tl := Timeline(trs, nil, nil, []string{"d"}, 8000, 1); tl.From != 4400 || tl.To != 8000 {
 		t.Errorf("from/to = %v %v", tl.From, tl.To)
 	}
 }
@@ -51,7 +51,7 @@ func TestTimelineMergesSameStateAndHandlesNoHistory(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("merged = %+v", got)
 	}
-	none := Timeline(nil, nil, []string{"d", "e"}, 4000, 1)
+	none := Timeline(nil, nil, nil, []string{"d", "e"}, 4000, 1)
 	for _, n := range []string{"d", "e"} {
 		if s := none.Disks[n].Segments; len(s) != 1 || s[0] != (Segment{400, 4000, "unknown"}) {
 			t.Errorf("%s with no history: %+v", n, s)
@@ -70,5 +70,39 @@ func TestTimelineWakesInsideAndOutsideTheWindow(t *testing.T) {
 	got := segs(t, trs, ws, 8000, 1) // window [4400, 8000]
 	if len(got.Wakes) != 1 || got.Wakes[0].ID != 2 || got.Wakes[0].Summary != "not captured" {
 		t.Errorf("wakes = %+v", got.Wakes)
+	}
+}
+
+func TestTimelineShowsIdleStretches(t *testing.T) {
+	e := newEnv(t, t.TempDir())
+	io := int64(0)
+	at := func(t float64, st string, used bool) {
+		e.c.t = t
+		if used {
+			io++
+		}
+		e.m.Observe(map[string]Counters{"disk1": {Reads: io}}, map[string]string{"disk1": st})
+	}
+	at(1000, "awake", false)
+	at(1002, "awake", false)
+	at(1010, "awake", true)
+	at(1012, "awake", false)
+	at(1100, "awake", true) // a short pause is not idle
+	at(1102, "awake", false)
+	at(2000, "awake", true)
+	at(2002, "awake", false)
+	at(4000, "asleep", false)
+	at(5000, "asleep", true)
+	at(5002, "awake", false)
+	at(5004, "awake", false)
+	must(t, e.m.Save())
+	e.c.t = 6000 // still idle now
+	got := Timeline(e.m.transitions, nil, e.m.idlesLocked(6000), []string{"disk1"}, 6000, 1).Disks["disk1"].Segments
+	want := []Segment{{2400, 4000, "idle"}, {4000, 5002, "asleep"}, {5002, 5004, "awake"}, {5004, 6000, "idle"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("segments = %+v", got)
+	}
+	if want := []Idle{{"disk1", 1100, 2000}, {"disk1", 2000, 4000}}; !reflect.DeepEqual(e.m.idles, want) {
+		t.Errorf("idles = %+v", e.m.idles)
 	}
 }

@@ -93,7 +93,7 @@ Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoin
 <option value="72">3 days</option>
 <option value="168">7 days</option>
 </select>
-<span class="dw-mut">green = asleep, orange = awake, hatched = not observed, red tick = wake-up</span></h3></summary>
+<span class="dw-mut">green = asleep, orange = awake, light orange = awake but unused, hatched = not observed, red tick = wake-up</span></h3></summary>
 <div id="dw-tl"></div>
 </details>
 
@@ -126,8 +126,6 @@ Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoin
 <div class="dw-scroll" id="dw-wakes-box"><table class="dw-t" id="dw-wakes"></table></div>
 </details>
 
-<p><input type="button" value="Diagnostic report" onclick="dwDiag()"></p>
-
 <details class="dw-sec" id="dw-sec-settings" open><summary><h3>Settings</h3></summary>
 <form name="spinuptracer_settings" method="POST" action="/update.php" target="progressFrame">
 <input type="hidden" name="#file" value="spinuptracer/spinuptracer.cfg">
@@ -145,25 +143,27 @@ Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoin
 <blockquote class="inline_help">
 Where history is stored. Leave empty to use appdata/spinuptracer on the SSD pool that holds your appdata share. /mnt/user/* and /mnt/disk* are refused so the array disks are never touched. If the share is on a hard disk pool or there is no SSD pool, history is kept in memory only.
 </blockquote>
-<input type="submit" name="#apply" value="Apply"><input type="button" value="Done" onclick="done()">
-</form>
-
-<form name="spinuptracer_dashboard" method="POST" action="/update.php" target="progressFrame">
-<input type="hidden" name="#file" value="spinuptracer/spinuptracer.cfg">
 <dl>
 <dt>Show the dashboard tile:</dt>
 <dd><select name="DASHBOARD" size="1" class="narrow">
 <?=mk_option($st_dash, "disable", "No")?>
 <?=mk_option($st_dash, "enable", "Yes")?>
 </select></dd>
+<dt>&nbsp;</dt>
+<dd><span><input type="submit" name="#apply" value="Apply"><input type="button" value="Done" onclick="done()"></span></dd>
 </dl>
-<input type="submit" name="#apply" value="Apply"><input type="button" value="Done" onclick="done()">
 </form>
-
-<p><b>Pause tracing</b> <span class="dw-mut">For when you are about to use the disks a lot yourself, such as checking or moving files, and do not want that in the records. Asleep and awake are still recorded. Tracing continues by itself.</span><br>
-<input type="button" value="Pause 30 min" onclick="dwAct('pause',{minutes:30})">
-<input type="button" value="Pause 2 h" onclick="dwAct('pause',{minutes:120})">
-<input type="button" value="Resume" onclick="dwAct('resume')"></p>
+<dl>
+<dt>Pause tracing:</dt>
+<dd><span><input type="button" value="30 min" onclick="dwAct('pause',{minutes:30})"><input type="button" value="2 h" onclick="dwAct('pause',{minutes:120})"><input type="button" value="Resume" onclick="dwAct('resume')"></span></dd>
+</dl>
+<blockquote class="inline_help">
+For when you are about to use the disks a lot yourself, such as checking or moving files, and do not want that in the records. Asleep and awake are still recorded. Tracing continues by itself.
+</blockquote>
+<dl>
+<dt>Diagnostic report:</dt>
+<dd><span><input type="button" value="Show" onclick="dwDiag()"></span></dd>
+</dl>
 </details>
 
 <script src="/plugins/spinuptracer/include/timeline.js?v=<?=@filemtime('/usr/local/emhttp/plugins/spinuptracer/include/timeline.js')?>"></script>

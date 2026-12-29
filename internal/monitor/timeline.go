@@ -5,7 +5,7 @@ import "sort"
 type Segment struct {
 	T0    float64 `json:"t0"`
 	T1    float64 `json:"t1"`
-	State string  `json:"state"` // "awake" | "asleep" | "unknown"
+	State string  `json:"state"` // "awake" | "idle" (awake, but not used) | "asleep" | "unknown"
 }
 
 type TimelineWake struct {
@@ -29,7 +29,7 @@ type TimelineResult struct {
 // transitions. Time the daemon did not observe is "unknown", never guessed: before the first known
 // transition, and the gap between the last time a previous run saw the disk (GapFrom) and the baseline
 // record of the next run (the same rule ComputeStats uses).
-func Timeline(trs []Transition, wakes []Wake, names []string, now float64, hours int) TimelineResult {
+func Timeline(trs []Transition, wakes []Wake, idles []Idle, names []string, now float64, hours int) TimelineResult {
 	from := now - float64(hours)*3600
 	res := TimelineResult{From: from, To: now, Disks: map[string]DiskTimeline{}}
 	for _, name := range names {
@@ -75,7 +75,7 @@ func Timeline(trs []Transition, wakes []Wake, names []string, now float64, hours
 				put(end, list[i+1].T, "unknown")
 			}
 		}
-		dt := DiskTimeline{Segments: segs, Wakes: []TimelineWake{}}
+		dt := DiskTimeline{Segments: splitIdle(segs, idles, name), Wakes: []TimelineWake{}}
 		if dt.Segments == nil {
 			dt.Segments = []Segment{}
 		}
@@ -87,4 +87,29 @@ func Timeline(trs []Transition, wakes []Wake, names []string, now float64, hours
 		res.Disks[name] = dt
 	}
 	return res
+}
+
+// splitIdle cuts the idle stretches of one disk (oldest first, not overlapping) out of its awake segments.
+func splitIdle(segs []Segment, idles []Idle, name string) []Segment {
+	var out []Segment
+	for _, s := range segs {
+		if s.State == "awake" {
+			for _, i := range idles {
+				t0, t1 := max(i.T0, s.T0), min(i.T1, s.T1)
+				if i.Disk != name || t1 <= t0 {
+					continue
+				}
+				if t0 > s.T0 {
+					out = append(out, Segment{s.T0, t0, "awake"})
+				}
+				out = append(out, Segment{t0, t1, "idle"})
+				s.T0 = t1
+			}
+			if s.T0 >= s.T1 {
+				continue
+			}
+		}
+		out = append(out, s)
+	}
+	return out
 }
