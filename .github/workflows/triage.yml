@@ -1,0 +1,29 @@
+# Answers new issues, and follow-ups from the person who opened them, with an analysis by a language model.
+# The model gets text and returns text. It has no tools, so an issue cannot make it run or change anything.
+name: Triage issues
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+permissions:
+  contents: read
+  issues: write
+concurrency: triage-${{ github.event.issue.number }}
+jobs:
+  triage:
+    if: >-
+      !github.event.issue.pull_request && github.event.issue.state == 'open' && github.event.sender.type != 'Bot' &&
+      (github.event_name == 'issues' || github.event.comment.user.login == github.event.issue.user.login)
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 .github/triage.py --selftest && python3 .github/triage.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+          LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
