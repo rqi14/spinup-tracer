@@ -16,7 +16,7 @@ $st_dash_shade = $st_cfg['DASHBOARD_SHADE'] ?? 'enable';
 defined('ST_NO_MAIN') || define('ST_NO_MAIN', true);
 require_once '/usr/local/emhttp/plugins/spinuptracer/api.php';
 $st_ui = $_COOKIE['spinuptracer_ui'] ?? '';
-if (!is_string($st_ui) || !preg_match('/^(24|72|168|720)-(short|scroll|full)-([01])-(1|3|7|30)$/', $st_ui, $st_m)) $st_m = ['', '24', 'short', '1', '7'];
+if (!is_string($st_ui) || !preg_match('/^(6|24|72|168|720)-(short|scroll|full)-([01])-(1|3|7|30)$/', $st_ui, $st_m)) $st_m = ['', '24', 'short', '1', '7'];
 $st_first = [];
 foreach (['/api/state', '/api/wakes?limit=' . ($st_m[2] === 'short' ? 16 : 500), '/api/stats?days=7', '/api/culprits?limit=10&days=' . $st_m[4],
 	'/api/timeline?hours=' . $st_m[1], $st_m[3] ? '/api/pool-io' : ''] as $st_t) {
@@ -50,8 +50,9 @@ table.dw-t :is(th,td):first-child{padding-left:10px}
 .dw-key>span{white-space:nowrap;margin-right:12px;cursor:help}
 .dw-key i{display:inline-block;width:14px;height:14px;margin-right:5px;border-radius:2px;vertical-align:-2px;background:currentColor}
 .dw-key i.stl-seg-unknown{background:repeating-linear-gradient(45deg,rgba(128,128,128,.5) 0 3px,transparent 3px 6px)}
+.dw-key i.stl-nouse{background:repeating-linear-gradient(135deg,currentColor 0 5px,transparent 5px 7px)}
 .dw-key i.dw-key-tick{width:3px}
-.dw-key i.dw-key-ramp{width:42px;-webkit-mask-image:linear-gradient(to right,rgba(0,0,0,.25),#000);mask-image:linear-gradient(to right,rgba(0,0,0,.25),#000)}
+.dw-key i.dw-key-ramp{width:42px;-webkit-mask-image:linear-gradient(to right,rgba(0,0,0,.3),#000);mask-image:linear-gradient(to right,rgba(0,0,0,.3),#000)}
 .dw-shade{font-size:1.4rem;font-weight:normal;white-space:nowrap;margin:0 8px}
 #dw-wakes-box.dw-scroll{max-height:480px;overflow-y:auto;scrollbar-gutter:stable}
 .dw-scroll th{position:sticky;top:0;z-index:1}
@@ -139,7 +140,8 @@ Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoin
 </details>
 
 <details class="dw-sec" id="dw-sec-timeline" open><summary><h3>Timeline
-<select id="dw-tl-range">
+<select id="dw-tl-range" aria-label="Period shown">
+<option value="6">6 hours</option>
 <option value="24">24 hours</option>
 <option value="72">3 days</option>
 <option value="168">7 days</option>
@@ -148,9 +150,10 @@ Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoin
 <label class="dw-shade" title="Off: one colour for all the time a disk was awake"><input type="checkbox" id="dw-tl-shade"> Shade by use</label>
 <span class="dw-key">
 <span title="The disk was spun down."><i class="green-text"></i>asleep</span>
-<span title="The disk was spinning. With &quot;Shade by use&quot;, the stronger the colour, the more of the time it was read or written. Full colour also stands for times from before this was recorded."><i class="orange-text" id="dw-key-use"></i>awake<span id="dw-tl-pale">, unused to busy</span></span>
+<span title="The disk was spinning. With &quot;Shade by use&quot;, the stronger the colour, the more of the time it was read or written. "><i class="orange-text" id="dw-key-use"></i>awake<span id="dw-tl-pale">, idle to busy</span></span>
+<span id="dw-key-nouse" title="The disk was awake, but Spinup Tracer did not record yet what used it." hidden><i class="orange-text stl-nouse"></i>awake, use not recorded</span>
 <span title="Spinup Tracer was not running."><i class="stl-seg-unknown"></i>not observed</span>
-<span title="The moment a disk woke up. Click it to see why."><i class="dw-key-tick red-text"></i>wake-up</span>
+<span title="The moment a disk woke up. Click a red mark in a bar to see why."><i class="dw-key-tick red-text"></i>wake-up</span>
 </span></h3></summary>
 <div id="dw-tl"></div>
 </details>
@@ -464,7 +467,7 @@ function wakeRow(x){
 
 // ---- timeline: one bar per disk, positioned in percent of the selected range
 var tlHours=24;
-try{var sv=parseInt(localStorage.getItem('spinuptracer.tl.hours'),10); if(sv===24||sv===72||sv===168||sv===720) tlHours=sv}catch(e){}
+try{var sv=parseInt(localStorage.getItem('spinuptracer.tl.hours'),10); if(sv===6||sv===24||sv===72||sv===168||sv===720) tlHours=sv}catch(e){}
 function timelineHtml(tl){return SpinupTimeline.rowsHtml(tl,ST_TZ)}
 var shadeBox=document.getElementById('dw-tl-shade'), lastTl=null;
 function drawTimeline(){
@@ -472,11 +475,13 @@ function drawTimeline(){
   document.getElementById('dw-key-use').classList.toggle('dw-key-ramp',shadeBox.checked);
   if(!lastTl) return;
   document.getElementById('dw-tl').innerHTML=timelineHtml(lastTl);
+  document.getElementById('dw-key-nouse').hidden=!document.querySelector('#dw-tl .stl-nouse');
   SpinupTimeline.attach(document.getElementById('dw-tl'),lastTl,ST_TZ,{onWake:function(id){jumpToWake(id)},holders:function(d){return call('/api/holders',{disk:d,hours:tlHours})}});
 }
 shadeBox.checked=SpinupTimeline.shade();
 shadeBox.addEventListener('change',function(){SpinupTimeline.shade(shadeBox.checked); drawTimeline()});
 drawTimeline();
+document.querySelector('.dw-key').addEventListener('click',function(ev){ev.preventDefault()});   // reading the key must not fold the section
 // A cause opens to its latest wake-up in full: complete command lines, every parent, the files.
 var openCauses={}, wakeCache={}, lastCauses={}, causeDays=7, causeSel=document.getElementById('dw-c-range');
 try{var cd=parseInt(localStorage.getItem('spinuptracer.causes.days'),10); if(cd===1||cd===3||cd===7||cd===30) causeDays=cd}catch(e){}
@@ -498,6 +503,7 @@ function causeDetail(x){
   var one=x.uses===1, out='It used the disks '+(one?'once':'in '+E(x.uses||x.count)+' separate periods')+'. A disk stays awake for the spin-down delay after its last use, so that makes '+(x.estimated?'at least ':'')+hours(x.awake_h)+' awake, not '+hours(x.awake_h)+' of reading and writing.';
   if(x.type==='system') out='The system looked up or saved data, and the program behind it was not seen. Only the time in which no program had used the disk is counted here.';
   else if(!x.estimated) out+=' For '+hours(x.alone_h)+' of it nothing else had used the disk.';
+  if(x.cmd) out='<span class="dw-path">'+E(x.cmd)+'</span>'+(x.runs?'<br>'+mut('ran: ')+'<span class="dw-path">'+E(x.runs)+'</span>':'')+(x.by?'<br>'+mut('started by: ')+'<span class="dw-path">'+E(x.by)+'</span>':'')+'<br>'+out;
   if(!x.count) return out+' It did not wake a disk in this period, it only kept them from sleeping.';
   var parts=x.parts||[];
   if(parts.length>1) out+='<br>'+mut('It woke disks in these ways:')+parts.slice(0,8).map(function(p){return '<br>'+E(p.count)+'&times; <span class="dw-path">'+E(p.who)+'</span>'+kindTag(p.kind)}).join('')
@@ -714,12 +720,13 @@ function render(s,w,t,c,tl){
         +E(r.asleep_pct)+'%<br>'+mut(E(r.wakes)+'\u00d7')+'</span></td>'}).join('')+'</tr>'}).join('');
 }
 
+var again=false;   // asked for while an answer was on its way, e.g. another period was chosen
 function load(){
-  if(busy) return; busy=true;
+  if(busy){again=true;return} busy=true;
   Promise.all([call('/api/state'),call('/api/wakes',wakesQuery()),call('/api/stats',{days:7}),
     getCauses(),call('/api/timeline',{hours:tlHours})])
     .then(function(r){render(r[0],r[1],r[2],r[3],r[4])},showErr)
-    .then(function(){busy=false});
+    .then(function(){busy=false; if(again){again=false;load()}});
 }
 // ---- SSD pool activity: the daemon measures it only while this keeps asking
 var ioTimer=null, ioPaused=false, poolSec=document.getElementById('dw-sec-pool');

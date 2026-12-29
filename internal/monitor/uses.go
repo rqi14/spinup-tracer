@@ -62,8 +62,36 @@ func (u *devUse) repeated(a *attrib.Access) bool {
 
 // about tells the user which program a short name stands for.
 type about struct {
-	Cmd  string            `json:"cmd"`            // command line and what started it, of the process seen last
+	Cmd  string            `json:"cmd"`            // command line of the process seen last; of the script, if it belongs to one
+	Runs string            `json:"runs,omitempty"` // what that script ran
+	By   string            `json:"by,omitempty"`   // what started it
 	File map[string]string `json:"file,omitempty"` // disk -> file used last
+}
+
+func (b *about) note(p *attrib.Proc) {
+	lines := append([]string{p.Cmd}, p.Parents...)
+	if lines[0] == "" {
+		lines[0] = p.Comm
+	}
+	at := 0
+	if p.Container == "" {
+		for i, l := range lines {
+			if strings.HasPrefix(origin(l, nil), "in ") {
+				at = i
+				break
+			}
+		}
+	}
+	b.Cmd, b.Runs, b.By = clip(lines[at], 200), "", ""
+	if at > 0 {
+		b.Runs = clip(lines[0], 200)
+	}
+	for _, l := range lines[at+1:] {
+		if !strings.HasPrefix(l, "sshd") { // "over ssh" says that already
+			b.By = clip(l, 200)
+			break
+		}
+	}
 }
 
 type procKey struct {
@@ -167,13 +195,7 @@ func (u *useBook) keyOf(p *attrib.Proc) string {
 		u.about[s] = b
 	}
 	u.labels[k] = s
-	b.Cmd = clip(p.Cmd, 200)
-	if b.Cmd == "" {
-		b.Cmd = p.Comm
-	}
-	if len(p.Parents) > 0 {
-		b.Cmd += " ← " + chain(p.Parents)
-	}
+	b.note(p)
 	return s
 }
 
@@ -455,7 +477,9 @@ type Holders struct {
 type Holder struct {
 	Who   string `json:"who"`
 	Type  string `json:"type"`
-	Cmd   string `json:"cmd,omitempty"`  // of the process seen last, and what started it
+	Cmd   string `json:"cmd,omitempty"` // see about
+	Runs  string `json:"runs,omitempty"`
+	By    string `json:"by,omitempty"`
 	File  string `json:"file,omitempty"` // used last on this disk
 	Spans []span `json:"spans"`          // first and last access of each period of use
 	total int64
@@ -478,7 +502,7 @@ func (m *Monitor) Holders(disk string, hours int) Holders {
 		typ, _, _ := strings.Cut(key, ":")
 		h := Holder{Who: groupLabel(key), Type: typ}
 		if b := m.uses.about[key]; b != nil {
-			h.Cmd, h.File = b.Cmd, b.File[disk]
+			h.Cmd, h.Runs, h.By, h.File = b.Cmd, b.Runs, b.By, b.File[disk]
 		}
 		for _, s := range spans {
 			if s[1]+res.Hold > from {
@@ -529,6 +553,10 @@ func (m *Monitor) Causes(days int, disk string, limit int, expected bool) CauseL
 			spans[n][k] = append([]span(nil), s...)
 		}
 	}
+	known := make(map[string]about, len(m.uses.about))
+	for k, b := range m.uses.about {
+		known[k] = about{Cmd: b.Cmd, Runs: b.Runs, By: b.By}
+	}
 	m.mu.Unlock()
 
 	from := now - float64(days)*86400
@@ -537,7 +565,8 @@ func (m *Monitor) Causes(days int, disk string, limit int, expected bool) CauseL
 		g := groups[key]
 		if g == nil {
 			typ, name, _ := strings.Cut(key, ":")
-			g = &Culprit{Who: groupLabel(key), Type: typ, Name: name, PerDisk: map[string]int{}, AwakePerDisk: map[string]float64{}}
+			g = &Culprit{Who: groupLabel(key), Type: typ, Name: name, PerDisk: map[string]int{}, AwakePerDisk: map[string]float64{},
+				Cmd: known[key].Cmd, Runs: known[key].Runs, By: known[key].By}
 			groups[key] = g
 		}
 		return g

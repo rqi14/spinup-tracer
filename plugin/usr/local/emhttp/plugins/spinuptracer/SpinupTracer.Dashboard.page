@@ -104,6 +104,7 @@ function show(b){
   lostEl.hidden=!b.lost;
 }
 function down(){
+  T.close(body);
   body.innerHTML='<span class="st-mut">Open the Spinup Tracer page (gear) to see why.</span>';
   status.className='red-text';
   status.textContent='Not running'; status.title='';

@@ -25,6 +25,9 @@ type Culprit struct {
 	// Set on an entry of Causes, which stands for everything one container, VM, script or program did.
 	Type         string             `json:"type,omitempty"` // container | vm | plugin | script | ssh | program | system | unknown
 	Name         string             `json:"name,omitempty"`
+	Cmd          string             `json:"cmd,omitempty"`       // command line seen last; of the script, if it is one
+	Runs         string             `json:"runs,omitempty"`      // what that script ran
+	By           string             `json:"by,omitempty"`        // what started it
 	Uses         int                `json:"uses,omitempty"`      // separate periods of use, more than the spin-down delay apart
 	Estimated    bool               `json:"estimated,omitempty"` // part of it is from before the recording: awake_h is a minimum, alone_h not known
 	AwakeH       float64            `json:"awake_h"`             // hours it kept disks awake, the delay after each use included, summed over the disks

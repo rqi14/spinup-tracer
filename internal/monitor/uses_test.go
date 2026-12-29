@@ -273,7 +273,7 @@ func TestHolders(t *testing.T) {
 		t.Errorf("%d %s", code, b)
 	}
 	e.m.OnAccess(attrib.Access{T: float64(now), Dev: dev(9, 1), Disk: true, Via: "direct", Path: "/mnt/disk1/f",
-		Proc: attrib.Proc{PID: 9, Comm: "cp", Cmd: "cp a b", Parents: []string{"bash /x/backup", "crond"}}})
+		Proc: attrib.Proc{PID: 9, Comm: "cp", Cmd: "cp a b", Parents: []string{"bash /x/night.sh", "sshd: root", "crond"}}})
 	e.m.uses.about["program:gone"] = &about{}
 	must(t, e.m.Save()) // survives a restart, except for programs without any use
 	m2 := New(Options{DataDir: dir, DisksIni: e.m.o.DisksIni, Mdstat: e.m.o.Mdstat, SysClassBlock: e.m.o.SysClassBlock, Clock: e.m.o.Clock})
@@ -281,7 +281,7 @@ func TestHolders(t *testing.T) {
 	for _, m := range []*Monitor{e.m, m2} {
 		found := false
 		for _, x := range m.Holders("disk1", 24).Users {
-			found = found || x.Cmd == "cp a b ← bash /x/backup ← crond" && x.File == "/mnt/disk1/f"
+			found = found || x.Cmd == "bash /x/night.sh" && x.Runs == "cp a b" && x.By == "crond" && x.File == "/mnt/disk1/f"
 		}
 		if !found || len(m.uses.about) != 1 {
 			t.Errorf("no command and file: %+v", m.Holders("disk1", 24).Users)
