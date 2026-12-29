@@ -105,6 +105,7 @@ Settings are on the page and saved to `/boot/config/plugins/spinuptracer/spinupt
 | `DATA_DIR` | Where the history (`state.json`) is kept. Empty means `appdata/spinuptracer` on the SSD pool that holds the `appdata` share (on the first SSD pool if the share is on the array). Paths under `/mnt/user` or `/mnt/disk<N>` are refused, so the array disks are never touched. If the share is on a hard disk pool or there is no SSD pool, history is kept in memory only. Only root can read the file, because command lines can contain passwords. Recognizable passwords, tokens and keys are replaced with `***` before anything is stored or shown (for example `--password x`, `DB_PASSWORD=x`, `curl -u user:x`, `https://user:x@host`, `Authorization:` headers). This is best effort: a password in an unusual place is not recognized, so look before you post a record publicly. |
 | `DASHBOARD` | `enable` or `disable`: show the dashboard tile. Takes effect when the dashboard is reloaded. |
 | `DASHBOARD_HOURS` | How far back the timeline on the dashboard goes: `24` (default), `72`, `168` or `720`. |
+| `DASHBOARD_SHADE` | `enable` (default) or `disable`: on the dashboard, make awake time fainter the less the disk was used. The page has its own switch above the timeline. |
 
 The state file is written hourly, and only if something changed. The daemon listens on a unix socket (`/var/run/spinuptracer.sock`, mode 0600) and has no TCP port; the web UI reaches it through a PHP relay that uses Unraid's login and CSRF protection.
 

@@ -75,7 +75,7 @@ function tickLines(w,tz){var p=parts(w.t,tz);return ['Wake-up',p.date+' '+p.time
 
 // How busy the disk was at time t: 0..100, or -1 when that is not known.
 function busyAt(b,t){var v=b&&t>=b.from?b.pct[Math.floor((t-b.from)/b.step)]:-1;return v==null?-1:v}
-// Whether awake parts are shaded by use; remembered in this browser, for the page and the dashboard tile.
+// Whether awake parts are shaded by use; remembered in this browser. The dashboard tile has a setting instead.
 function shade(on){
   try{
     if(on!==undefined) localStorage.setItem('spinuptracer.shade',on?'1':'0');
@@ -85,7 +85,7 @@ function shade(on){
 // The busier, the stronger the colour: a mask over an awake segment, blending from one value to the next.
 // Not known = full colour. A bar gets at most about 300 values, more would be narrower than a pixel.
 function busyMask(b,g,span){
-  if(!b||!shade()) return '';
+  if(!b) return '';
   var k=Math.max(1,Math.ceil(span/b.step/300)), w=k*b.step, out=[], last=null, held=null;
   for(var t=Math.floor(g.t0/w)*w;t<g.t1;t+=w){
     var sum=0,n=0;
@@ -104,12 +104,14 @@ function busyMask(b,g,span){
 
 // The bar of one disk: segments and wake ticks positioned in percent of [from,to].
 // Children keep a native title as a fallback for when attach() was not called.
-function barHtml(dk,from,to,tz,thin,name){
+// shaded = shade awake parts by use; default: what shade() says.
+function barHtml(dk,from,to,tz,thin,name,shaded){
+  if(shaded===undefined) shaded=shade();
   var span=to-from;
   if(!(span>0)) return '';
   var segs=(dk.segments||[]).map(function(g){
     var cls=g.state==='asleep'?'green-text':g.state==='awake'?'orange-text':'stl-seg-unknown';
-    return '<i class="stl-seg '+cls+'" style="left:'+((g.t0-from)/span*100).toFixed(4)+'%;width:'+((g.t1-g.t0)/span*100).toFixed(4)+'%'+(g.state==='awake'?busyMask(dk.busy,g,span):'')+'" title="'+esc(segLines(g,tz).join('\n'))+'"></i>';
+    return '<i class="stl-seg '+cls+'" style="left:'+((g.t0-from)/span*100).toFixed(4)+'%;width:'+((g.t1-g.t0)/span*100).toFixed(4)+'%'+(shaded&&g.state==='awake'?busyMask(dk.busy,g,span):'')+'" title="'+esc(segLines(g,tz).join('\n'))+'"></i>';
   }).join('');
   var ticks=(dk.wakes||[]).map(function(w){
     return '<a class="stl-tick red-text" style="left:'+((w.t-from)/span*100).toFixed(4)+'%" title="'+esc(tickLines(w,tz).join('\n'))+'"></a>';
@@ -126,7 +128,8 @@ function axisHtml(from,to,tz,indent){
   for(var t=Math.ceil((from+off)/step)*step-off;t<=to;t+=step){
     var d=new Date((t+off)*1000), hh=d.getUTCHours(), mm=pad(d.getUTCMonth()+1)+'/'+pad(d.getUTCDate());
     var lab=(step>=86400||hh===0)?mm:pad(hh)+':00';
-    h+='<span style="left:'+((t-from)/span*100).toFixed(4)+'%">'+esc(lab)+'</span>';
+    var x=(t-from)/span*100, edge=x<4?';transform:none':x>96?';transform:translateX(-100%)':'';   // not cut off at the ends
+    h+='<span style="left:'+x.toFixed(4)+'%'+edge+'">'+esc(lab)+'</span>';
   }
   return '<div class="stl-axis" style="margin-left:'+(indent||0)+'px">'+h+'</div>';
 }

@@ -9,6 +9,7 @@ $st_service = $st_cfg['SERVICE'] ?? 'enable';
 $st_data = $st_cfg['DATA_DIR'] ?? '';
 $st_dash = $st_cfg['DASHBOARD'] ?? 'enable';
 $st_dash_hours = $st_cfg['DASHBOARD_HOURS'] ?? '24';
+$st_dash_shade = $st_cfg['DASHBOARD_SHADE'] ?? 'enable';
 ?>
 <style>
 .dw-cards{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}
@@ -175,6 +176,11 @@ Where history is stored. Leave empty to use appdata/spinuptracer on the SSD pool
 <?=mk_option($st_dash_hours, "72", "3 days")?>
 <?=mk_option($st_dash_hours, "168", "7 days")?>
 <?=mk_option($st_dash_hours, "720", "30 days")?>
+</select></dd>
+<dt>Shade the dashboard by use:</dt>
+<dd><select name="DASHBOARD_SHADE" size="1" class="narrow">
+<?=mk_option($st_dash_shade, "disable", "No")?>
+<?=mk_option($st_dash_shade, "enable", "Yes")?>
 </select></dd>
 <dt>&nbsp;</dt>
 <dd><span><input type="submit" name="#apply" value="Apply"><input type="button" value="Done" onclick="done()"></span></dd>
