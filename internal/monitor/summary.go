@@ -55,7 +55,7 @@ func others(at *Attribution) int {
 }
 
 // program: not one of the kernel's own threads. nfsd is one, but works for a client on the network; records up to
-// 2026.12.27c have it marked as kernel.
+// 2026.12.28 have it marked as kernel.
 func (c *Client) program() bool { return !c.Kernel || c.Proc == "nfsd" }
 
 // delayed: the system woke the disk to save what a program had written before. That can begin with a read, when

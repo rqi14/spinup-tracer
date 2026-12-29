@@ -22,26 +22,20 @@
 <CHANGES>
 ##&name;
 ###&version;
-- Top causes shows what keeps the disks awake, not only what wakes them: hours per container, VM, plugin, script or program, and how much of it nothing else used the disks. A program that only looks at a file now and then, and so never lets a disk sleep, is listed too. Everything one container or script does is one entry now. Recorded from this version on. The period can be 24 hours, 3, 7 or 30 days.
-- The card of an awake disk shows how long nothing has used it, when it should spin down, and which program used it last.
-- The timeline shows how busy an awake disk was: the fainter, the less it was used. Point at it to see the time and how busy the disk was then. Array disks only, recorded from this version on; earlier times are plain orange. "Shade by use" switches back to one colour.
-- The dashboard tile shows the latest wake-up below its title, and mentions tracing only when it is paused or not working. Per disk it shows only when and who; point at it for the whole sentence.
-- A restart, for example by an update or changed settings, no longer leaves a thin line in the timeline.
-- The timeline can go back 30 days. The dashboard has its own range and shading, in the settings.
-- Sleep share per day is a chart now, below the timeline. SSD pool activity moved below the hard disk sections.
-- The page opens complete, instead of filling up piece by piece.
-- Files: a folder that was listed is shown even if no file in it was read. A name known without its folder starts with "…/", and gets its full path when the recorded command has it. This also works for older records. When a parity disk wakes up, the file that was written is shown.
-- Headings, tables and settings follow the look of Unraid's own pages.
-- Every section can be folded away; the browser remembers it.
-- Top causes: click an entry to see the latest example in full, with complete command lines, all parent programs and files. Helpers such as timeout or nice are no longer named as the starter; the script behind them is.
-- Clearer wording when a program wrote something and the system saved it to the disk later. The count of others that used the disk leaves out the system's own threads.
-- Top causes: explanations for "Kind" when you point at it, and "Busiest hours" is now "Time of day" with clearer values.
-- Recent wake-ups takes one line per wake-up, opened and closed by a click anywhere on it, and shows the latest 15 until you ask for more; or choose all of them (up to 500) in a scrolling box or down the page. It can be filtered by disk and searched; the search box suggests the containers, plugins, scripts and programs that woke a disk. A click on a wake-up in the timeline finds it in the list even when it is further down.
+- New: Top causes shows what keeps the disks awake, not only what wakes them. It lists hours per container, VM, plugin, script or program, for the last 24 hours, 3, 7 or 30 days. A program that only looks at a file now and then, and so never lets a disk sleep, is listed too. Click an entry to see how much of that time nothing else used the disks, and its latest wake-up in full. Recorded from this version on; what is from before is a minimum, marked with ≥.
+- New: the card of an awake disk shows how long nothing has used it, when it should spin down, and which program used it last.
+- New: the timeline shows how busy an awake disk was: the fainter, the less it was used. "Shade by use" switches back to one colour. It can go back 30 days.
+- Recent wake-ups takes one line per wake-up; click it to open it. The search box suggests the containers, plugins, scripts and programs that woke a disk. The list can be short, in a scrolling box or down the page, up to 500.
+- Sleep share per day is a chart now. Every section can be folded away, and the page opens complete instead of piece by piece.
+- SSD pool activity moved below the hard disks. It can be paused, and is not measured while paused or folded away.
+- Dashboard tile: shorter, with the latest wake-up below the title. Its range and shading are in the settings.
+- Scripts and plugins are named, instead of helpers such as timeout or bash.
+- More file names: folders that were listed, full paths where the recorded command has them, and the written file when a parity disk wakes up.
+- The buttons that pause tracing moved to the settings, which now have one Apply button. The page follows the look of Unraid's own pages.
 - Fixed: files written by another computer over NFS, and disks woken by reading the file system's own data before a delayed write, were put down to the system itself.
-- Security: control characters in file and command names are no longer passed to the terminal by the command-line tool. Built with Go 1.27.5, which fixes a memory problem in its JSON code.
-- The buttons that pause tracing moved to the settings, which now have one Apply button.
-- SSD pool activity can be paused. While paused or folded away it is not measured.
-- Its list takes one line per program, opened by a click on it, and no longer moves what you are reading further down.
+- Fixed: a restart, for example by an update, left a thin line in the timeline.
+- Security: the command-line tool no longer passes control characters in file and command names to the terminal. Built with Go 1.27.5, which fixes a memory problem in its JSON code.
+- For scripts: the entries of /api/culprits are now one per container, plugin, script or program; the former ones are under "parts".
 
 ###2026.12.28
 - Fixed: after saving only the dashboard tile setting, the plugin treated itself as turned off at its next start (an update, or stopping and starting the array), although the page still showed it as enabled.
