@@ -109,7 +109,7 @@ button.dw-link.dw-link.dw-link.dw-link{text-decoration:underline;font-size:1.3re
 #dw-w-more.dw-link.dw-link.dw-link{margin-left:0}
 tr:has(button.dw-more:not(.dw-link)),tr.dw-opened{cursor:pointer}
 tr:has(button.dw-more:not(.dw-link)):hover td{background:rgba(128,128,128,.12)}
-.dw-star{margin:2rem 10px;font-size:1.4rem}
+.dw-star{margin:0 10px;text-align:right;font-size:1.4rem}
 .dw-arrow{display:inline-block;width:16px}
 .dw-arrow i{display:inline-block;border:5px solid transparent;border-left-color:currentColor;border-right-width:0;opacity:.6}
 .dw-arrow.dw-down i{border:5px solid transparent;border-top-color:currentColor;border-bottom-width:0;vertical-align:middle}
@@ -120,6 +120,7 @@ tr:has(button.dw-more:not(.dw-link)):hover td{background:rgba(128,128,128,.12)}
 document.documentElement.classList.add('dw-wait');
 setTimeout(function(){document.documentElement.classList.remove('dw-wait')},2000);
 </script>
+<p class="dw-star">⭐ Is it useful to you? <a href="https://github.com/rqi14/spinup-tracer" target="_blank" rel="noopener">Star it on GitHub</a></p>
 <div id="dw-err" class="dw-warn red-text" hidden></div>
 <div id="dw-diag" class="dw-warn" hidden>
 <form method="POST" action="/update.php" target="progressFrame">
@@ -253,8 +254,6 @@ For when you are about to use the disks a lot yourself, such as checking or movi
 <dd><span><input type="button" value="Show" onclick="dwDiag()"></span></dd>
 </dl>
 </details>
-
-<p class="dw-star">⭐ Did it find what wakes your disks? <a href="https://github.com/rqi14/spinup-tracer" target="_blank" rel="noopener">Star it on GitHub</a> to help others find it.</p>
 
 <script><?php readfile('/usr/local/emhttp/plugins/spinuptracer/include/timeline.js'); ?></script>
 <script>
