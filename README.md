@@ -212,12 +212,6 @@ What Spinup Tracer does differently:
 - It ranks the recurring causes over the last days, with the hours of day they happen in (`spinuptracer culprits`), and prints plain text meant to be readable by scripts and AI agents as well as people.
 - It does one thing and never moves or changes files.
 
-## Downloads
-
-[![Chart of package downloads over time](https://raw.githubusercontent.com/rqi14/spinup-tracer/stats/downloads.svg)](https://github.com/rqi14/spinup-tracer/blob/stats/downloads.csv)
-
-New installs and updates both count, so this is more than the number of servers. The dotted part is from before the counts were recorded.
-
 ## Building from source
 
 Requirements: Go (the version in `go.mod`, currently 1.22), GNU tar, xz and `md5sum`. Works in Git Bash on Windows and on Linux. The daemon uses only the Go standard library.

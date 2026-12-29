@@ -1,6 +1,4 @@
-# GitHub only shows the running total of downloads. This keeps the history: downloads.csv on the "stats"
-# branch gets one line per release file whose count has changed since the last run, and downloads.svg is the
-# chart in the README. The history is in the CSV, so the branch is kept at one commit that every update replaces.
+# Only the timer: scheduled workflows have to be on the default branch. Everything else is on the "stats" branch.
 name: Record download counts
 on:
   schedule:
@@ -18,21 +16,5 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - run: |
-          set -euo pipefail
           git clone -q --depth 1 -b stats "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" stats
-          cd stats
-          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq '.[] | .tag_name as $t | .assets[] | [$t, (.name | split(".") | last), .download_count] | join(",")' > ../now.csv
-          awk -F, -v now="$(date -u +%Y-%m-%dT%H:%MZ)" '
-            NR == FNR { last[$2 "," $3] = $4; next }
-            last[$1 "," $2] != $3 { print now "," $0 }' downloads.csv ../now.csv > ../new.csv
-          cat ../new.csv
-          cat ../new.csv >> downloads.csv
-          gh api "repos/$GITHUB_REPOSITORY/contents/.github/downloads_svg.py" -H 'Accept: application/vnd.github.raw' > ../svg.py
-          python3 ../svg.py downloads.csv downloads.svg
-          git checkout -q --orphan next
-          git add downloads.csv downloads.svg
-          git diff --cached --quiet origin/stats && exit 0
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-            commit -qm "Download counts"
-          git push -q --force-with-lease=stats origin next:stats
+          cd stats && bash record.sh
