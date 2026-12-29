@@ -18,6 +18,10 @@ $st_dash = $st_cfg['DASHBOARD'] ?? 'enable';
 table.dw-t{width:100%;border-collapse:collapse}
 table.dw-t th,table.dw-t td{text-align:left;vertical-align:top;padding:4px 8px;border-bottom:1px solid rgba(128,128,128,.3)}
 .dw-path{word-break:break-all}
+details.dw-sec>summary{cursor:pointer;margin:18px 0 8px}
+details.dw-sec>summary h3{display:inline;margin:0}
+.dw-detail{padding:4px 0 8px 14px;border-left:3px solid rgba(128,128,128,.4);margin:0 0 10px}
+.dw-detail ol{margin:2px 0 6px;padding-left:22px;list-style:decimal}
 .dw-days{overflow-x:auto}
 .dw-days table{border-collapse:collapse;width:auto}
 .dw-days th,.dw-days td{padding:3px 10px;text-align:left;white-space:nowrap;line-height:1.2;font-variant-numeric:tabular-nums}
@@ -50,7 +54,7 @@ button.dw-more{font:inherit;font-size:.9em;padding:0 6px;margin:0 2px;cursor:poi
 Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoints). On this kernel only sleep/wake state and direct disk access are recorded.
 </div>
 
-<h3>Disks <span id="dw-paused" class="dw-mut"></span></h3>
+<details class="dw-sec" id="dw-sec-disks" open><summary><h3>Disks <span id="dw-paused" class="dw-mut"></span></h3></summary>
 <div id="dw-cards" class="dw-cards"></div>
 <p>
 <input type="button" value="Pause 30 min" onclick="dwAct('pause',{minutes:30})">
@@ -58,41 +62,47 @@ Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoin
 <input type="button" value="Resume" onclick="dwAct('resume')">
 <span class="dw-mut">Pausing only stops the "who woke it" tracing; asleep/awake state is still recorded. Resumes automatically.</span>
 </p>
+</details>
 
-<h3>Timeline
+<details class="dw-sec" id="dw-sec-timeline" open><summary><h3>Timeline
 <select id="dw-tl-range">
 <option value="24">24 hours</option>
 <option value="72">3 days</option>
 <option value="168">7 days</option>
 </select>
-<span class="dw-mut">green = asleep, orange = awake, hatched = not observed, red tick = wake-up</span></h3>
+<span class="dw-mut">green = asleep, orange = awake, hatched = not observed, red tick = wake-up</span></h3></summary>
 <div id="dw-tl"></div>
+</details>
 
-<h3>Sleep share per day <span class="dw-mut">bar = part of the day asleep, 3× = 3 wake-ups</span></h3>
+<details class="dw-sec" id="dw-sec-sleep" open><summary><h3>Sleep share per day <span class="dw-mut">bar = part of the day asleep, 3× = 3 wake-ups</span></h3></summary>
 <div class="dw-days"><table id="dw-stats"></table></div>
+</details>
 
-<h3>Top causes (7 days)</h3>
+<details class="dw-sec" id="dw-sec-causes" open><summary><h3>Top causes (7 days)</h3></summary>
 <table class="dw-t" id="dw-causes"></table>
+</details>
 
-<div id="dw-pool" hidden>
-<h3>SSD pool activity
-<button type="button" class="dw-more" id="dw-pool-hide" aria-expanded="true" aria-controls="dw-pool-body" onclick="dwPool('hidden')">Hide</button>
-<button type="button" class="dw-more" id="dw-pool-pause" onclick="dwPool('paused')">Pause</button>
-<span id="dw-pool-state" class="dw-mut"></span></h3>
-<div id="dw-pool-body">
+<details class="dw-sec" id="dw-sec-pool" open hidden><summary><h3>SSD pool activity
+<button type="button" class="dw-more" id="dw-pool-pause" onclick="dwPool()">Pause</button>
+<span id="dw-pool-state" class="dw-mut"></span></h3></summary>
 <div id="dw-pool-devs" class="dw-cards"></div>
 <div class="dw-procs"><table class="dw-t" id="dw-pool-procs"></table></div>
 <p class="dw-mut">Measured only while this page is open. Writes count when a program hands them to the system; the SSD gets them a little later, and a mirrored pool writes them to each device. Reads through a user share may come from memory instead of the SSD.
 <span id="dw-pool-untraced" class="orange-text" hidden>Tracing is off, so reads and writes on array disks are included.</span></p>
-</div>
-</div>
+</details>
 
-<h3>Recent wake-ups</h3>
+<details class="dw-sec" id="dw-sec-wakes" open><summary><h3>Recent wake-ups</h3></summary>
+<p>
+<select id="dw-f-disk" aria-label="Disk"><option value="">All disks</option></select>
+<input type="search" id="dw-f-text" placeholder="Program, container, file..." aria-label="Search the wake-ups" maxlength="100">
+<span id="dw-f-note" class="dw-mut"></span>
+</p>
 <table class="dw-t" id="dw-wakes"></table>
+</details>
 
 <p><input type="button" value="Diagnostic report" onclick="dwDiag()"></p>
 
-<h3>Settings</h3>
+<details class="dw-sec" id="dw-sec-settings" open><summary><h3>Settings</h3></summary>
 <form name="spinuptracer_settings" method="POST" action="/update.php" target="progressFrame">
 <input type="hidden" name="#file" value="spinuptracer/spinuptracer.cfg">
 <input type="hidden" name="#command" value="/usr/local/emhttp/plugins/spinuptracer/scripts/rc.spinuptracer">
@@ -123,6 +133,7 @@ Where history is stored. Leave empty to use appdata/spinuptracer on the SSD pool
 </dl>
 <input type="submit" name="#apply" value="Apply"><input type="button" value="Done" onclick="done()">
 </form>
+</details>
 
 <script src="/plugins/spinuptracer/include/timeline.js?v=<?=@filemtime('/usr/local/emhttp/plugins/spinuptracer/include/timeline.js')?>"></script>
 <script>
@@ -133,7 +144,28 @@ function E(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return 
 var ST_TZ=<?=json_encode($var['timeZone'] ?? date_default_timezone_get())?>;
 function F(t){return t?new Date(t*1000).toLocaleString([],{timeZone:ST_TZ,month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}):'-'}
 function tag(s){return s?'<span class="dw-tag">'+E(s)+'</span>':''}
+var KIND={
+  'user-share':'The program went through a user share (/mnt/user/...).',
+  'direct':'The program used the disk itself (/mnt/disk1/...), not a user share.',
+  'write-back':'The program wrote the data earlier. The system kept it in memory and wrote it to the disk later, which woke it.',
+  'kernel':'Only the system itself used the disk, for example for file system housekeeping. No program was seen.',
+  'no-io':'The disk woke up without a read or write being seen. The named program started just before, so it is a guess.',
+  'no-io/unknown':'The disk woke up without a read or write being seen, and no program stood out.',
+  'unattributed':'Nothing is known about the cause: tracing was off or paused, or the record is from before tracing.'};
+KIND.fuse=KIND['user-share'];
+function kindTag(k){return k?'<span class="dw-tag"'+(KIND[k]?' style="cursor:help" title="'+E(KIND[k])+'"':'')+'>'+E(k)+'</span>':''}
 function mut(s){return '<span class="dw-mut">'+s+'</span>'}
+
+// Which sections are folded away is remembered in this browser.
+var closed=[]; try{closed=JSON.parse(localStorage.getItem('spinuptracer.closed'))||[]}catch(e){}
+document.querySelectorAll('details.dw-sec').forEach(function(x){
+  if(closed.indexOf(x.id)>=0) x.open=false;
+  x.addEventListener('toggle',function(){
+    var ids=[]; document.querySelectorAll('details.dw-sec').forEach(function(y){if(!y.open) ids.push(y.id)});
+    try{localStorage.setItem('spinuptracer.closed',JSON.stringify(ids))}catch(e){}
+    if(x.id==='dw-sec-pool') ioRestart();
+  });
+});
 
 function call(path,params,method){
   var q='path='+encodeURIComponent(path);
@@ -188,7 +220,7 @@ function clientHtml(c,wid){
   if(c.read_kb) bits.push('R '+E(c.read_kb)+' KB');
   if(c.write_kb) bits.push('W '+E(c.write_kb)+' KB');
   var via=c.via||(c.kernel?'kernel':'');
-  return E(c.proc||'?')+(c.remote?' '+mut((/^ssh /.test(c.remote)?'(':'for ')+E(c.remote)+(/^ssh /.test(c.remote)?')':'')):'')+tag(c.container)+(via?tag(via):'')+'<br>'+mut(E(c.cmd||'')+(c.cmd?' ':'')+opsStr(c.ops)+(bits.length?' ['+bits.join(', ')+']':''))
+  return E(c.proc||'?')+(c.remote?' '+mut((/^ssh /.test(c.remote)?'(':'for ')+E(c.remote)+(/^ssh /.test(c.remote)?')':'')):'')+tag(c.container)+kindTag(via)+'<br>'+mut(E(c.cmd||'')+(c.cmd?' ':'')+opsStr(c.ops)+(bits.length?' ['+bits.join(', ')+']':''))
     +(c.parents&&c.parents.length?'<br>'+mut('started by '+chain(c.parents,wid)):'');
 }
 function who(x){
@@ -230,19 +262,54 @@ function wakeRow(x){
 var tlHours=24;
 try{var sv=parseInt(localStorage.getItem('spinuptracer.tl.hours'),10); if(sv===24||sv===72||sv===168) tlHours=sv}catch(e){}
 function timelineHtml(tl){return SpinupTimeline.rowsHtml(tl,ST_TZ)}
+// A cause opens to its latest wake-up in full: complete command lines, every parent, the files.
+var openCauses={}, wakeCache={}, lastCauses={};
+function causeKey(x){return [x.kind,x.who,x.first].join('|')}
+function procHtml(name,ctr,cmd,parents){
+  return '<div><b>'+E(name||'?')+'</b>'+tag(ctr)+(cmd?'<br><span class="dw-path">'+E(cmd)+'</span>':'')
+    +(parents&&parents.length?'<br>'+mut('started by, nearest first:')+'<ol>'+parents.map(function(p){return '<li class="dw-path">'+E(p)+'</li>'}).join('')+'</ol>':'')+'</div>';
+}
+function causeDetail(x){
+  var w=wakeCache[x.example.id];
+  if(!w) return mut('loading...');
+  if(w.error) return '<span class="red-text">'+E(w.error)+'</span>';
+  var a=w.attribution||{}, list=(a.clients||[]).concat(a.dirtiers||[]), f=(a.files||[]).filter(function(i){return i.path||i.name});
+  return (KIND[x.kind]?mut(E(x.kind)+': '+E(KIND[x.kind]))+'<br>':'')+mut('Latest example: '+F(w.t)+', '+E(w.disk))+(a.summary?'<br>'+E(a.summary):'')
+    +'<div class="dw-detail">'+(list.length?list.slice(0,10).map(function(p){return procHtml(p.proc,p.container,p.cmd,p.parents)}).join('')
+      :(a.execs||[]).slice(0,10).map(function(e){return procHtml(e.exe,e.container,'',e.parents)}).join('')||mut('No program was recorded for this wake-up.'))
+    +(f.length?mut('files:')+f.slice(0,20).map(function(i){return '<br><span class="dw-path">'+E(i.path||i.name)+'</span>'+tag(i.rw)}).join(''):'')+'</div>';
+}
+function loadCause(x){
+  var id=x.example.id; if(wakeCache[id]&&!wakeCache[id].error) return;
+  call('/api/wakes/'+id,{verbose:1}).then(function(w){wakeCache[id]=w},function(e){wakeCache[id]={error:e.message}}).then(renderCauses);
+}
+function renderCauses(c){
+  if(c) lastCauses=c;
+  document.getElementById('dw-causes').innerHTML=causesHtml(lastCauses);
+  if(c) (c.culprits||[]).forEach(function(x){if(openCauses[causeKey(x)]) loadCause(x)});
+}
+document.getElementById('dw-causes').addEventListener('click',function(ev){
+  var b=ev.target.closest&&ev.target.closest('button.dw-more'); if(!b) return;
+  var n=+b.getAttribute('data-cause'), x=(lastCauses.culprits||[])[n]; if(!x) return;
+  var k=causeKey(x); if(openCauses[k]) delete openCauses[k]; else{openCauses[k]=true;loadCause(x)}
+  renderCauses();
+  var nb=document.querySelector('#dw-causes button[data-cause="'+n+'"]'); if(nb) nb.focus();
+});
 function causesHtml(c){
-  var rows=(c.culprits||[]).map(function(x){
+  var rows=(c.culprits||[]).map(function(x,n){
+    var open=!!openCauses[causeKey(x)], can=x.example&&x.example.id;
     var disks=Object.keys(x.per_disk||{}).sort().map(function(k){return E(k)+' &times;'+E(x.per_disk[k])}).join(', ');
     var hrs=(x.hours||[]).map(function(n,h){return [h,n]}).filter(function(p){return p[1]>0}).sort(function(a,b){return b[1]-a[1]||a[0]-b[0]}).slice(0,3)
-      .map(function(p){return ('0'+p[0]).slice(-2)+':00 ('+p[1]+'&times;)'}).join(', ');
+      .map(function(p){return ('0'+p[0]).slice(-2)+'–'+('0'+(p[0]+1)).slice(-2)+'h ('+p[1]+'&times;)'}).join(', ');
     var rem=(x.remotes&&x.remotes.length)?'<br>'+mut(E(x.remotes.join(', '))):'';
-    return '<tr title="'+E(x.example&&x.example.summary||'')+'"><td>'+E(x.count)+'<td>'+E(x.who)+rem+'<td>'+tag(x.kind)+'<td>'+disks+'<td>'+hrs+'<td>'+F(x.last);
+    return '<tr title="'+E(x.example&&x.example.summary||'')+'"><td>'+E(x.count)+'<td class="dw-path">'+E(x.who)+rem+(can?' <button type="button" class="dw-more" data-cause="'+n+'" aria-expanded="'+open+'">'+(open?'hide':'details')+'</button>':'')+'<td>'+kindTag(x.kind)+'<td>'+disks+'<td>'+hrs+'<td>'+F(x.last)+(open&&can?'<tr><td><td colspan=5>'+causeDetail(x):'');
   }).join('');
-  return '<tr><th>Wake-ups<th>Who<th>Kind<th>Disks<th>Busiest hours<th>Last seen</tr>'+(rows||'<tr><td colspan=6>'+mut('none in this period'));
+  return '<tr><th>Wake-ups<th>Who<th title="How the disk was reached. Point at an entry for its meaning.">Kind<th>Disks<th title="Hours of the day at which it happened most, to spot scheduled jobs. 03–04h (2×) = twice between 3 and 4 o\'clock.">Time of day<th>Last seen</tr>'+(rows||'<tr><td colspan=6>'+mut('none in this period'));
 }
 function jumpToWake(id){
   var row=document.getElementById('dw-wake-'+id);
   if(!row) return;   // older than the latest 40 wake-ups in the table; hovering the tick still shows it
+  row.closest('details').open=true;
   row.scrollIntoView({block:'center'});
   row.classList.add('dw-hl');
   setTimeout(function(){row.classList.remove('dw-hl')},2500);
@@ -255,11 +322,38 @@ sel.addEventListener('change',function(){
   load();
 });
 
+// ---- filter of the wake-up list. The daemon filters by disk; the text is looked up here in the latest 300 wake-ups.
+var fDisk=document.getElementById('dw-f-disk'), fText=document.getElementById('dw-f-text'), fTimer=null, WAKES=40;
+function needle(){return fText.value.trim().toLowerCase()}
+function wakesQuery(){var q={limit:needle()?300:WAKES}; if(fDisk.value) q.disk=fDisk.value; return q}
+function fDisks(names){
+  var have=[].slice.call(fDisk.options,1).map(function(o){return o.value});
+  if(have.join()===names.join()) return;
+  var keep=fDisk.value;
+  fDisk.innerHTML='<option value="">All disks</option>'+names.map(function(n){return '<option>'+E(n)+'</option>'}).join('');
+  fDisk.value=names.indexOf(keep)>=0?keep:'';
+}
+function fLoad(){
+  var q=wakesQuery(), id=JSON.stringify(q);
+  call('/api/wakes',q).then(function(w){if(JSON.stringify(wakesQuery())===id) renderWakes(w)},showErr);   // drop an answer to an older filter
+}
+fDisk.addEventListener('change',fLoad);
+fText.addEventListener('input',function(){clearTimeout(fTimer);fTimer=setTimeout(fLoad,300)});
+function matches(x,n){
+  return [x.disk,x.note,JSON.stringify(x.attribution||{})].join(' ').toLowerCase().indexOf(n)>=0;
+}
+
 function renderWakes(w){
   lastWakes=w;
+  var n=needle(), all=w.wakes||[];
+  if(n){
+    var hit=all.filter(function(x){return matches(x,n)});
+    document.getElementById('dw-f-note').textContent=hit.length+' of the latest '+all.length+' wake-ups match'+(hit.length>100?', showing 100':'');
+    w={wakes:hit.slice(0,100)};
+  }else document.getElementById('dw-f-note').textContent='';
   var on={}; (w.wakes||[]).forEach(function(x){if(expanded[x.id]) on[x.id]=true}); expanded=on;   // forget rows that left the list
   document.getElementById('dw-wakes').innerHTML='<tr><th>Time<th>Disk<th>Reads / writes<th>Who<th>File</tr>'
-    +((w.wakes||[]).map(wakeRow).join('')||'<tr><td colspan=5>'+mut('none yet'));
+    +((w.wakes||[]).map(wakeRow).join('')||'<tr><td colspan=5>'+mut(n||fDisk.value?'nothing matches the filter':'none yet'));
 }
 document.getElementById('dw-wakes').addEventListener('click',function(ev){
   var b=ev.target.closest&&ev.target.closest('button.dw-more'); if(!b) return;
@@ -273,6 +367,7 @@ function render(s,w,t,c,tl){
   var d=document;
   d.getElementById('dw-err').hidden=true;
   if(autoDiag){autoDiag=false;d.getElementById('dw-diag').hidden=true}   // it answers again
+  fDisks(Object.keys(s.disks||{}).sort(function(a,b){return a.localeCompare(b,'en',{numeric:true})}));
   d.getElementById('dw-fuse').hidden=s.fuse_tracepoints!==false;
   d.getElementById('dw-paused').textContent=s.paused?'(tracing paused until '+F(s.paused_until)+')':'';
   var h=Object.keys(s.disks||{}).sort().map(function(n){
@@ -287,7 +382,7 @@ function render(s,w,t,c,tl){
   d.getElementById('dw-cards').innerHTML=h;
   d.getElementById('dw-tl').innerHTML=timelineHtml(tl);
   SpinupTimeline.attach(d.getElementById('dw-tl'),tl,ST_TZ,{onWake:jumpToWake});
-  d.getElementById('dw-causes').innerHTML=causesHtml(c);
+  renderCauses(c);
   renderWakes(w);
   var st=t.stats||{}, disks=Object.keys(st).sort(function(a,b){return a.localeCompare(b,'en',{numeric:true})});   // disk2 before disk10
   var days=Object.keys(disks.reduce(function(m,k){Object.keys(st[k]).forEach(function(x){m[x]=1});return m},{})).sort().reverse();
@@ -305,33 +400,25 @@ function render(s,w,t,c,tl){
 
 function load(){
   if(busy) return; busy=true;
-  Promise.all([call('/api/state'),call('/api/wakes',{limit:40}),call('/api/stats',{days:7}),
+  Promise.all([call('/api/state'),call('/api/wakes',wakesQuery()),call('/api/stats',{days:7}),
     call('/api/culprits',{days:7,limit:10}),call('/api/timeline',{hours:tlHours})])
     .then(function(r){render(r[0],r[1],r[2],r[3],r[4])},showErr)
     .then(function(){busy=false});
 }
 // ---- SSD pool activity: the daemon measures it only while this keeps asking
-var ioTimer=null, io={hidden:false,paused:false};
-try{io.hidden=localStorage.getItem('spinuptracer.pool.hidden')==='1'}catch(e){}
-function ioShow(){
-  var d=document, h=d.getElementById('dw-pool-hide'), p=d.getElementById('dw-pool-pause');
-  d.getElementById('dw-pool-body').hidden=io.hidden;
-  h.textContent=io.hidden?'Show':'Hide'; h.setAttribute('aria-expanded',String(!io.hidden));
-  p.textContent=io.paused?'Continue':'Pause'; p.hidden=io.hidden;
-  d.getElementById('dw-pool-state').textContent=io.paused&&!io.hidden?'(paused)':'';
-}
-window.dwPool=function(what){
-  io[what]=!io[what];
-  if(what==='hidden') try{localStorage.setItem('spinuptracer.pool.hidden',io.hidden?'1':'0')}catch(e){}
-  ioShow();
-  if(ioTimer){clearTimeout(ioTimer);ioTimer=null}
-  ioTick();
+var ioTimer=null, ioPaused=false, poolSec=document.getElementById('dw-sec-pool');
+function ioRestart(){if(ioTimer){clearTimeout(ioTimer);ioTimer=null} ioTick()}
+window.dwPool=function(){
+  ioPaused=!ioPaused;
+  document.getElementById('dw-pool-pause').textContent=ioPaused?'Continue':'Pause';
+  document.getElementById('dw-pool-state').textContent=ioPaused?'(paused)':'';
+  ioRestart();
 };
 function rate(b){return b>=1e6?(b/1e6).toFixed(1)+' MB/s':b>=1e3?Math.round(b/1e3)+' KB/s':b>0?'<1 KB/s':'-'}
 function renderPool(p){
-  if(io.hidden||io.paused) return;   // an answer that was still on its way
+  if(ioPaused||!poolSec.open) return;   // an answer that was still on its way
   var d=document, devs=p.devices||[], procs=p.procs||[];
-  d.getElementById('dw-pool').hidden=!devs.length;
+  poolSec.hidden=!devs.length;
   d.getElementById('dw-pool-state').textContent=p.ready?'':'(measuring...)';
   d.getElementById('dw-pool-untraced').hidden=p.traced!==false;
   if(!p.ready) return;
@@ -343,7 +430,7 @@ function renderPool(p){
 }
 function ioTick(){
   ioTimer=null;
-  if(document.visibilityState!=='visible'||io.hidden||io.paused) return;   // not asked, not measured
+  if(document.visibilityState!=='visible'||ioPaused||!poolSec.open) return;   // not asked, not measured
   call('/api/pool-io').then(renderPool,function(){}).then(function(){   // load() already reports a daemon that is down
     if(!ioTimer) ioTimer=setTimeout(ioTick,4000)});
 }
@@ -356,7 +443,7 @@ document.addEventListener('visibilitychange',function(){
   if(document.visibilityState==='visible'){tick();ioTick()}
 });
 tick();
-if(io.hidden){ioShow();document.getElementById('dw-pool').hidden=false}   // hidden earlier, so there is a pool
+if(!poolSec.open) poolSec.hidden=false;   // folded earlier, so there is a pool
 ioTick();
 })();
 </script>

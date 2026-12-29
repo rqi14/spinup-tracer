@@ -190,3 +190,15 @@ func TestUnattributedListedAfterRealCauses(t *testing.T) {
 		t.Fatalf("order = %+v", got)
 	}
 }
+
+func TestNearestSkipsWrappers(t *testing.T) {
+	for want, parents := range map[string][]string{
+		"/bin/bash /x/scan.sh":   {"/bin/timeout 30 find /data", "nice -n 19 find /data", "/bin/bash /x/scan.sh", "crond"},
+		"/bin/timeout 30 find /": {"/bin/timeout 30 find /"},
+		"":                       nil,
+	} {
+		if got := nearest(parents); got != want {
+			t.Errorf("%q: got %q, want %q", parents, got, want)
+		}
+	}
+}

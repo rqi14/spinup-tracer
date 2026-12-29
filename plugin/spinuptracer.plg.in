@@ -23,7 +23,11 @@
 ##&name;
 ###&version;
 - Sleep share per day is a chart now, below the timeline. SSD pool activity moved below the hard disk sections.
-- SSD pool activity can be paused, to read it at leisure, and hidden. Nothing is measured meanwhile.
+- Every section can be folded away; the browser remembers it.
+- Top causes: "details" shows the latest example in full, with complete command lines, all parent programs and files. Helpers such as timeout or nice are no longer named as the starter; the script behind them is.
+- Top causes: explanations for "Kind" when you point at it, and "Busiest hours" is now "Time of day" with clearer values.
+- Recent wake-ups can be filtered by disk and searched by program, container or file.
+- SSD pool activity can be paused. While paused or folded away it is not measured.
 - Its list has a fixed height, so the rest of the page no longer moves up and down with it.
 
 ###2026.12.28

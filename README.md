@@ -78,11 +78,13 @@ The page shows:
 
 - one card per spinning disk (array disks and HDD pools): asleep or awake, since when, read and write counters;
 - a **Tracing** card: whether tracing is working, the tracing lag, and what the daemon itself costs: events per second, CPU use over the last 60 seconds (percent of one core), resident memory and events the kernel buffer dropped;
-- **SSD pool activity**: read and write speed of each device of the non-rotational pools, and which containers and processes are behind it, refreshed every 4 seconds. **Pause** freezes the list and **Hide** folds the section away (remembered in this browser). It is measured only while the page is open and visible and the section is neither paused nor hidden;
+- **SSD pool activity**: read and write speed of each device of the non-rotational pools, and which containers and processes are behind it, refreshed every 4 seconds. **Pause** freezes the list. It is measured only while the page is open and visible and the section is neither paused nor folded away;
 - a **Timeline**: one bar per disk for the last 24 hours, 3 days or 7 days, showing when it was awake, asleep or not observed (while the daemon was not running), with a tick for each wake-up. Hover a segment (or tap it on a touch screen) to see its start, end and duration, for example `Asleep · 2h 34m 51s`, `2026-12-19 14:05:12 → 16:40:03`; hover or tap a tick to see the wake-up;
-- **Top causes**: the recurring reasons the disks woke up in the last 7 days, with counts and the hours of day they happen at;
-- recent wake-ups with the responsible process, container or VM, and the files involved;
+- **Top causes**: the recurring reasons the disks woke up in the last 7 days, with counts and the hours of day they happen at. **details** shows the latest example in full: command lines, all parent programs and files;
+- recent wake-ups with the responsible process, container or VM, and the files involved. Filter them by disk, or search the latest 300 for a program, container or file;
 - **Sleep share per day**: for each disk, a bar per day for the part of the day it was asleep, with the number of wake-ups. Hover for the longest sleep.
+
+Click a heading to fold a section away; the browser remembers it.
 
 The plugin also adds a **dashboard tile** (Unraid 6.12 and later): per disk its state, a 24-hour awake/asleep bar, wake-ups today and the latest wake-up, refreshed every 30 seconds while the dashboard tab is visible. The gear opens the page. The tile can be turned off in the settings.
 

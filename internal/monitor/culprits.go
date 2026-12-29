@@ -51,9 +51,20 @@ func (c cause) label() string {
 	return s
 }
 
+// wrappers only run another program: naming them as the cause hides the script behind them.
+var wrappers = map[string]bool{"timeout": true, "nice": true, "ionice": true, "env": true, "nohup": true,
+	"setsid": true, "stdbuf": true, "chrt": true, "taskset": true}
+
+// nearest names the closest parent that says something about the cause.
 func nearest(parents []string) string {
 	if len(parents) == 0 {
 		return ""
+	}
+	for _, p := range parents {
+		cmd, _, _ := strings.Cut(p, " ")
+		if !wrappers[cmd[strings.LastIndexByte(cmd, '/')+1:]] {
+			return clip(p, 100)
+		}
 	}
 	return clip(parents[0], 100)
 }
