@@ -131,7 +131,7 @@ func TestArgvProbe(t *testing.T) {
 		t.Error(s.Active())
 	}
 	b, _ := os.ReadFile(dyn)
-	if got := string(b); !strings.HasPrefix(got, other+"-:spinuptracer/argv\n-:spinuptracer/fuse_queue\n-:spinuptracer/fuse_done\np:spinuptracer/argv start_thread n=+u0(%dx):u64 a0=+u0(+u8(%dx)):ustring a1=+u0(+u16(%dx)):ustring") {
+	if got := string(b); !strings.HasPrefix(got, other+"-:spinuptracer/argv\n-:spinuptracer/open\n-:spinuptracer/fuse_queue\n-:spinuptracer/fuse_done\np:spinuptracer/argv start_thread n=+u0(%dx):u64 a0=+u0(+u8(%dx)):ustring a1=+u0(+u16(%dx)):ustring") {
 		t.Errorf("%s", got) // others' probes must stay, and an old one of ours must go first
 	}
 	if got := probeGroup("spinup-tracer.2"); got != "spinup_tracer_2" {
@@ -166,6 +166,37 @@ func TestArgvProbe(t *testing.T) {
 	}
 	if _, ok := s.l.event(ev(1, "x")[:40], 1); ok {
 		t.Error("short event accepted")
+	}
+}
+
+func TestOpenProbe(t *testing.T) {
+	root := fakeTree(t, "block/block_bio_queue")
+	dyn := filepath.Join(root, "dynamic_events")
+	os.WriteFile(dyn, nil, 0o644)
+	dir := filepath.Join(root, "instances", "spinuptracer", "events", "spinuptracer", "open")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "format"), []byte(strings.NewReplacer("name: argv", "name: open", "1999", "1998", "u64 n;", "u64 x;", " a0;", " path;").Replace(argvFormat)), 0o644)
+	cfg := fakeCfg(root, 100)
+	cfg.Dirs = []string{"/mnt/disk1", `/mnt/a"b`, "/mnt/disk2"}
+	s, err := Open(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if got := readf(t, root, "events/spinuptracer/open/filter"); got != `path ~ "/mnt/disk1/*" || path ~ "/mnt/disk2/*"` {
+		t.Error(got)
+	}
+	ev := func(path string) []byte {
+		p := make([]byte, 48)
+		le.PutUint16(p, 1998)
+		le.PutUint32(p[24:], uint32(len(p))|uint32(len(path)+1)<<16)
+		return append(append(p, path...), 0)
+	}
+	if e, ok := s.l.event(ev("/mnt/disk1/a b"), 1); !ok || e.Kind != KindOpen || e.Name != "/mnt/disk1/a b" {
+		t.Errorf("%v %+v", ok, e)
+	}
+	if e, ok := s.l.event(ev("(fault)"), 1); ok {
+		t.Errorf("%+v", e)
 	}
 }
 

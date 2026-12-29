@@ -102,6 +102,9 @@ type ProcResolver struct {
 	readlink   func(string) (string, error)
 	readFile   func(string) ([]byte, error) // readProc; tests count calls
 	mounts     map[uint32]string            // see SetMounts
+	diskDirs   map[uint32]string            // see SetDirs
+	opens      []string                     // see NoteOpen
+	inos       map[inoKey]pathEnt
 	scans      budget
 	sshScans   budget
 }
@@ -115,6 +118,7 @@ func NewProcResolver(procRoot, dockerSock string) *ProcResolver {
 		nodes:    map[int]node{},
 		names:    map[string]string{},
 		paths:    map[pathKey]pathEnt{},
+		inos:     map[inoKey]pathEnt{},
 		dirs:     map[dirKey]pathEnt{},
 		ssh:      map[int]sshEnt{},
 		chains:   map[ancKey]ancEnt{},
@@ -777,7 +781,10 @@ func (r *ProcResolver) PathOf(serverTID int, dev uint32, ino uint64) string {
 	}
 	r.mu.Unlock()
 
-	p := r.ops.OpenFile(serverTID, dev, ino, r.mounts[dev])
+	p := r.openedPath(dev, ino)
+	if p == "" {
+		p = r.ops.OpenFile(serverTID, dev, ino, r.mounts[dev])
+	}
 
 	r.mu.Lock()
 	if len(r.paths) >= mapCap {

@@ -32,7 +32,7 @@ func helperMain() int {
 	noDir := errors.New("no data directory")
 	ops := attrib.NewProcResolver("/proc", dockerSock).LocalOps()
 	work := &helper.Work{
-		OpenFile: ops.OpenFile, ReadDir: ops.ReadDir, SSHAddr: ops.SSHAddr, DockerNames: ops.DockerNames,
+		OpenFile: ops.OpenFile, Inodes: ops.Inodes, ReadDir: ops.ReadDir, SSHAddr: ops.SSHAddr, DockerNames: ops.DockerNames,
 		SmbStatus: func() (string, error) { b, err := attrib.RunSmbStatus(); return string(b), err },
 		ProcIO:    func() [][3]int64 { return monitor.ReadProcIO("/proc") },
 		Cron:      func() []string { return monitor.ReadCron(monitor.CronFiles) },

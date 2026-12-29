@@ -1,6 +1,7 @@
 package trace
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 	"path"
@@ -198,6 +199,9 @@ func (l *layout) add(name, text string) error {
 			for i := range d.args {
 				get("a"+strconv.Itoa(i), &d.args[i])
 			}
+		case openEvent:
+			d.kind = KindOpen
+			get("path", &d.fname)
 		case queueEvent:
 			d.kind = kindFuseQueue
 			get("req", &d.unique)
@@ -396,6 +400,12 @@ func (l *layout) event(p []byte, ts uint64) (Event, bool) {
 			}
 		}
 		e.Args, e.ExecPID = string(b), e.TID
+	case KindOpen:
+		str, ok := dataLoc(p, d.fname)
+		if !ok || !bytes.HasPrefix(str, []byte("/")) { // the kernel could not read it
+			return Event{}, false
+		}
+		e.Name = string(str)
 	case KindXfsLookup:
 		str, ok := dataLoc(p, d.fname)
 		if !ok {

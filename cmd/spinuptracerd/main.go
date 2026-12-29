@@ -5,11 +5,13 @@ import (
 	"context"
 	"errors"
 	"log"
+	"maps"
 	"net"
 	"os"
 	"os/signal"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"syscall"
 	"time"
@@ -64,13 +66,14 @@ func workerMain() {
 		log.Fatalf("spinuptracer: reading the disk list: %v", err)
 	}
 	btrfs, mounts := first.Btrfs()
+	dirs := first.Dirs()
 
 	// Tracing is optional at runtime: without it the daemon still records sleep/wake state.
 	var sess *trace.Session
 	var err error
 	if devs := first.Devs(); len(devs) == 0 {
 		log.Print("spinuptracer: no tracked device numbers; state tracking only")
-	} else if s, err := trace.Open(trace.Config{Devs: devs, Btrfs: btrfs, Instance: instance()}); err != nil {
+	} else if s, err := trace.Open(trace.Config{Devs: devs, Btrfs: btrfs, Dirs: slices.Sorted(maps.Values(dirs)), Instance: instance()}); err != nil {
 		log.Printf("spinuptracer: tracing unavailable, state tracking only: %v", err)
 	} else {
 		sess = s
@@ -111,6 +114,7 @@ func workerMain() {
 	res := attrib.NewProcResolver("/proc", dockerSock)
 	res.UseOps(hc)
 	res.SetMounts(mounts)
+	res.SetDirs(dirs)
 	mon := monitor.New(monitor.Options{
 		DataDir:       os.Getenv("ST_DATA"),
 		DirtyLookback: time.Duration(lookback) * time.Second,

@@ -22,6 +22,9 @@
 <CHANGES>
 ##&name;
 ###&version;
+- Fixed: a file that was read in a moment while its disk was starting up was often listed by its inode number instead of its name. The path is now recorded when the file is opened.
+
+###2026.12.29x
 - New: "Ask an AI what to change" under Top causes. It puts the records and a question into one text that you can copy and paste into any AI chat. The plugin sends nothing by itself; look through the text before you paste it, it contains names of files, containers and computers.
 
 ###2026.12.29w

@@ -84,11 +84,14 @@ type pathFinder interface {
 	PathOf(serverTID int, dev uint32, ino uint64) string
 }
 
+type openNoter interface{ NoteOpen(path string) }
+
 // Correlator turns raw trace events into attributed Accesses. Not safe for concurrent use.
 type Correlator struct {
 	r       Resolver
 	pf      pathFinder // optional capability of r
 	df      dirFinder  // likewise
+	on      openNoter  // likewise
 	sends   map[key]send
 	servers map[int]*thread
 	srvComm map[string]bool      // comms of known server threads (new threads of the same pool are recognised)
@@ -114,6 +117,7 @@ func New(r Resolver) *Correlator {
 	}
 	c.pf, _ = r.(pathFinder)
 	c.df, _ = r.(dirFinder)
+	c.on, _ = r.(openNoter)
 	return c
 }
 
@@ -199,6 +203,10 @@ func (c *Correlator) Feed(ev trace.Event) (acc []Access, exec *ExecRec) {
 		return nil, &ExecRec{T: ev.T, Exe: ev.Exe, Proc: c.r.Lookup(pid, ev.Comm)}
 	case trace.KindArgs:
 		c.r.NoteArgs(ev.ExecPID, ev.Args)
+	case trace.KindOpen:
+		if c.on != nil {
+			c.on.NoteOpen(ev.Name)
+		}
 	case trace.KindFork:
 		c.r.NoteFork(ev.PPID, ev.ChildPID, ev.ChildComm)
 	case trace.KindBlock, trace.KindXfsRead, trace.KindXfsWrite, trace.KindXfsMeta, trace.KindXfsLookup:

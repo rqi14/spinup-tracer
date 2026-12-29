@@ -477,6 +477,19 @@ func (m *Monitor) Devs() []uint32 {
 	return out
 }
 
+// Dirs tells where the file systems on the tracked devices are mounted. Unraid names the directory after the disk.
+func (m *Monitor) Dirs() map[uint32]string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := map[uint32]string{}
+	for n, d := range m.disks {
+		for _, dev := range d.devs {
+			out[dev] = "/mnt/" + n
+		}
+	}
+	return out
+}
+
 // rebuildAsleepLocked recomputes the set read by DevAsleep and WriteWakes. Called only when some disk changes state.
 func (m *Monitor) rebuildAsleepLocked() {
 	set := map[uint32]bool{}

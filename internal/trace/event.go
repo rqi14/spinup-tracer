@@ -14,6 +14,7 @@ const (
 	KindExec                      // sched:sched_process_exec
 	KindFork                      // sched:sched_process_fork — also fires for new threads; emitted in the parent
 	KindArgs                      // our own probe — the arguments of a program that is about to start; comes right before its KindExec
+	KindOpen                      // our own probe — a file on a tracked disk is about to be opened under this full path
 	KindXfsLookup                 // xfs:xfs_lookup — a name looked up in a directory on a tracked device (dcache miss only)
 
 	kindFuseQueue // our own probes, see fusePair; never delivered
@@ -43,7 +44,7 @@ type Event struct {
 	PPID      int    // Fork: parent pid
 	ChildPID  int    // Fork: child pid (a tid when a thread was created)
 	ChildComm string // Fork: child comm
-	Name      string // XfsLookup: the name looked up; Ino is the directory's inode
+	Name      string // XfsLookup: the name looked up; Ino is the directory's inode. Open: the path
 }
 
 // MkDev builds the kernel-internal dev_t used in trace filters and Event.Dev.

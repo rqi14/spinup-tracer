@@ -21,6 +21,7 @@ func work() *Work {
 			}
 			return "/mnt/disk1/<\u00e9>\x01 \xff" + mount
 		},
+		Inodes:      func(p []string) []uint64 { return make([]uint64, len(p)) },
 		ReadDir:     func(tid int, dev uint32, mount string) string { return "/dir" },
 		SSHAddr:     func(pid, ppid int) string { return "192.0.2.9" },
 		DockerNames: func() map[string]string { return map[string]string{"a": "b"} },

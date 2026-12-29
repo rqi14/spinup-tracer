@@ -20,7 +20,8 @@ type Config struct {
 	Instance string   // default "spinuptracer"
 	Devs     []uint32 // kernel dev_t values (MkDev); required — an empty filter would trace every disk
 
-	Btrfs []Btrfs // btrfs file systems on Devs: their file events are generic kernel events with their own filters
+	Dirs  []string // where Devs are mounted: files opened below are reported with their path
+	Btrfs []Btrfs  // btrfs file systems on Devs: their file events are generic kernel events with their own filters
 
 	uptime  func() (float64, error) // test hook; default reads /proc/uptime
 	release string                  // test hook; default reads the kernel version
@@ -42,6 +43,7 @@ const (
 	bufferKB     = 4096 // kernel trace buffer per CPU
 	fillPercent  = 25
 	argvEvent    = "/argv" // see argvProbe
+	openEvent    = "/open" // see openProbe
 	queueEvent   = "/fuse_queue"
 	doneEvent    = "/fuse_done"
 	maxArgs      = 6
@@ -144,7 +146,7 @@ func Open(cfg Config) (*Session, error) {
 	if err := os.MkdirAll(s.inst, 0o755); err != nil {
 		return nil, err
 	}
-	if err := s.configure(cfg.Devs, cfg.Btrfs); err != nil {
+	if err := s.configure(cfg.Devs, cfg.Btrfs, cfg.Dirs); err != nil {
 		removeProbes(cfg.Root, s.group)
 		return nil, err
 	}
@@ -176,7 +178,7 @@ func (s *Session) read(rel string) (string, error) {
 	return string(b), err
 }
 
-func (s *Session) configure(devs []uint32, btrfs []Btrfs) error {
+func (s *Session) configure(devs []uint32, btrfs []Btrfs, dirs []string) error {
 	if err := s.write("tracing_on", "0"); err != nil {
 		return err
 	}
@@ -220,6 +222,10 @@ func (s *Session) configure(devs []uint32, btrfs []Btrfs) error {
 	root := filepath.Dir(filepath.Dir(s.inst))
 	removeProbes(root, s.group) // left by an unclean exit; adding to them would report everything twice
 	probes := []string{argvProbe(s.group)}
+	if f := openFilter(dirs); f != "" {
+		probes = append(probes, openProbe(s.group))
+		filters[s.group+openEvent] = f
+	}
 	if s.pair != nil {
 		probes = append(probes, "p:"+s.group+queueEvent+" fuse_dev_queue_req req=%si:u64", "p:"+s.group+doneEvent+" fuse_request_end req=%di:u64")
 	}
@@ -576,6 +582,24 @@ func argvProbe(group string) string {
 	return b.String()
 }
 
+// openProbe defines an event for every file that is opened, with the path the program (for a user share: shfs) gave. The
+// other events have only inode numbers, and a file that was read in a few milliseconds is closed again by the time the
+// buffers are read, so /proc cannot name it any more. do_filp_open(dfd, name, op): the string is in the kernel already.
+func openProbe(group string) string {
+	return "p:" + group + openEvent + " do_filp_open path=+0(+0(%si)):string"
+}
+
+// openFilter keeps only files below dirs, where the tracked disks are mounted: the kernel drops all others at once.
+func openFilter(dirs []string) string {
+	var p []string
+	for _, d := range dirs {
+		if strings.HasPrefix(d, "/") && !strings.ContainsAny(d, "\"'\\*?[") {
+			p = append(p, `path ~ "`+d+`/*"`)
+		}
+	}
+	return strings.Join(p, " || ")
+}
+
 // probeGroup turns the name of an instance into one that is allowed for events, which all instances share.
 func probeGroup(instance string) string {
 	return strings.Map(func(c rune) rune {
@@ -598,7 +622,7 @@ func editProbes(root, line string) error {
 }
 
 func removeProbes(root, group string) { // an error only says that there was none
-	for _, e := range []string{argvEvent, queueEvent, doneEvent} {
+	for _, e := range []string{argvEvent, openEvent, queueEvent, doneEvent} {
 		_ = editProbes(root, "-:"+group+e)
 	}
 }

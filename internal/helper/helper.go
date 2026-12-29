@@ -1,6 +1,7 @@
 // Package helper splits the daemon in two. The helper keeps root and does a few fixed things, listed in request; the
 // worker does everything else without root. They talk over a socket pair that nobody else can reach. The helper trusts
-// nothing the worker sends: a request names an operation and numbers, never a command or a file to open.
+// nothing the worker sends: a request names an operation and numbers, never a command or a file to
+// read or write. Only "inodes" takes paths, and answers with nothing but the inode numbers of files used just before.
 package helper
 
 import (
@@ -28,14 +29,15 @@ var callTimeout = 10 * time.Second
 var stateTimeout = 60 * time.Second
 
 type request struct {
-	ID    uint64 `json:"id"`
-	Op    string `json:"op"`
-	Tid   int    `json:"tid,omitempty"`
-	PPid  int    `json:"ppid,omitempty"`
-	Dev   uint32 `json:"dev,omitempty"`
-	Ino   uint64 `json:"ino,omitempty"`
-	Mount string `json:"mount,omitempty"` // only compared with paths
-	State []byte `json:"state,omitempty"` // the history to save
+	ID    uint64   `json:"id"`
+	Op    string   `json:"op"`
+	Tid   int      `json:"tid,omitempty"`
+	PPid  int      `json:"ppid,omitempty"`
+	Dev   uint32   `json:"dev,omitempty"`
+	Ino   uint64   `json:"ino,omitempty"`
+	Mount string   `json:"mount,omitempty"` // only compared with paths
+	Paths []string `json:"paths,omitempty"`
+	State []byte   `json:"state,omitempty"` // the history to save
 }
 
 type reply struct {
@@ -44,6 +46,7 @@ type reply struct {
 	Text  string            `json:"text,omitempty"`
 	Lines []string          `json:"lines,omitempty"`
 	Names map[string]string `json:"names,omitempty"`
+	Inos  []uint64          `json:"inos,omitempty"`
 	IO    [][3]int64        `json:"io,omitempty"` // pid, bytes read, bytes written
 	State []byte            `json:"state,omitempty"`
 }
@@ -51,6 +54,7 @@ type reply struct {
 // Work is what the helper can do. Every field must be set.
 type Work struct {
 	OpenFile    func(tid int, dev uint32, ino uint64, mount string) string
+	Inodes      func(paths []string) []uint64
 	ReadDir     func(tid int, dev uint32, mount string) string
 	SSHAddr     func(pid, ppid int) string
 	DockerNames func() map[string]string
@@ -72,6 +76,8 @@ func (w *Work) do(q *request) (r reply) {
 	switch q.Op {
 	case "file":
 		r.Text = w.OpenFile(q.Tid, q.Dev, q.Ino, q.Mount)
+	case "inodes":
+		r.Inos = w.Inodes(q.Paths)
 	case "dir":
 		r.Text = w.ReadDir(q.Tid, q.Dev, q.Mount)
 	case "ssh":
@@ -276,6 +282,11 @@ func (c *Client) callFor(limit time.Duration, q request) (reply, error) {
 func (c *Client) OpenFile(tid int, dev uint32, ino uint64, mount string) string {
 	r, _ := c.call(request{Op: "file", Tid: tid, Dev: dev, Ino: ino, Mount: mount})
 	return r.Text
+}
+
+func (c *Client) Inodes(paths []string) []uint64 {
+	r, _ := c.call(request{Op: "inodes", Paths: paths})
+	return r.Inos
 }
 
 func (c *Client) ReadDir(tid int, dev uint32, mount string) string {
