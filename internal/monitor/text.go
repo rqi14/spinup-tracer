@@ -109,7 +109,11 @@ func detail(w Wake) string {
 		if i == 5 {
 			break
 		}
-		line("file: %s (%s, %d)", firstNonEmpty(f.Path, f.Name, "inode "+f.Ino), f.RW, f.N)
+		p := f.Path
+		if p == "" && f.Name != "" {
+			p = "…/" + f.Name // the folder is not known
+		}
+		line("file: %s (%s, %d)", firstNonEmpty(p, "inode "+f.Ino), f.RW, f.N)
 	}
 	for i, d := range at.Dirtiers {
 		if i == 5 {

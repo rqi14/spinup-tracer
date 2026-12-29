@@ -3,6 +3,7 @@ package monitor
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -611,5 +612,28 @@ func TestOldRecordsAreMaskedOnLoad(t *testing.T) {
 		if !strings.Contains(s, keep) {
 			t.Errorf("lost %s in %s", keep, s)
 		}
+	}
+}
+
+// A listed folder is shown although no file was read, and every name looked up in one folder is kept.
+// (Accesses of one process within 0.1 s are folded into the first.)
+func TestFilesKeepFoldersAndNames(t *testing.T) {
+	e := newEnv(t, "")
+	e.asleepAll()
+	t0 := e.c.t
+	for i, a := range []attrib.Access{{Path: "/mnt/disk1/media"}, {Ino: 7, Name: "a"}, {Ino: 7, Name: "b", Path: "/mnt/disk1/media"}, {}} {
+		a.T, a.Dev, a.Disk, a.Meta, a.Via, a.Proc = t0+1+float64(i)/5, dev(9, 1), true, true, "direct", attrib.Proc{Comm: "find"}
+		e.m.OnAccess(a)
+	}
+	e.c.t = t0 + 6
+	e.m.Observe(map[string]Counters{"disk1": {108, 50}, "parity": {10, 10}, "disk2": {5, 5}}, st("awake", "asleep", "asleep"))
+	var at Attribution
+	must(t, json.Unmarshal(e.m.wakes[0].Attribution, &at))
+	got := ""
+	for _, f := range at.Files {
+		got += fmt.Sprintf("%s|%s|%s|%d ", f.Path, f.Name, f.Ino, f.N)
+	}
+	if want := "/mnt/disk1/media|||2 |a|0x7|1 |b|0x7|1 "; got != want {
+		t.Errorf("files = %q, want %q", got, want)
 	}
 }

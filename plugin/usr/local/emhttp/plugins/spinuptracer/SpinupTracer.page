@@ -363,12 +363,47 @@ function who(x){
   if(x.legacy) return mut('imported from the old log, no attribution recorded');
   return mut('not captured');
 }
+// Paths on the disk (or a user share) written in the recorded command lines. Words with spaces cannot be told apart.
+function cmdPaths(x){
+  var a=x.attribution||{}, out=[], pre=['/mnt/'+x.disk+'/','/mnt/user/','/mnt/user0/'];
+  (a.clients||[]).concat(a.dirtiers||[]).forEach(function(c){
+    String(c.cmd||'').split(/[\s'"=]+/).forEach(function(w){
+      if(pre.some(function(p){return w.indexOf(p)===0})&&w.length<150&&out.indexOf(w)<0) out.push(w)});
+  });
+  return out;
+}
+// A looked-up name is recorded without its folder. Find it in the recorded paths and commands: '' unless there is one answer.
+function fullPath(name,texts){
+  var hit=[];
+  texts.forEach(function(s){
+    for(var i=s.indexOf('/'+name);i>=0;i=s.indexOf('/'+name,i+1)){
+      var end=i+1+name.length, from=s.lastIndexOf('/mnt/',i), dir=s.slice(from,i);
+      if(from<0||!/^$|[\s'"\/;]/.test(s.charAt(end))||/['"]/.test(dir)) continue;
+      if(/\s/.test(dir)&&!/['"]/.test(s.charAt(from-1))) continue;   // two words, not one path with a space
+      if(hit.indexOf(s.slice(from,end))<0) hit.push(s.slice(from,end));
+    }
+  });
+  return hit.length===1?hit[0]:'';
+}
+// What was touched, best first: [{text, tag}].
+function fileList(x){
+  var a=x.attribution||{}, t=a.trigger||{}, fs=a.files||[], cmd=cmdPaths(x), out=[], texts=[];
+  function add(text,tg){if(!out.some(function(o){return o.text===text})) out.push({text:text,tag:tg||''})}
+  fs.concat(t).forEach(function(i){if(i.path) texts.push(i.path)});
+  (a.clients||[]).concat(a.dirtiers||[]).forEach(function(c){texts.push(String(c.cmd||'')); (c.parents||[]).forEach(function(p){texts.push(String(p))})});
+  function full(name){return fullPath(name,texts)||'\u2026/'+name}
+  if(t.name) add(full(t.name),t.write?'W':'R');
+  if(t.path) add(t.path,t.write?'W':'R');
+  fs.forEach(function(i){if(i.path||i.name) add(i.path||full(i.name),i.rw)});
+  out=out.filter(function(o){return !out.some(function(q){return q.text.indexOf(o.text+'/')===0})});   // a folder on the way to a file
+  if(!out.length) cmd.forEach(function(p){add(p,'in the command')});
+  if(!out.length) (fs.length?fs:a.inodes||[]).forEach(function(i){if(i.ino) add('inode '+i.ino,i.rw)});   // a.inodes: old-format record
+  return out;
+}
+function fileHtml(f){return '<span class="dw-path">'+E(f.text)+'</span>'+(f.tag?tag(f.tag):'')}
 function files(x){
-  var a=x.attribution||{};
-  var f=(a.files||[]).slice(0,3).map(function(i){
-    return '<span class="dw-path">'+(i.path?E(i.path):i.name?E(i.name):i.ino?'inode '+E(i.ino):'')+'</span>'+(i.rw?tag(i.rw):'')});
-  if(!f.length) f=(a.inodes||[]).slice(0,3).map(function(i){return 'inode '+E(i.ino)});   // old-format record
-  return f.join('<br>');
+  var f=fileList(x);
+  return f.slice(0,6).map(fileHtml).join('<br>')+(f.length>6?'<br>'+mut('+'+(f.length-6)+' more'):'');
 }
 // One line per wake-up, opened by its arrow; "Expand all rows" shows every row in full.
 var ALL=500, wView={all:false,view:'short'};   // ALL = the most the daemon hands out at once
@@ -391,7 +426,7 @@ function brief(x){
   return !x.paused&&a.summary?E(a.summary):!x.paused&&c?E(c.proc||'?')+tag(c.container):who(x);
 }
 function wakeRow(x){
-  var a=x.attribution||{}, b=a.block_kb, open=wView.all||expanded[x.id]===true, f=(a.files||[])[0]||{}, more=(a.files||[]).length-1, name=f.path||f.name||'';
+  var a=x.attribution||{}, b=a.block_kb, open=wView.all||expanded[x.id]===true, f=open?[]:fileList(x), more=f.length-1, name=more<0?'':f[0].text;
   var rw=x.reads==null?'-':E(x.reads)+' / '+E(x.writes);
   var arrow=wView.all?'':'<button type="button" class="dw-more" data-wake="'+E(x.id)+'" aria-expanded="'+open+'" aria-label="Details of '+E(x.disk+' '+F(x.t))+'">'+arrowOf(open)+'</button>'+F(x.t);
   var head='<tr id="dw-wake-'+E(x.id)+'"'+(open?'':' class="dw-one"')+'><td>'+(arrow||F(x.t))+'<td>'+E(x.disk)+'<td>'+rw;
@@ -426,11 +461,11 @@ function causeDetail(x){
   var w=wakeCache[x.example.id];
   if(!w) return mut('loading...');
   if(w.error) return '<span class="red-text">'+E(w.error)+'</span>';
-  var a=w.attribution||{}, list=(a.clients||[]).concat(a.dirtiers||[]), f=(a.files||[]).filter(function(i){return i.path||i.name});
+  var a=w.attribution||{}, list=(a.clients||[]).concat(a.dirtiers||[]), f=fileList(w);
   return (KIND[x.kind]?mut(E(x.kind)+': '+E(KIND[x.kind]))+'<br>':'')+mut('Latest example: '+F(w.t)+', '+E(w.disk))+(a.summary?'<br>'+E(a.summary):'')
     +'<div class="dw-detail">'+(list.length?list.slice(0,10).map(function(p){return procHtml(p.proc,p.container,p.cmd,p.parents)}).join('')
       :(a.execs||[]).slice(0,10).map(function(e){return procHtml(e.exe,e.container,'',e.parents)}).join('')||mut('No program was recorded for this wake-up.'))
-    +(f.length?mut('files:')+f.slice(0,20).map(function(i){return '<br><span class="dw-path">'+E(i.path||i.name)+'</span>'+tag(i.rw)}).join(''):'')+'</div>';
+    +(f.length?mut('files:')+f.slice(0,20).map(function(i){return '<br>'+fileHtml(i)}).join(''):'')+'</div>';
 }
 function loadCause(x){
   var id=x.example.id; if(wakeCache[id]&&!wakeCache[id].error) return;

@@ -43,7 +43,7 @@ type File struct {
 	Dev  string `json:"dev"`
 	Ino  string `json:"ino,omitempty"` // hex string: inode numbers can exceed 2^53, which JavaScript cannot hold
 	Path string `json:"path,omitempty"`
-	Name string `json:"name,omitempty"` // only when there is no path: the file name looked up
+	Name string `json:"name,omitempty"` // a name that was looked up; the directory it is in is only known by its inode
 	RW   string `json:"rw"`
 	N    int    `json:"n"`
 }
@@ -226,45 +226,43 @@ func (m *Monitor) attribute(d *disk, flip, floor float64) *Attribution {
 		t := in[0]
 		at.Trigger = &t
 		at.Clients = groupClients(in, at.Trigger)
-		type fk struct {
-			dev  uint32
-			ino  uint64
-			rw   string
-			name string
-		}
-		files, order := map[fk]*File{}, []*File{}
-		for _, a := range in {
-			if a.Write {
-				at.BlockKB["W"] += a.Bytes / 1024
-			} else {
-				at.BlockKB["R"] += a.Bytes / 1024
-			}
-			if a.Ino == 0 && a.Name == "" {
-				continue
-			}
-			rw := "R"
-			if a.Write {
-				rw = "W"
-			}
-			k := fk{a.Dev, a.Ino, rw, ""}
-			if a.Ino == 0 {
-				k.name = a.Name // lookups carry no inode: one entry per name
-			}
+		files, order := map[File]*File{}, []*File{}
+		add := func(k File, a attrib.Access, p string) {
 			f := files[k]
 			if f == nil {
-				f = &File{Dev: devString(a.Dev), RW: rw}
-				if a.Ino != 0 {
-					f.Ino = fmt.Sprintf("0x%x", a.Ino)
-				}
+				f = &File{Dev: k.Dev, Ino: k.Ino, Name: k.Name, RW: k.RW}
 				files[k] = f
 				order = append(order, f)
 			}
 			f.N += max(a.N, 1)
 			if f.Path == "" {
-				f.Path = a.Path
+				f.Path = p
 			}
-			if f.Name == "" && a.Path == "" {
-				f.Name = a.Name
+		}
+		for _, a := range in {
+			k := File{Dev: devString(a.Dev), RW: "R"}
+			if a.Write {
+				at.BlockKB["W"] += a.Bytes / 1024
+				k.RW = "W"
+			} else {
+				at.BlockKB["R"] += a.Bytes / 1024
+			}
+			dir := k // the directory being read; with a name it is an entry of its own, as the name need not be in it
+			dir.Path = a.Path
+			if a.Ino != 0 {
+				k.Ino = fmt.Sprintf("0x%x", a.Ino) // with a name: the inode of the directory that has the name
+			}
+			k.Name = a.Name
+			switch {
+			case a.Name != "":
+				add(k, a, "")
+				if a.Path != "" {
+					add(dir, a, a.Path)
+				}
+			case a.Ino != 0:
+				add(k, a, a.Path)
+			case a.Path != "":
+				add(dir, a, a.Path)
 			}
 		}
 		sort.SliceStable(order, func(i, j int) bool { return order[i].N > order[j].N })

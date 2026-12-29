@@ -50,7 +50,7 @@ Spinup Tracer creates its own tracefs instance and listens to a handful of kerne
 - For directory and metadata access the name being looked up is recorded when the kernel had to read it from disk.
 - When the process behind a wake-up is Samba (`smbd`), the user and machine are looked up with `smbstatus -p` once, while the wake-up record is finalized (never per event), so the record says `smbd for alice@laptop (192.0.2.7)`.
 - A wake-up with no I/O at all lists the non-noise programs that were started around it.
-- File paths are resolved only from files already open (looked up at the moment a sleeping disk is first touched, while the request is still waiting for the spin-up). The daemon never walks a disk to turn an inode number into a name; if there is no open file, the page shows the inode number.
+- File paths are resolved only from files already open (looked up at the moment a sleeping disk is first touched, while the request is still waiting for the spin-up). The daemon never walks a disk to turn an inode number into a name; if there is no open file, the page shows the name that was looked up (as `…/name` when its folder is not known), a path from the recorded command, or the inode number.
 
 [DESIGN.md](DESIGN.md) has the full correlation rules, the retention limits and the reasoning behind them.
 
@@ -193,7 +193,7 @@ The Tracing card shows the daemon's own cost on your hardware: CPU over the last
 - No special handling for LUKS.
 - NFS clients are not identified: nfsd is a kernel thread and carries no client, so a remote NFS user shows up as the server-side thread. SMB clients are named (see How it works) when `smbstatus` can map the session.
 - Some kernel-internal metadata I/O has no user process behind it, so a wake-up can be attributed to a kernel thread with nothing to link it to.
-- Path names are best-effort: they exist only when the file was open in the FUSE server at the time. Otherwise you get an inode number.
+- Path names are best-effort: they exist only when the file was open in the FUSE server at the time. Otherwise you get only a name (`…/name`), a path from the command line, or an inode number.
 - No translations, no CI yet.
 - Tracing is on continuously (except while paused); arming it only while a disk is asleep is not implemented.
 
