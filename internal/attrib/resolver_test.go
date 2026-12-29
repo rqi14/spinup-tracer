@@ -40,7 +40,7 @@ func TestResolverContainerVMKernel(t *testing.T) {
 	fakeProc(t, root, 102, 1, "/usr/bin/qemu", "qemu", "0::/machine/qemu-2-Ubuntu.libvirt-qemu\n", 0)
 	fakeProc(t, root, 103, 1, "", "kworker/u8:2", "0::/\n", pfKthread)
 	fakeProc(t, root, 106, 2, "", "nfsd", "0::/\n", pfKthread) // works for a network client
-	fakeProc(t, root, 104, 1, "", "zombie", "0::/\n", 0) // empty cmdline but not a kernel thread
+	fakeProc(t, root, 104, 1, "", "zombie", "0::/\n", 0)       // empty cmdline but not a kernel thread
 	fakeProc(t, root, 105, 1, "/bin/x", "x", "0::/\n", 0)
 
 	r := NewProcResolver(root, filepath.Join(root, "no-docker.sock"))
