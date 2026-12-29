@@ -72,37 +72,3 @@ func TestTimelineWakesInsideAndOutsideTheWindow(t *testing.T) {
 		t.Errorf("wakes = %+v", got.Wakes)
 	}
 }
-
-func TestTimelineShowsIdleStretches(t *testing.T) {
-	e := newEnv(t, t.TempDir())
-	io := int64(0)
-	at := func(t float64, st string, used bool) {
-		e.c.t = t
-		if used {
-			io++
-		}
-		e.m.Observe(map[string]Counters{"disk1": {Reads: io}}, map[string]string{"disk1": st})
-	}
-	at(1000, "awake", false)
-	at(1002, "awake", false)
-	at(1010, "awake", true)
-	at(1012, "awake", false)
-	at(1100, "awake", true) // a short pause is not idle
-	at(1102, "awake", false)
-	at(2000, "awake", true)
-	at(2002, "awake", false)
-	at(4000, "asleep", false)
-	at(5000, "asleep", true)
-	at(5002, "awake", false)
-	at(5004, "awake", false)
-	must(t, e.m.Save())
-	e.c.t = 6000 // still idle now
-	got := Timeline(e.m.transitions, nil, e.m.idlesLocked(6000), []string{"disk1"}, 6000, 1).Disks["disk1"].Segments
-	want := []Segment{{2400, 4000, "idle"}, {4000, 5002, "asleep"}, {5002, 5004, "awake"}, {5004, 6000, "idle"}}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("segments = %+v", got)
-	}
-	if want := []Idle{{"disk1", 1100, 2000}, {"disk1", 2000, 4000}}; !reflect.DeepEqual(e.m.idles, want) {
-		t.Errorf("idles = %+v", e.m.idles)
-	}
-}

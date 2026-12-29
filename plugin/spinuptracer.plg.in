@@ -22,7 +22,7 @@
 <CHANGES>
 ##&name;
 ###&version;
-- The timeline shows when a disk was awake but not used (light orange). Recorded from this version on; earlier times stay plain orange.
+- The timeline shows how busy an awake disk was: the paler, the less it was used. Point at it to see the time and how busy the disk was then. Array disks only, recorded from this version on; earlier times are plain orange.
 - Sleep share per day is a chart now, below the timeline. SSD pool activity moved below the hard disk sections.
 - Every section can be folded away; the browser remembers it.
 - Top causes: click an entry to see the latest example in full, with complete command lines, all parent programs and files. Helpers such as timeout or nice are no longer named as the starter; the script behind them is.

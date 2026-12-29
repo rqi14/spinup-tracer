@@ -5,7 +5,7 @@ import "sort"
 type Segment struct {
 	T0    float64 `json:"t0"`
 	T1    float64 `json:"t1"`
-	State string  `json:"state"` // "awake" | "idle" (awake, but not used) | "asleep" | "unknown"
+	State string  `json:"state"` // "awake" | "asleep" | "unknown"
 }
 
 type TimelineWake struct {
@@ -17,6 +17,14 @@ type TimelineWake struct {
 type DiskTimeline struct {
 	Segments []Segment      `json:"segments"`
 	Wakes    []TimelineWake `json:"wakes"`
+	Busy     *TimelineBusy  `json:"busy,omitempty"` // absent when nothing is known, e.g. for pool disks
+}
+
+// TimelineBusy says how much of the awake time the disk was read or written, per step.
+type TimelineBusy struct {
+	From float64 `json:"from"`
+	Step int     `json:"step"` // seconds
+	Pct  []int   `json:"pct"`  // 0..100, -1 = asleep or not known
 }
 
 type TimelineResult struct {
@@ -29,7 +37,7 @@ type TimelineResult struct {
 // transitions. Time the daemon did not observe is "unknown", never guessed: before the first known
 // transition, and the gap between the last time a previous run saw the disk (GapFrom) and the baseline
 // record of the next run (the same rule ComputeStats uses).
-func Timeline(trs []Transition, wakes []Wake, idles []Idle, names []string, now float64, hours int) TimelineResult {
+func Timeline(trs []Transition, wakes []Wake, busy map[string]*BusyLog, names []string, now float64, hours int) TimelineResult {
 	from := now - float64(hours)*3600
 	res := TimelineResult{From: from, To: now, Disks: map[string]DiskTimeline{}}
 	for _, name := range names {
@@ -75,9 +83,17 @@ func Timeline(trs []Transition, wakes []Wake, idles []Idle, names []string, now 
 				put(end, list[i+1].T, "unknown")
 			}
 		}
-		dt := DiskTimeline{Segments: splitIdle(segs, idles, name), Wakes: []TimelineWake{}}
+		dt := DiskTimeline{Segments: segs, Wakes: []TimelineWake{}}
 		if dt.Segments == nil {
 			dt.Segments = []Segment{}
+		}
+		if l := busy[name]; l != nil {
+			first := int64(from) / busyStep
+			b := &TimelineBusy{From: float64(first * busyStep), Step: busyStep}
+			for s := first; s <= int64(now)/busyStep; s++ {
+				b.Pct = append(b.Pct, l.at(s))
+			}
+			dt.Busy = b
 		}
 		for _, w := range wakes {
 			if w.Disk == name && w.T >= from && w.T <= now {
@@ -87,29 +103,4 @@ func Timeline(trs []Transition, wakes []Wake, idles []Idle, names []string, now 
 		res.Disks[name] = dt
 	}
 	return res
-}
-
-// splitIdle cuts the idle stretches of one disk (oldest first, not overlapping) out of its awake segments.
-func splitIdle(segs []Segment, idles []Idle, name string) []Segment {
-	var out []Segment
-	for _, s := range segs {
-		if s.State == "awake" {
-			for _, i := range idles {
-				t0, t1 := max(i.T0, s.T0), min(i.T1, s.T1)
-				if i.Disk != name || t1 <= t0 {
-					continue
-				}
-				if t0 > s.T0 {
-					out = append(out, Segment{s.T0, t0, "awake"})
-				}
-				out = append(out, Segment{t0, t1, "idle"})
-				s.T0 = t1
-			}
-			if s.T0 >= s.T1 {
-				continue
-			}
-		}
-		out = append(out, s)
-	}
-	return out
 }

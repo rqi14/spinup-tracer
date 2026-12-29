@@ -27,8 +27,6 @@ const (
 	maxWakes       = 5000
 	maxTransitions = 40000
 	maxNotes       = 500
-	maxIdles       = 20000
-	idleMin        = 300 // seconds without a read or write before an awake disk counts as idle
 	ringSeconds    = 180 // how long Access/ExecRec stay in memory (covers window + dirty look-back + defer)
 	maxAccesses    = 100000
 	saveEvery      = 3600
@@ -72,13 +70,6 @@ type Transition struct {
 	Base    bool    `json:"base,omitempty"`
 	GapFrom float64 `json:"gap_from,omitempty"`
 	Legacy  bool    `json:"legacy,omitempty"`
-}
-
-// Idle is a stretch of at least idleMin seconds in which an awake disk was neither read nor written.
-type Idle struct {
-	Disk string  `json:"disk"`
-	T0   float64 `json:"t0"`
-	T1   float64 `json:"t1"`
 }
 
 type Note struct {
@@ -157,7 +148,9 @@ type disk struct {
 	firstAct, lastAct float64
 	asleepAt          float64 // when this process saw the disk go to sleep; 0 = unknown (e.g. it was already asleep at start)
 	pendR, pendW      int64
-	idleFrom          float64 // last read or write seen while awake, or when watching began; 0 = asleep or no counters
+
+	// How busy the disk was in the current 5 minutes, see busy.go: counted up to busyMark.
+	busyMark, busySecs, awakeSecs float64
 }
 
 type Monitor struct {
@@ -171,7 +164,7 @@ type Monitor struct {
 	transitions []Transition
 	wakes       []Wake
 	notes       []Note
-	idles       []Idle // finished stretches; the running ones come from idlesLocked
+	busy        map[string]*BusyLog // by disk name
 	wakeSeq     int
 	lastSeen    float64
 	pend        map[int]float64 // wake id -> time at which its attribution is finalized
@@ -230,7 +223,7 @@ func New(o Options) *Monitor {
 	if o.Clock == nil {
 		o.Clock = func() float64 { return float64(time.Now().UnixNano()) / 1e9 }
 	}
-	m := &Monitor{o: o, loc: time.Local, disks: map[string]*disk{}, pend: map[int]float64{}, floors: map[int]float64{},
+	m := &Monitor{o: o, loc: time.Local, disks: map[string]*disk{}, busy: map[string]*BusyLog{}, pend: map[int]float64{}, floors: map[int]float64{},
 		iniBuf: make([]byte, 0, 8192), mdBuf: make([]byte, 0, 4096)}
 	m.started = o.Clock()
 	m.lastSave = m.started
@@ -635,20 +628,18 @@ func (m *Monitor) Observe(counters map[string]Counters, states map[string]string
 	}()
 	for _, name := range m.order {
 		d := m.disks[name]
+		m.busyUpTo(d, now)
 		if c, ok := counters[name]; ok {
 			if d.hasCtr && c != d.ctr {
-				m.endIdle(d, now)
 				if d.firstAct == 0 || now-d.lastAct > 20 {
 					d.firstAct, d.pendR, d.pendW = now, 0, 0
 				}
 				d.lastAct = now
+				d.busySecs += sampleSecs
 				d.pendR += max(0, c.Reads-d.ctr.Reads)
 				d.pendW += max(0, c.Writes-d.ctr.Writes)
 			}
 			d.ctr, d.hasCtr = c, true
-			if d.idleFrom == 0 && d.state == "awake" {
-				d.idleFrom = now
-			}
 		}
 		st := states[name]
 		if st == "" || st == d.state {
@@ -658,7 +649,6 @@ func (m *Monitor) Observe(counters map[string]Counters, states map[string]string
 		d.state, d.since = st, now
 		flipped = true
 		if st == "asleep" {
-			m.endIdle(d, now)
 			// Whatever happened before the spin-down belongs to the previous awake period, not to the next wake.
 			d.asleepAt = 0
 			if prev != "" {
@@ -689,29 +679,6 @@ func (m *Monitor) Observe(counters map[string]Counters, states map[string]string
 			m.recordWake(d, now)
 		}
 	}
-}
-
-// endIdle closes the idle stretch of d, if there was one.
-func (m *Monitor) endIdle(d *disk, now float64) {
-	if d.idleFrom != 0 && now-d.idleFrom >= idleMin {
-		m.idles = append(m.idles, Idle{d.name, d.idleFrom, now})
-		m.dirty = true
-		if len(m.idles) > maxIdles {
-			m.idles = append([]Idle(nil), m.idles[1000:]...)
-		}
-	}
-	d.idleFrom = 0
-}
-
-// idlesLocked returns a copy of all idle stretches, including those still running.
-func (m *Monitor) idlesLocked(now float64) []Idle {
-	l := append([]Idle(nil), m.idles...)
-	for _, n := range m.order {
-		if d := m.disks[n]; d.idleFrom != 0 && now-d.idleFrom >= idleMin {
-			l = append(l, Idle{n, d.idleFrom, now})
-		}
-	}
-	return l
 }
 
 func (m *Monitor) recordWake(d *disk, now float64) {
@@ -786,13 +753,13 @@ func (m *Monitor) addNote(n Note) {
 // ---------------------------------------------------------------- persistence
 
 type stateFile struct {
-	Transitions []Transition `json:"transitions"`
-	Wakes       []Wake       `json:"wakes"`
-	Notes       []Note       `json:"notes"`
-	Idles       []Idle       `json:"idles,omitempty"`
-	WakeSeq     int          `json:"wake_seq"`
-	LastSeen    float64      `json:"last_seen"`
-	Masked      bool         `json:"masked"` // written by a version that masks passwords
+	Transitions []Transition        `json:"transitions"`
+	Wakes       []Wake              `json:"wakes"`
+	Notes       []Note              `json:"notes"`
+	Busy        map[string]*BusyLog `json:"busy,omitempty"`
+	WakeSeq     int                 `json:"wake_seq"`
+	LastSeen    float64             `json:"last_seen"`
+	Masked      bool                `json:"masked"` // written by a version that masks passwords
 }
 
 func (m *Monitor) load() {
@@ -811,7 +778,7 @@ func (m *Monitor) load() {
 	if fi, err := os.Lstat(p); err == nil && fi.Mode().Perm()&0o077 != 0 {
 		m.dirty, m.lastSave = true, 0 // written by a version before 2026.12.26b, readable by others: replace it on the next tick
 	}
-	m.transitions, m.wakes, m.notes, m.idles, m.wakeSeq = s.Transitions, s.Wakes, s.Notes, s.Idles, s.WakeSeq
+	m.transitions, m.wakes, m.notes, m.wakeSeq = s.Transitions, s.Wakes, s.Notes, s.WakeSeq
 	for i := range m.wakes {
 		w := &m.wakes[i]
 		m.wakeSeq = max(m.wakeSeq, w.ID)
@@ -821,6 +788,11 @@ func (m *Monitor) load() {
 		if b, ok := maskAttribution(w.Attribution); ok { // recorded before masking existed
 			w.Attribution = b
 			m.dirty, m.lastSave = true, 0
+		}
+	}
+	for n, l := range s.Busy {
+		if l != nil && len(l.Pct) <= busyKeep {
+			m.busy[n] = l
 		}
 	}
 	m.lastSeen = s.LastSeen
@@ -878,7 +850,7 @@ func (m *Monitor) Save() error {
 	m.mu.Lock()
 	now := m.clock()
 	m.lastSave, m.dirty = now, false
-	b, err := json.Marshal(stateFile{m.transitions, m.wakes, m.notes, m.idlesLocked(now), m.wakeSeq, now, true})
+	b, err := json.Marshal(stateFile{m.transitions, m.wakes, m.notes, m.busyLocked(now), m.wakeSeq, now, true})
 	m.mu.Unlock()
 	if err != nil {
 		return err

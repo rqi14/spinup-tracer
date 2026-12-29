@@ -13,7 +13,6 @@ var css=
 '.stl-bar{position:relative;height:22px;border:1px solid rgba(128,128,128,.45);border-radius:3px;overflow:hidden;touch-action:manipulation}'+
 '.stl-bar.stl-thin{height:10px}'+
 '.stl-seg{position:absolute;top:0;bottom:0;min-width:1px;background:currentColor}'+
-'.stl-seg-idle{opacity:.4}'+
 '.stl-seg-unknown{color:transparent;background:repeating-linear-gradient(45deg,rgba(128,128,128,.5) 0 3px,transparent 3px 6px)}'+
 '.stl-tick{position:absolute;top:0;bottom:0;width:3px;margin-left:-1px;background:currentColor}'+
 '.stl-live>*{pointer-events:none}'+
@@ -64,7 +63,7 @@ function tzOff(sec,tz){
 // Unix seconds of the most recent midnight in tz.
 function dayStart(now,tz){var off=tzOff(now,tz);return Math.floor((now+off)/86400)*86400-off}
 
-var LABEL={asleep:'Asleep',awake:'Awake',idle:'Idle (awake, not used)',unknown:'Not observed'};
+var LABEL={asleep:'Asleep',awake:'Awake',unknown:'Not observed'};
 // "2026-12-19 14:05:12 \u2192 16:40:03": the end carries its date only when it is on another day than the start.
 function rangeText(t0,t1,tz){
   var a=parts(t0,tz), b=parts(t1,tz);
@@ -74,14 +73,36 @@ function rangeText(t0,t1,tz){
 function segLines(g,tz){return [(LABEL[g.state]||g.state)+' \u00b7 '+durLong(g.t1-g.t0),rangeText(g.t0,g.t1,tz)]}
 function tickLines(w,tz){var p=parts(w.t,tz);return ['Wake-up #'+w.id,p.date+' '+p.time].concat(w.summary?[clip(w.summary,160)]:[])}
 
+// How busy the disk was at time t: 0..100, or -1 when that is not known.
+function busyAt(b,t){var v=b&&t>=b.from?b.pct[Math.floor((t-b.from)/b.step)]:-1;return v==null?-1:v}
+// The busier, the stronger the colour: a mask over an awake segment, blending from one value to the next.
+// Not known = full colour. A bar gets at most about 300 values, more would be narrower than a pixel.
+function busyMask(b,g,span){
+  if(!b) return '';
+  var k=Math.max(1,Math.ceil(span/b.step/300)), w=k*b.step, out=[], last=null, held=null;
+  for(var t=Math.floor(g.t0/w)*w;t<g.t1;t+=w){
+    var sum=0,n=0;
+    for(var j=0;j<k;j++){var v=busyAt(b,t+j*b.step+1); if(v>=0){sum+=v;n++}}
+    var a=n?(.25+.75*Math.sqrt(sum/n/100)).toFixed(2):'1.00', p='rgba(0,0,0,'+a+') '+((Math.min(Math.max(t+w/2,g.t0),g.t1)-g.t0)/(g.t1-g.t0)*100).toFixed(2)+'%';
+    if(a===last){held=p;continue}
+    if(held){out.push(held);held=null}
+    out.push(p); last=a;
+  }
+  if(held) out.push(held);
+  if(!out.length) return '';
+  if(out.length<2) out.push(out[0]);
+  var m='linear-gradient(to right,'+out.join(',')+')';
+  return ';-webkit-mask-image:'+m+';mask-image:'+m;
+}
+
 // The bar of one disk: segments and wake ticks positioned in percent of [from,to].
 // Children keep a native title as a fallback for when attach() was not called.
 function barHtml(dk,from,to,tz,thin,name){
   var span=to-from;
   if(!(span>0)) return '';
   var segs=(dk.segments||[]).map(function(g){
-    var cls=g.state==='asleep'?'green-text':g.state==='awake'?'orange-text':g.state==='idle'?'orange-text stl-seg-idle':'stl-seg-unknown';
-    return '<i class="stl-seg '+cls+'" style="left:'+((g.t0-from)/span*100).toFixed(4)+'%;width:'+((g.t1-g.t0)/span*100).toFixed(4)+'%" title="'+esc(segLines(g,tz).join('\n'))+'"></i>';
+    var cls=g.state==='asleep'?'green-text':g.state==='awake'?'orange-text':'stl-seg-unknown';
+    return '<i class="stl-seg '+cls+'" style="left:'+((g.t0-from)/span*100).toFixed(4)+'%;width:'+((g.t1-g.t0)/span*100).toFixed(4)+'%'+(g.state==='awake'?busyMask(dk.busy,g,span):'')+'" title="'+esc(segLines(g,tz).join('\n'))+'"></i>';
   }).join('');
   var ticks=(dk.wakes||[]).map(function(w){
     return '<a class="stl-tick red-text" style="left:'+((w.t-from)/span*100).toFixed(4)+'%" title="'+esc(tickLines(w,tz).join('\n'))+'"></a>';
@@ -128,7 +149,16 @@ function hit(dk,from,to,x,width){
   }
   return thin||wide;
 }
-function hitLines(h,tz){return h.kind==='tick'?tickLines(h.w,tz):segLines(h.g,tz)}
+// t = the time under the pointer; optional.
+function hitLines(h,tz,t,busy){
+  if(h.kind==='tick') return tickLines(h.w,tz);
+  var l=segLines(h.g,tz);
+  if(t){
+    var p=parts(Math.min(Math.max(t,h.g.t0),h.g.t1),tz), v=h.g.state==='awake'?busyAt(busy,t):-1;
+    l.push('At '+p.date.slice(5)+' '+p.time.slice(0,5)+(v>=0?': busy '+(v?v+'% of the time':'0%, not used'):''));
+  }
+  return l;
+}
 
 // ---- interaction
 var tip=null;
@@ -155,7 +185,8 @@ function barData(root,ev){
   var dk=(root._stl.tl.disks||{})[bar.getAttribute('data-disk')];
   if(!dk) return null;
   var r=bar.getBoundingClientRect(), x=ev.clientX-r.left;
-  return {bar:bar,dk:dk,x:x,h:hit(dk,root._stl.tl.from,root._stl.tl.to,x,r.width),tz:root._stl.tz};
+  var tl=root._stl.tl;
+  return {bar:bar,x:x,h:hit(dk,tl.from,tl.to,x,r.width),tz:root._stl.tz,t:tl.from+x/r.width*(tl.to-tl.from),busy:dk.busy};
 }
 function onMove(root,ev){
   if(ev.pointerType==='touch') return;   // touch has no hover; taps are handled by click
@@ -163,7 +194,7 @@ function onMove(root,ev){
   if(!d||!d.h){hideTip();return}
   cursorEl(d.bar).style.left=Math.round(d.x)+'px';
   cursorEl(d.bar).style.display='block';
-  showTip(hitLines(d.h,d.tz),ev.clientX,ev.clientY);
+  showTip(hitLines(d.h,d.tz,d.t,d.busy),ev.clientX,ev.clientY);
 }
 function onOut(root,ev){
   var to=ev.relatedTarget;
@@ -175,7 +206,7 @@ function onClick(root,ev){
   var d=barData(root,ev);
   if(!d||!d.h){hideTip();return}
   if(d.h.kind==='tick'&&root._stl.opts.onWake){hideTip();root._stl.opts.onWake(d.h.w.id);return}
-  showTip(hitLines(d.h,d.tz),ev.clientX,ev.clientY);
+  showTip(hitLines(d.h,d.tz,d.t,d.busy),ev.clientX,ev.clientY);
 }
 // Bind the interaction to a container whose innerHTML was produced by rowsHtml/barHtml. Call it again after every
 // re-render with the fresh data; the listeners are bound only once. opts.onWake(id) is called when a tick is tapped.

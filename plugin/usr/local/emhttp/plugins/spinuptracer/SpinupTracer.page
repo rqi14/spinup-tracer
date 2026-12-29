@@ -96,7 +96,7 @@ Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoin
 <option value="72">3 days</option>
 <option value="168">7 days</option>
 </select>
-<span class="dw-mut">green = asleep, orange = awake, light orange = awake but unused, hatched = not observed, red tick = wake-up</span></h3></summary>
+<span class="dw-mut">green = asleep, orange = awake (the paler, the less it was used), hatched = not observed, red tick = wake-up</span></h3></summary>
 <div id="dw-tl"></div>
 </details>
 
