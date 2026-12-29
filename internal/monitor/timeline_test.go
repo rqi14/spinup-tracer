@@ -72,3 +72,20 @@ func TestTimelineWakesInsideAndOutsideTheWindow(t *testing.T) {
 		t.Errorf("wakes = %+v", got.Wakes)
 	}
 }
+
+func TestTimelineBridgesAShortRestart(t *testing.T) {
+	for _, c := range []struct {
+		back float64
+		to   string
+		want []Segment
+	}{
+		{3002, "awake", []Segment{{1000, 4000, "awake"}}},
+		{3002, "asleep", []Segment{{1000, 3000, "awake"}, {3000, 3002, "unknown"}, {3002, 4000, "asleep"}}},
+		{3016, "awake", []Segment{{1000, 3000, "awake"}, {3000, 3016, "unknown"}, {3016, 4000, "awake"}}},
+	} {
+		trs := []Transition{{T: 1000, Disk: "d", To: "awake", Base: true}, {T: c.back, Disk: "d", To: c.to, Base: true, GapFrom: 3000}}
+		if got := segs(t, trs, nil, 4000, 1).Segments[1:]; !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%v %s: %+v", c.back, c.to, got)
+		}
+	}
+}

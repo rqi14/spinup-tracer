@@ -33,10 +33,14 @@ type TimelineResult struct {
 	Disks map[string]DiskTimeline `json:"disks"`
 }
 
+// restartSecs: a restart (update, changed settings) takes a second or two. A disk that is in the same state before and
+// after such a short gap was in it all along: it cannot stop and start again, or be started and stopped, that fast.
+const restartSecs = 15
+
 // Timeline builds, per disk, the awake/asleep/unknown segments of the last `hours` hours from the stored
 // transitions. Time the daemon did not observe is "unknown", never guessed: before the first known
 // transition, and the gap between the last time a previous run saw the disk (GapFrom) and the baseline
-// record of the next run (the same rule ComputeStats uses).
+// record of the next run (the same rule ComputeStats uses), unless it is as short as a restart.
 func Timeline(trs []Transition, wakes []Wake, busy map[string]*BusyLog, names []string, now float64, hours int) TimelineResult {
 	from := now - float64(hours)*3600
 	res := TimelineResult{From: from, To: now, Disks: map[string]DiskTimeline{}}
@@ -76,6 +80,9 @@ func Timeline(trs []Transition, wakes []Wake, busy map[string]*BusyLog, names []
 						gf = tr.T
 					}
 					end = min(max(gf, tr.T), nx.T)
+					if nx.To == tr.To && nx.T-end <= restartSecs {
+						end = nx.T
+					}
 				}
 			}
 			put(tr.T, end, tr.To)
