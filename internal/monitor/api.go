@@ -245,7 +245,13 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, string, []byte) {
 			return fail(400, "unknown disk %q", disk)
 		}
 		cs := m.Causes(days, disk, limit, expected)
-		return out(cs, func() string { return m.textCulprits(cs.Culprits) + ifs(strings.Join(cs.Never, " "), "set to never spin down, so not counted: ") })
+		return out(cs, func() string {
+			txt := m.textCulprits(cs.Culprits)
+			if len(cs.Never) > 0 {
+				txt += "set to never spin down, so not counted: " + strings.Join(cs.Never, " ") + "\n"
+			}
+			return txt
+		})
 	case p == "/api/timeline":
 		hours, err := intParam(q, "hours", 24, 1, 720)
 		if err != nil {
