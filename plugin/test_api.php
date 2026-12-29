@@ -56,6 +56,7 @@ t('path array', st_validate('GET', ['/api/state'], [])['code'] === 400);
 t('DELETE', target('DELETE', '/api/state') === 'ERR405');
 
 t('culprits', target('GET', '/api/culprits', ['days' => '30', 'disk' => 'disk1', 'limit' => '100', 'expected' => '1', 'format' => 'text']) === '/api/culprits?format=text&days=30&disk=disk1&limit=100&expected=1');
+t('advice', target('GET', '/api/advice', ['format' => 'text']) === '/api/advice?format=text');
 t('culprits limit 101', target('GET', '/api/culprits', ['limit' => '101']) === 'ERR400');
 t('culprits days 91', target('GET', '/api/culprits', ['days' => '91']) === 'ERR400');
 t('culprits expected 2', target('GET', '/api/culprits', ['expected' => '2']) === 'ERR400');

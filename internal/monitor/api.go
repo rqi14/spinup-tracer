@@ -140,7 +140,7 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, string, []byte) {
 	var want string
 	switch {
 	case p == "/api/state", p == "/api/wakes", strings.HasPrefix(p, "/api/wakes/"), p == "/api/stats", p == "/api/notes",
-		p == "/api/culprits", p == "/api/timeline", p == "/api/pool-io":
+		p == "/api/culprits", p == "/api/advice", p == "/api/timeline", p == "/api/pool-io":
 		want = "GET"
 	case p == "/api/pause", p == "/api/resume", p == "/api/note":
 		want = "POST"
@@ -251,6 +251,21 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, string, []byte) {
 				txt += "set to never spin down, so not counted: " + strings.Join(cs.Never, " ") + "\n"
 			}
 			return txt
+		})
+	case p == "/api/advice":
+		as := m.Advise()
+		return out(as, func() string {
+			var b strings.Builder
+			if as.Days < float64(as.Need) {
+				putf(&b, "Suggestions about jobs need %d days of records; there are %.1f so far.\n", as.Need, as.Days)
+			}
+			for _, a := range as.Advice {
+				putf(&b, "- %s\n  %s\n", a.Text, a.How)
+			}
+			if len(as.Advice) == 0 {
+				b.WriteString("no suggestions\n")
+			}
+			return b.String()
 		})
 	case p == "/api/timeline":
 		hours, err := intParam(q, "hours", 24, 1, 720)

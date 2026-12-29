@@ -198,7 +198,11 @@ type Monitor struct {
 	usage       usageRing
 	pool        poolIO
 	uses        useBook
-	dataDirErr  error
+
+	adviceMu   sync.Mutex // guards the next two
+	advice     AdviceList
+	adviceAt   float64
+	dataDirErr error
 
 	traceOK     bool
 	traceLag    float64

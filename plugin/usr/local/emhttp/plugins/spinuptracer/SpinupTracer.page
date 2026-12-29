@@ -68,6 +68,8 @@ table.dw-t :is(th,td):first-child{padding-left:10px}
 #dw-causes th:nth-child(6){width:12.5em}
 :is(#dw-wakes,#dw-causes) td{overflow-wrap:anywhere;white-space:normal}
 select#dw-tl-range,select#dw-c-range{width:auto;min-width:8em;max-width:22em;display:inline-block;color:inherit}
+#dw-advice{margin:0 10px}
+#dw-advice p{margin:0 0 1rem;max-width:110ch}
 .dw-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:8px 0}
 .dw-bar label{white-space:nowrap}
 input#dw-f-text{width:26em;max-width:100%;margin:0;padding:4px 8px;color:inherit;background:transparent;border:1px solid rgba(128,128,128,.5);border-radius:4px}
@@ -163,6 +165,10 @@ Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoin
 </select></h3></summary>
 <p class="dw-mut" id="dw-causes-note"></p>
 <table class="dw-t" id="dw-causes"></table>
+</details>
+
+<details class="dw-sec" id="dw-sec-advice" open><summary><h3>Suggestions <span class="dw-mut">experimental; from the last 14 days</span></h3></summary>
+<div id="dw-advice"></div>
 </details>
 
 <details class="dw-sec" id="dw-sec-pool" open hidden><summary><h3>SSD pool activity
@@ -532,6 +538,32 @@ function causesHtml(c){
   }).join('');
   return '<tr><th title="How long disks were awake because of it, all disks added up. This includes the spin-down delay after each use; it is not the time spent reading and writing.">Kept awake<th>Who<th>Wake-ups<th title="Awake time per disk">Disks<th title="Hours of the day at which it woke disks most, to spot scheduled jobs. 03–04h (2×) = twice between 3 and 4 o\'clock.">Wakes at<th>Last wake-up</tr>'+(rows||'<tr><td colspan=6>'+mut('none in this period'));
 }
+// Suggestions: read once per visit, they change slowly. A hidden one stays hidden in this browser.
+var hidden=[]; try{hidden=JSON.parse(localStorage.getItem('spinuptracer.hidden'))||[]}catch(e){}
+var advice=null;
+// Folded away it is not asked for, and so not worked out.
+function loadAdvice(){
+  if(advice||!document.getElementById('dw-sec-advice').open) return;
+  call('/api/advice').then(renderAdvice,function(e){document.getElementById('dw-advice').innerHTML='<p>'+mut('Not available: '+E(e.message||e))+'</p>'});
+}
+document.getElementById('dw-sec-advice').addEventListener('toggle',loadAdvice);
+function renderAdvice(a){
+  if(a) advice=a;
+  var l=advice.advice.filter(function(x){return hidden.indexOf(x.id)<0});
+  var early=advice.recorded_days<advice.needed_days
+    ?'Suggestions about jobs that could run together or later need '+advice.needed_days+' days of records; there '+(advice.recorded_days<1?'is less than one':'are '+Math.floor(advice.recorded_days))+' so far.'
+    :l.length?'':'Nothing to suggest.';
+  document.getElementById('dw-advice').innerHTML=l.map(function(x){
+    return '<p>'+E(x.text)+'<br>'+mut(E(x.how))+' <button type="button" class="dw-more dw-link" data-hide="'+E(x.id)+'">Hide</button></p>'}).join('')
+    +(early?'<p>'+mut(early)+'</p>':'')
+    +(l.length?'<p>'+mut('These are only pointed out, nothing is changed. One of them is wrong or useless? ')+'<a href="https://github.com/rqi14/spinup-tracer/issues" target="_blank" rel="noopener">Tell us</a></p>':'');
+}
+document.getElementById('dw-advice').addEventListener('click',function(ev){
+  var b=ev.target.closest('[data-hide]'); if(!b) return;
+  hidden.push(b.getAttribute('data-hide')); hidden=hidden.slice(-50);
+  try{localStorage.setItem('spinuptracer.hidden',JSON.stringify(hidden))}catch(e){}
+  renderAdvice();
+});
 function jumpToWake(id,again){
   var row=document.getElementById('dw-wake-'+id);
   if(!row&&again) return;   // older than the latest 500; hovering the tick still shows it
@@ -737,6 +769,7 @@ document.addEventListener('visibilitychange',function(){
 if(!poolSec.open) poolSec.hidden=false;   // folded earlier, so there is a pool
 try{
   if(FIRST){render(FIRST[0],FIRST[1],FIRST[2],FIRST[3],FIRST[4]); if(FIRST[5]) renderPool(FIRST[5])}
+  loadAdvice();
 }finally{document.documentElement.classList.remove('dw-wait')}
 if(FIRST&&uiKey()==='<?=$st_m[1] . '-' . $st_m[2] . '-' . $st_m[3] . '-' . $st_m[4]?>') timer=setTimeout(tick,15000); else{uiSave();tick()}
 ioTimer=setTimeout(ioTick,FIRST?2500:0);

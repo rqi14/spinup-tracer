@@ -104,6 +104,15 @@ kernel write-back) the process that dirtied the disk.
   access, but one that repeats an access of the last half second is skipped: no allocation, 20 ns in the benchmark. Kept for 90 days in `state.json` (`uses`, `uses_from`).
 - Pause only switches tracing off (`tracing_on=0`); it always expires by itself (max 720 min). State sampling continues.
 
+## Suggestions (`internal/monitor/advice.go`, experimental)
+
+- Only pointed out, never applied: the plugin does not change the settings or files of others.
+- A job is a program whose uses begin within the same 10 minutes of the day on at least 3 days, more than chance explains (Poisson, below 2 % after the correction for trying every window).
+- The disks of a job are the ones it was recorded to use in at least half of its runs, not the ones it woke: a disk that was awake already wakes for nobody, but would have to be awake if the job ran at another time.
+- What a change saves is a replay: the recorded uses with the job moved, counting a wake-up whenever a disk is used after its spin-down delay has passed, over all disks. For `wait` the job moves to the first moment at which other programs hold all its disks awake, or by 20 hours. The test `TestAdviceComesTrue` checks the numbers against a second, separate model with a clock.
+- A disk is left out when the replay without a change does not come near the wake-ups that were really seen.
+- Nothing runs in the background: it is worked out when the page or the command line asks, at most every 10 minutes.
+
 ## Power
 
 The point of the tool is to let disks sleep; it must not cost noticeable power itself.

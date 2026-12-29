@@ -13,10 +13,16 @@ Usage:
   spinuptracer wakes [-n 20] [--since 24h] [--disk disk1] [-v] [--json]
   spinuptracer wake <id> [-v] [--json]
   spinuptracer culprits [--days 7] [--disk disk1] [--json]
+  spinuptracer advice [--json]
   spinuptracer timeline [--hours 24] [--disk disk1] [--json]
   spinuptracer stats [--days 7] [--json]
   spinuptracer pause <minutes> | resume | note <minutes> <text...>
+  spinuptracer wait <disk>... [--any] [--max 20h]
   spinuptracer help
+
+wait (experimental): put it at the start of a script that is not urgent. It returns when something else has woken the disk, so that the
+script does not have to. With several disks it waits until all of them are awake, with --any until one is. After --max
+(90m, 20h, 2d) it returns anyway, and at once when the daemon does not run: the script is delayed, never skipped.
 
 Text is the default output; --json prints the raw API JSON.
 
@@ -59,7 +65,7 @@ help | -h | --help)
 	usage
 	exit 0
 	;;
-state | stats | wakes | wake | culprits | timeline)
+state | stats | wakes | wake | culprits | advice | timeline)
 	id=
 	if [ "$cmd" = wake ]; then
 		[ $# -ge 1 ] || die "usage: spinuptracer wake <id> [-v] [--json]" 64
@@ -84,6 +90,41 @@ state | stats | wakes | wake | culprits | timeline)
 	path=/api/$cmd
 	[ "$cmd" = wake ] && path=/api/wakes/$id
 	call GET "$path" "${args[@]}"
+	;;
+wait)
+	disks=() any=0 max=20h
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--any) any=1 ;;
+		--max) need_value "$@"; max=$2; shift ;;
+		-*) die "unknown option: $1 (see: spinuptracer help)" 64 ;;
+		*) disks+=("$1") ;;
+		esac
+		shift
+	done
+	[ ${#disks[@]} -gt 0 ] || die "usage: spinuptracer wait <disk>... [--any] [--max 20h]" 64
+	[[ $max =~ ^([0-9]{1,5})([mhd])$ ]] || die "--max must be a time such as 90m, 20h or 2d" 64
+	case ${BASH_REMATCH[2]} in m) unit=60 ;; h) unit=3600 ;; d) unit=86400 ;; esac
+	first=1 end=$((SECONDS + 10#${BASH_REMATCH[1]} * unit))
+	while :; do
+		# Out of reach later on (array stopped, plugin updated): keep waiting, the disks may not be mounted.
+		# Not with call(): that leaves a temporary file behind each time.
+		state=$(curl -sf --max-time 20 --unix-socket "$SOCK" "http://spinuptracer/api/state?format=text" 2>/dev/null) || {
+			[ $first = 0 ] || { echo "spinuptracer: the daemon does not run, not waiting" >&2; exit 0; }
+			state=
+		}
+		awake=0
+		for d in "${disks[@]}"; do
+			case $(awk -v d="$d" '$1 == d {print $2; exit}' <<<"$state") in
+			awake) awake=$((awake + 1)) ;;
+			'') [ $first = 0 ] || die "no such disk: $d" 64 ;;
+			esac
+		done
+		[ $awake -eq ${#disks[@]} ] || { [ $any = 1 ] && [ $awake -gt 0 ]; } && exit 0
+		[ $SECONDS -lt $end ] || { echo "spinuptracer: waited $max, going on"; exit 0; }
+		first=0
+		sleep "${ST_WAIT_EVERY:-60}"
+	done
 	;;
 pause)
 	[ $# -eq 1 ] || die "usage: spinuptracer pause <minutes>" 64
