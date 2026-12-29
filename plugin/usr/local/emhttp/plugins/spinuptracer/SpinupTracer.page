@@ -519,10 +519,10 @@ rowClicks('dw-causes','data-cause',function(k){
 function causesHtml(c){
   var aw=c.awake_h||{}, since=c.recorded_from>Date.now()/1000-c.days*86400;
   document.getElementById('dw-causes-note').innerHTML='Awake in the last '+(c.days===1?'24 hours':E(c.days)+' days')+': '+Object.keys(aw).sort(function(a,b){return a.localeCompare(b,'en',{numeric:true})}).map(function(d){return E(d)+' '+hours(aw[d])}).join(', ')
-    +'.'+(since?' Who used a disk while it was awake is recorded since '+F(c.recorded_from)+'; what is from before that is a minimum (&ge;): one spin-down delay per wake-up.':'');
+    +'.'+(c.never?' '+E(c.never.join(', '))+(c.never.length>1?' are':' is')+' set to never spin down, so no program keeps '+(c.never.length>1?'them':'it')+' awake: not counted.':'')+(since?' Who used a disk while it was awake is recorded since '+F(c.recorded_from)+'; what is from before that is a minimum (&ge;): one spin-down delay per wake-up.':'');
   var rows=(c.culprits||[]).map(function(x){
     var k=causeKey(x), open=!!openCauses[k], per=x.awake_per_disk||{}, n=x.per_disk||{};
-    var disks=Object.keys(Object.assign({},per,n)).sort(function(a,b){return a.localeCompare(b,'en',{numeric:true})}).map(function(d){return '<span style="white-space:nowrap">'+E(d)+' '+hours(per[d]||0)+'</span>'}).join(', ');
+    var disks=Object.keys(Object.assign({},per,n)).sort(function(a,b){return a.localeCompare(b,'en',{numeric:true})}).map(function(d){return '<span style="white-space:nowrap">'+E(d)+((c.never||[]).indexOf(d)<0?' '+hours(per[d]||0):'')+'</span>'}).join(', ');
     var hrs=(x.hours||[]).map(function(n,h){return [h,n]}).filter(function(p){return p[1]>0}).sort(function(a,b){return b[1]-a[1]||a[0]-b[0]}).slice(0,3)
       .map(function(p){return ('0'+p[0]).slice(-2)+'–'+('0'+(p[0]+1)).slice(-2)+'h ('+p[1]+'&times;)'}).join(', ');
     var rem=(x.remotes&&x.remotes.length)?'<br>'+mut(E(x.remotes.join(', '))):'';

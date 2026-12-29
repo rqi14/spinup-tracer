@@ -25,6 +25,10 @@ else
 		echo "ERROR: cmd/spinuptracerd does not exist yet; cannot build the daemon (use SKIP_GO=1 to package without it)." >&2
 		exit 1
 	fi
+	# The standard library is part of the binary: build with the newest Go, and stop if a known vulnerability is left.
+	go get toolchain@latest
+	GOBIN="$PWD/dist/tools" go install golang.org/x/vuln/cmd/govulncheck@latest
+	GOOS=linux GOARCH=amd64 dist/tools/govulncheck ./...
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o "$STAGE/$PLUGIN_DIR/spinuptracerd" ./cmd/spinuptracerd
 fi
 

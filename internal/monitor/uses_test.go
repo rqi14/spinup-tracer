@@ -196,3 +196,31 @@ func TestTextHasNoControlCharacters(t *testing.T) {
 		}
 	}
 }
+
+// A disk set to never spin down is awake because of the setting: no program gets hours for it.
+func TestNeverSpinDownIsNobodysFault(t *testing.T) {
+	e := newEnv(t, t.TempDir())
+	e.asleepAll()
+	e.m.Observe(map[string]Counters{"disk1": {108, 50}, "parity": {10, 10}, "disk2": {105, 5}}, st("awake", "asleep", "awake"))
+	for i := uint32(1); i <= 2; i++ {
+		e.m.OnAccess(attrib.Access{T: e.c.t, Dev: dev(9, i), Disk: true, Via: "direct", Proc: attrib.Proc{PID: 9, Comm: "sh", Container: "poller"}})
+	}
+	e.c.t += 3600
+	e.m.mu.Lock()
+	e.m.uses.delays = e.c.t // keep the values set here
+	e.m.disks["disk1"].delay, e.m.disks["disk1"].delayKnown = 0, true
+	e.m.mu.Unlock()
+	r := e.m.Causes(7, "", 20, false)
+	if len(r.Never) != 1 || r.Never[0] != "disk1" || r.AwakeH["disk1"] != 0 {
+		t.Errorf("never = %v, awake = %v", r.Never, r.AwakeH)
+	}
+	found := false
+	for _, c := range r.Culprits {
+		if c.Name == "poller" {
+			found = c.AwakePerDisk["disk1"] == 0 && c.AwakePerDisk["disk2"] > 0
+		}
+	}
+	if !found {
+		t.Errorf("%+v", r.Culprits)
+	}
+}

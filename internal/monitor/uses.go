@@ -14,7 +14,7 @@ import (
 // that copies for hours, or looks at a file every 20 minutes, takes 16 bytes.
 
 const (
-	defaultDelay = 1800 // seconds; used when a disk is set to never spin down, or the setting is unknown
+	defaultDelay = 1800 // seconds; used when the setting cannot be read, and to join accesses on a disk that never spins down
 	maxSpans     = 2000 // per disk and program
 	maxUsers     = 300  // programs per disk
 	usesKeep     = 90 * 86400
@@ -403,6 +403,7 @@ func awakePieces(trs []Transition, notes []Note, name string, from, now float64,
 
 type CauseList struct {
 	Culprits []Culprit          `json:"culprits"`
+	Never    []string           `json:"never,omitempty"` // disks set to never spin down: the setting keeps them awake, no program
 	Days     int                `json:"days"`
 	AwakeH   map[string]float64 `json:"awake_h"`       // per disk: hours awake in these days
 	From     float64            `json:"recorded_from"` // before this, a wake-up counts as one spin-down delay
@@ -420,6 +421,10 @@ func (m *Monitor) Causes(days int, disk string, limit int, expected bool) CauseL
 	spans, delay := map[string]map[string][]span{}, map[string]float64{}
 	for _, n := range m.order {
 		if disk != "" && disk != n {
+			continue
+		}
+		if d := m.disks[n]; d.delayKnown && d.delay == 0 {
+			res.Never = append(res.Never, n)
 			continue
 		}
 		spans[n], delay[n] = map[string][]span{}, float64(m.disks[n].hold())
