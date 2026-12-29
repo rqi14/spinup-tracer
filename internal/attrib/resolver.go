@@ -28,6 +28,7 @@ const (
 	dockerRetry    = 10 * time.Second
 	mapCap         = 4096
 	maxScansPerSec = 5
+	maxScripts     = 200 // per second
 	maxFDs         = 4096
 	maxDirFDs      = 16384                  // the newest ones matter there, and they come last
 	maxProcRead    = 4096                   // of a file in /proc: a program can make its own command line gigabytes long
@@ -46,6 +47,12 @@ type node struct {
 	comm, exe string
 	cont      string // container, when known: inherited at fork, or learned while the process was alive
 	exp       time.Time
+}
+
+// scriptEnt is the command line of a shell or interpreter, read the moment it started.
+type scriptEnt struct {
+	exe, cmd string
+	exp      time.Time
 }
 type pathKey struct {
 	dev uint32
@@ -88,6 +95,9 @@ type ProcResolver struct {
 	mu         sync.Mutex
 	cache      map[int]procEnt
 	nodes      map[int]node
+	scripts    map[int]scriptEnt
+	scriptSec  int64 // NoteScript: how many in this second
+	scriptN    int
 	names      map[string]string // docker container id -> name
 	lastFetch  time.Time
 	paths      map[pathKey]pathEnt
@@ -110,6 +120,7 @@ func NewProcResolver(procRoot, dockerSock string) *ProcResolver {
 		sock:     dockerSock,
 		cache:    map[int]procEnt{},
 		nodes:    map[int]node{},
+		scripts:  map[int]scriptEnt{},
 		names:    map[string]string{},
 		paths:    map[pathKey]pathEnt{},
 		dirs:     map[dirKey]pathEnt{},
@@ -151,6 +162,39 @@ func (r *ProcResolver) NoteExec(pid int, exe string) {
 	r.nodes[pid] = n
 	delete(r.cache, pid) // a cached "gone" answer for this pid is now stale
 	delete(r.ancs, pid)
+}
+
+// NoteScript is called the moment a shell or an interpreter starts, possibly before NoteFork and NoteExec, which come in
+// batches: most scripts are over by then, and "bash" is all that would be known. Safe to call beside the other methods.
+func (r *ProcResolver) NoteScript(pid int, exe string) {
+	now := r.now()
+	r.mu.Lock()
+	if s := now.Unix(); s != r.scriptSec {
+		r.scriptSec, r.scriptN = s, 0
+	}
+	r.scriptN++
+	busy := r.scriptN > maxScripts
+	r.mu.Unlock()
+	if busy {
+		return
+	}
+	raw, err := r.readFile(filepath.Join(r.root, strconv.Itoa(pid), "cmdline"))
+	if err != nil || len(raw) == 0 {
+		return
+	}
+	cmd := cmdString(raw)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	capMap(r.scripts, mapCap, func(e scriptEnt) bool { return now.After(e.exp) })
+	r.scripts[pid] = scriptEnt{exe, cmd, now.Add(ancKeep)}
+}
+
+// cmdOf is the best that is known about what a process ran that is gone (r.mu held).
+func (r *ProcResolver) cmdOf(pid int, n node) string {
+	if s, ok := r.scripts[pid]; ok && s.exe == n.exe && r.now().Before(s.exp) {
+		return s.cmd
+	}
+	return n.exe
 }
 
 func (r *ProcResolver) NoteFork(parent, child int, childComm string) {
@@ -306,12 +350,13 @@ func (r *ProcResolver) read(tid int, comm string) Proc {
 		if ok && !r.now().Before(n.exp) {
 			ok = false
 		}
+		cmd := r.cmdOf(tid, n)
 		r.mu.Unlock()
 		p := Proc{PID: tid, Comm: comm}
 		if !ok {
 			return p
 		}
-		p.Cmd, p.Container = n.exe, n.cont
+		p.Cmd, p.Container = trunc(cmd, 200), n.cont
 		if unknown {
 			p.Comm = n.comm // stale (the parent's name until exec), so exe wins below
 			if n.exe != "" {
@@ -517,13 +562,14 @@ func (r *ProcResolver) walk(pid int, wantContainer bool) (parents []string, cont
 			usedTable = true
 			r.mu.Lock()
 			n, ok := r.nodes[pid]
+			cmd := r.cmdOf(pid, n)
 			r.mu.Unlock()
 			if !ok || !r.now().Before(n.exp) {
 				break
 			}
 			name := n.comm
 			if n.exe != "" {
-				label, name = n.exe, filepath.Base(n.exe)
+				label, name = cmd, filepath.Base(n.exe)
 				if len(name) > 15 {
 					name = name[:15] // comm is 15 chars
 				}

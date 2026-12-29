@@ -251,7 +251,7 @@ For when you are about to use the disks a lot yourself, such as checking or movi
 </blockquote>
 <dl>
 <dt>Diagnostic report:</dt>
-<dd><span><input type="button" value="Show" onclick="dwDiag()"></span></dd>
+<dd><span><input type="button" value="Show" onclick="dwDiag(this)"></span></dd>
 </dl>
 </details>
 
@@ -323,7 +323,7 @@ function errText(s){var d=document.getElementById('dw-err');d.textContent=s;d.hi
 // 502 = the daemon does not answer: say why, and show its log.
 function showErr(e){
   if(!e||e.status!==502){errText('Spinup Tracer: '+(e&&e.message||e));return}
-  diag().then(function(j){errText(WHY[j.reason]||WHY.ok); autoDiag=true},function(x){errText('Spinup Tracer does not answer, and its status could not be read: '+x.message)});
+  diag().then(function(j){document.getElementById('dw-err').after(document.getElementById('dw-diag'));errText(WHY[j.reason]||WHY.ok); autoDiag=true},function(x){errText('Spinup Tracer does not answer, and its status could not be read: '+x.message)});
 }
 var autoDiag=false, WHY={
   disabled:'Spinup Tracer is turned off in the settings below.',
@@ -335,7 +335,13 @@ function diag(){return call('/diag').then(function(j){
   document.getElementById('dw-report').textContent=j.report;
   document.getElementById('dw-restart').hidden=j.reason==='array_stopped';
   document.getElementById('dw-diag').hidden=false; return j})}
-window.dwDiag=function(){autoDiag=false;diag().then(function(){document.getElementById('dw-diag').scrollIntoView()},showErr)};
+// It opens below its button; next to the error, at the top, when the page shows it by itself.
+window.dwDiag=function(b){
+  var d=document.getElementById('dw-diag'), here=b.closest('dl');
+  if(!d.hidden&&d.previousElementSibling===here){d.hidden=true;b.value='Show';return}
+  autoDiag=false;
+  diag().then(function(){here.after(d);b.value='Hide'},showErr);
+};
 window.dwCopy=function(b){
   // navigator.clipboard needs https; selecting and copying works on http too
   var s=getSelection(), r=document.createRange(); r.selectNodeContents(document.getElementById('dw-report'));
@@ -494,6 +500,7 @@ causeSel.addEventListener('change',function(){
   uiSave();
   getCauses().then(renderCauses,showErr);
 });
+var TYPES={container:'container',plugin:'plugin',script:'script',vm:'VM',ssh:'ssh',cron:'cron',at:'at job',web:'web interface',terminal:'terminal'};
 function causeKey(x){return x.type+':'+x.name}
 function procHtml(name,ctr,cmd,parents){
   return '<div><b>'+E(name||'?')+'</b>'+tag(ctr)+(cmd?'<br><span class="dw-path">'+E(cmd)+'</span>':'')
@@ -503,7 +510,8 @@ function hours(h){return h>=10?Math.round(h)+' h':h>=1?h.toFixed(1)+' h':Math.ro
 function causeDetail(x){
   var one=x.uses===1, out='It used the disks '+(one?'once':'in '+E(x.uses||x.count)+' separate periods')+'. A disk stays awake for the spin-down delay after its last use, so that makes '+(x.estimated?'at least ':'')+hours(x.awake_h)+' awake, not '+hours(x.awake_h)+' of reading and writing.';
   if(x.type==='system') out='The system looked up or saved data, and the program behind it was not seen. Only the time in which no program had used the disk is counted here.';
-  else if(!x.estimated) out+=' For '+hours(x.alone_h)+' of it nothing else had used the disk.';
+  if(x.name==='basic commands') out='rm, mkdir, mv, cp and the like, from a script or session whose name is not known.<br>'+out;
+  if(x.type!=='system'&&!x.estimated) out+=' For '+hours(x.alone_h)+' of it nothing else had used the disk.';
   if(x.cmd) out='<span class="dw-path">'+E(x.cmd)+'</span>'+(x.runs?'<br>'+mut('ran: ')+'<span class="dw-path">'+E(x.runs)+'</span>':'')+(x.by?'<br>'+mut('started by: ')+'<span class="dw-path">'+E(x.by)+'</span>':'')+'<br>'+out;
   if(!x.count) return out+' It did not wake a disk in this period, it only kept them from sleeping.';
   var parts=x.parts||[];
@@ -545,7 +553,7 @@ function causesHtml(c){
     var hrs=(x.hours||[]).map(function(n,h){return [h,n]}).filter(function(p){return p[1]>0}).sort(function(a,b){return b[1]-a[1]||a[0]-b[0]}).slice(0,3)
       .map(function(p){return ('0'+p[0]).slice(-2)+'–'+('0'+(p[0]+1)).slice(-2)+'h ('+p[1]+'&times;)'}).join(', ');
     var rem=(x.remotes&&x.remotes.length)?'<br>'+mut(E(x.remotes.join(', '))):'';
-    var name=x.name||x.who, ty=/^(container|plugin|script|vm|ssh)$/.test(x.type)?tag(x.type==='vm'?'VM':x.type):'';
+    var name=x.name||x.who, ty=x.type in TYPES?tag(TYPES[x.type]):'';
     return '<tr title="'+E(x.example&&x.example.summary||'')+'"><td>'+(x.estimated?'&ge; ':'')+hours(x.awake_h)+'<td class="dw-path"><button type="button" class="dw-more" data-cause="'+E(k)+'" aria-expanded="'+open+'" aria-label="Details of '+E(x.who)+'">'+arrowOf(open)+'</button>'+E(name)+ty+rem+'<td>'+E(x.count)+'<td>'+disks+'<td>'+hrs+'<td>'+(x.count?F(x.last):'')+(open?'<tr class="dw-opened"><td><td colspan=5>'+causeDetail(x):'');
   }).join('');
   return '<tr><th title="How long disks were awake because of it, all disks added up. This includes the spin-down delay after each use; it is not the time spent reading and writing.">Kept awake<th>Who<th>Wake-ups<th title="Awake time per disk">Disks<th title="Hours of the day at which it woke disks most, to spot scheduled jobs. 03–04h (2×) = twice between 3 and 4 o\'clock.">Wakes at<th>Last wake-up</tr>'+(rows||'<tr><td colspan=6>'+mut('none in this period'));
@@ -629,7 +637,7 @@ function names(x,causes){
 }
 var known={};   // the suggestions, in lower case: one of these is looked for as a whole name, anything else as text
 function suggest(w){
-  var n={}, type={}, order=['container','vm','plugin','script','ssh','program','system'];
+  var n={}, type={}, order=['container','vm','plugin','script','ssh','cron','at','web','terminal','program','system'];
   known={};
   (w.wakes||[]).forEach(function(x){var o=names(x,w.causes); Object.keys(o).forEach(function(k){n[k]=(n[k]||0)+1; type[k]=o[k]; known[k.toLowerCase()]=true})});
   document.getElementById('dw-f-names').innerHTML=Object.keys(n).sort(function(a,b){return order.indexOf(type[a])-order.indexOf(type[b])||n[b]-n[a]||a.localeCompare(b)})

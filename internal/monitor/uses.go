@@ -87,7 +87,7 @@ func (b *about) note(p *attrib.Proc) {
 		b.Runs = clip(lines[0], 200)
 	}
 	for _, l := range lines[at+1:] {
-		if !strings.HasPrefix(l, "sshd") { // "over ssh" says that already
+		if starter(l) != "ssh" { // "over ssh" says that already
 			b.By = clip(l, 200)
 			break
 		}
@@ -130,13 +130,54 @@ func (c cause) group() (typ, name string) {
 		return "plugin", c.origin[10:]
 	case strings.HasPrefix(c.origin, "in "):
 		return "script", c.origin[3:]
-	case c.origin == "(ssh)":
-		if c.job != "" {
-			return "ssh", c.job
-		}
-		return "ssh", c.name
 	}
-	return "program", c.name
+	typ, name = "program", c.name
+	if strings.HasPrefix(c.origin, "(") && c.origin != "(host)" {
+		typ = strings.Trim(c.origin, "()")
+		if c.job != "" {
+			return typ, c.job
+		}
+	}
+	if basics[c.name] {
+		name = basicName
+	}
+	return typ, name
+}
+
+// basics are the small steps of a script. Without the script their names say nothing, and one script would show up as
+// five programs that each kept the disk awake for the same hours. So they are one entry when the script is not known.
+var basics = setOf("rm", "mkdir", "rmdir", "chmod", "chown", "ln", "mv", "cp", "cat", "touch", "stat", "ls", "sync", "tail", "head",
+	"dd", "install", "truncate", "setfattr", "getfattr", "bash", "sh", "wc", "readlink", "realpath", "mktemp", "test", "df")
+
+const basicName = "basic commands"
+
+const commandsKey = "program:" + basicName
+
+// mergeBasics joins what an earlier version recorded for each of them.
+func mergeBasics(by map[string][]span) {
+	for _, typ := range []string{"program:", "ssh:"} {
+		all := by[typ+basicName]
+		n := len(all)
+		for k, s := range by {
+			if name, ok := strings.CutPrefix(k, typ); ok && basics[name] {
+				all = append(all, s...)
+				delete(by, k)
+			}
+		}
+		if len(all) == n {
+			continue
+		}
+		sort.Slice(all, func(i, j int) bool { return all[i][0] < all[j][0] })
+		out := all[:1]
+		for _, s := range all[1:] {
+			if l := &out[len(out)-1]; s[0]-l[1] <= defaultDelay {
+				l[1] = max(l[1], s[1])
+			} else {
+				out = append(out, s)
+			}
+		}
+		by[typ+basicName] = out
+	}
 }
 
 // groupLocked returns the key of what caused a wake-up; worked out once, as it means decoding the record.
@@ -167,6 +208,12 @@ func groupLabel(key string) string {
 		return name + " (" + typ + ")"
 	case "ssh":
 		return name + " (over ssh)"
+	case "cron", "at":
+		return name + " (" + typ + " job)"
+	case "web":
+		return name + " (web interface)"
+	case "terminal":
+		return name + " (terminal)"
 	}
 	if name == "" {
 		return "unnamed program"
@@ -184,7 +231,7 @@ func (u *useBook) keyOf(p *attrib.Proc) string {
 	if len(u.labels) >= maxLabels { // also what lets a reused pid get its own label
 		clear(u.labels)
 	}
-	s := groupKey(cause{kind: "direct", name: normName(p.Comm), container: p.Container, origin: origin(p.Cmd, p.Parents), job: sshJob(p.Cmd, p.Parents)}.group())
+	s := groupKey(cause{kind: "direct", name: normName(p.Comm), container: p.Container, origin: origin(p.Cmd, p.Parents), job: jobName(p.Cmd, p.Parents)}.group())
 	b := u.about[s]
 	if b == nil {
 		if len(u.about) >= maxLabels {

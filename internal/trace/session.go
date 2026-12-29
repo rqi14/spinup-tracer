@@ -21,6 +21,10 @@ type Config struct {
 
 	Btrfs []Btrfs // btrfs file systems on Devs: their file events are generic kernel events with their own filters
 
+	// Scripts makes this a session of its own that carries nothing but the start of shells and interpreters, and whose
+	// Filling fires at once instead of when a buffer fills up. Devs is not needed then.
+	Scripts bool
+
 	uptime func() (float64, error) // test hook; default reads /proc/uptime
 }
 
@@ -37,7 +41,14 @@ const (
 	btrfsDirty    = "writeback/writeback_mark_inode_dirty" // in the context of the writer, once per dirtied folio
 	btrfsBtreeIno = 1                                      // the inode that holds the file system's metadata
 
-	bufferKB     = 4096 // kernel trace buffer per CPU
+	bufferKB  = 4096 // kernel trace buffer per CPU
+	scriptsKB = 64
+
+	execEvent = "sched/sched_process_exec"
+	// The kernel does the choosing: a server starts a lot of programs that need no such care. The name of a program says
+	// what it is; of a script that is run by one of these it says nothing, and its command line is gone when it ends.
+	scriptFilter = `filename ~ "*sh" || filename ~ "*/python*" || filename ~ "*/php*" || filename ~ "*/perl*"`
+
 	fillPercent  = 25
 	maxQueue     = 1024 // events; one page holds fewer
 	offsetEvery  = time.Minute
@@ -85,6 +96,7 @@ type Session struct {
 	rearm   chan struct{}
 	onFile  *os.File // tracing_on and per_cpu/cpuN/stats stay open: they are needed after root is given up
 	stats   []*os.File
+	scripts bool
 	missed  uint64 // events the kernel flagged as lost on pages we read
 }
 
@@ -110,7 +122,7 @@ func Open(cfg Config) (*Session, error) {
 	if cfg.Instance == "" {
 		cfg.Instance = "spinuptracer"
 	}
-	if len(cfg.Devs) == 0 {
+	if len(cfg.Devs) == 0 && !cfg.Scripts {
 		return nil, errors.New("trace: no devices to track")
 	}
 	if cfg.uptime == nil {
@@ -121,7 +133,7 @@ func Open(cfg Config) (*Session, error) {
 	}
 	s := &Session{
 		inst:   filepath.Join(cfg.Root, "instances", cfg.Instance),
-		uptime: cfg.uptime,
+		uptime: cfg.uptime, scripts: cfg.Scripts,
 	}
 	// An existing directory means an unclean previous exit; everything below reconfigures it from scratch.
 	if err := os.MkdirAll(s.inst, 0o755); err != nil {
@@ -165,11 +177,17 @@ func (s *Session) configure(devs []uint32, btrfs []Btrfs) error {
 	if err := s.write("trace_clock", "boot"); err != nil {
 		return err
 	}
-	if err := s.write("buffer_size_kb", strconv.Itoa(bufferKB)); err != nil {
+	size, fill := bufferKB, fillPercent
+	if s.scripts {
+		size, fill = scriptsKB, 0
+	}
+	if err := s.write("buffer_size_kb", strconv.Itoa(size)); err != nil {
 		return err
 	}
-	_ = s.write("buffer_percent", strconv.Itoa(fillPercent)) // when Filling fires; without it the kernel uses 50
-	_ = s.write("events/enable", "0")                        // best effort: a reused instance may still have events on
+	if err := s.write("buffer_percent", strconv.Itoa(fill)); err != nil && s.scripts { // when Filling fires; without it the kernel uses 50
+		return err
+	}
+	_ = s.write("events/enable", "0") // best effort: a reused instance may still have events on
 
 	hp, err := s.read("events/header_page")
 	if err != nil {
@@ -197,6 +215,11 @@ func (s *Session) configure(devs []uint32, btrfs []Btrfs) error {
 		filters[btrfsRead], filters[btrfsDirty] = strings.Join(r, " || "), strings.Join(w, " || ")
 		tps = append(tps[:len(tps):len(tps)], tpDef{btrfsRead, true, false}, tpDef{btrfsDirty, true, false})
 		s.l.btrfs = btrfs
+	}
+
+	if s.scripts {
+		tps = []tpDef{{execEvent, true, true}}
+		filters[execEvent] = scriptFilter
 	}
 
 	for _, tp := range tps {
@@ -353,7 +376,8 @@ func (s *Session) Drain(fn func(Event)) (n int, err error) {
 		_ = s.refreshOffset() // keep the old offset if /proc/uptime hiccups
 	}
 	cutoff := math.Inf(1)
-	if up, err := s.uptime(); err == nil {
+	if s.scripts { // now matters, not the order; and the clock below lags by up to 10 ms
+	} else if up, err := s.uptime(); err == nil {
 		cutoff = up
 	}
 	clear(s.done)

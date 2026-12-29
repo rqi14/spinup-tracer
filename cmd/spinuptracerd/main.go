@@ -28,8 +28,9 @@ func env(k, def string) string {
 	return def
 }
 
-func sockPath() string { return env("ST_SOCKET", "/var/run/spinuptracer.sock") }
-func instance() string { return env("ST_INSTANCE", "spinuptracerd") }
+func sockPath() string       { return env("ST_SOCKET", "/var/run/spinuptracer.sock") }
+func instance() string       { return env("ST_INSTANCE", "spinuptracerd") }
+func scriptInstance() string { return instance() + "-scripts" }
 
 // The program runs as two processes, see internal/helper: the one that is started keeps root and does very little, and
 // starts the other, which does the work without root.
@@ -67,6 +68,7 @@ func workerMain() {
 
 	// Tracing is optional at runtime: without it the daemon still records sleep/wake state.
 	var sess *trace.Session
+	var err error
 	if devs := first.Devs(); len(devs) == 0 {
 		log.Print("spinuptracer: no tracked device numbers; state tracking only")
 	} else if s, err := trace.Open(trace.Config{Devs: devs, Btrfs: btrfs, Instance: instance()}); err != nil {
@@ -74,6 +76,12 @@ func workerMain() {
 	} else {
 		sess = s
 		log.Printf("spinuptracer: tracing %d devices, events: %v", len(devs), sess.Active())
+	}
+	var scripts *trace.Session
+	if sess != nil {
+		if scripts, err = trace.Open(trace.Config{Scripts: true, Instance: scriptInstance()}); err != nil {
+			log.Printf("spinuptracer: short scripts may stay unnamed: %v", err)
+		}
 	}
 	traceOK, lag := sess != nil, 0.0
 	if sess != nil {
@@ -122,6 +130,15 @@ func workerMain() {
 	})
 	if err := mon.Discover(); err != nil {
 		log.Fatalf("spinuptracer: reading the disk list: %v", err)
+	}
+	if scripts != nil && scripts.Filling() != nil {
+		go func() {
+			for range scripts.Filling() {
+				_, _ = scripts.Drain(func(ev trace.Event) { res.NoteScript(ev.ExecPID, ev.Exe) })
+				time.Sleep(3 * time.Millisecond) // a storm of them becomes batches; one alone was read already
+				scripts.Drained()
+			}
+		}()
 	}
 	corr := attrib.New(res)
 	corr.SetAsleep(mon.DevAsleep) // lock-free; lets the correlator resolve paths while the disk is still spinning up

@@ -69,10 +69,19 @@ func scriptIn(cmd string) string {
 	return ""
 }
 
+// starters are the services that start programs for somebody.
+var starters = map[string]string{"sshd": "ssh", "sshd-session": "ssh", "sshd-auth": "ssh", "crond": "cron", "atd": "at",
+	"php-fpm": "web", "emhttpd": "web", "nginx": "web", "ttyd": "terminal", "agetty": "terminal", "login": "terminal"}
+
+func starter(cmd string) string {
+	w, _, _ := strings.Cut(cmd, " ")
+	return starters[strings.TrimSuffix(path.Base(w), ":")]
+}
+
 // origin says where a program on the host came from: "in nightly.sh", "in plugin some.plugin", "(ssh)" for a remote
-// login, else "(host)".
+// login and the like for the other starters, else "(host)".
 func origin(cmd string, parents []string) string {
-	ssh := false
+	by := ""
 	for _, c := range append([]string{cmd}, parents...) {
 		if s := pluginIn(c); s != "" {
 			return "in plugin " + s
@@ -80,10 +89,12 @@ func origin(cmd string, parents []string) string {
 		if s := scriptIn(c); s != "" && !strings.Contains(c, "/emhttp/plugins/user.scripts/") {
 			return "in " + clip(s, 60)
 		}
-		ssh = ssh || strings.HasPrefix(c, "sshd")
+		if by == "" {
+			by = starter(c)
+		}
 	}
-	if ssh {
-		return "(ssh)"
+	if by != "" {
+		return "(" + by + ")"
 	}
 	return "(host)"
 }
@@ -97,12 +108,12 @@ var (
 	fillers  = setOf("sudo", "exec", "command", "if", "then", "else", "elif", "while", "until", "do", "sh", "bash") // the program comes after them
 )
 
-// sshJob names what a remote login ran: the programs in its command, at most three, without their arguments, so that a
+// jobName names what a remote login or cron ran: the programs in its command, at most three, without their arguments, so that a
 // tool that does the same thing to other files each time stays one entry. "" for a login shell.
-func sshJob(cmd string, parents []string) string {
+func jobName(cmd string, parents []string) string {
 	line := cmd
 	for i, p := range parents {
-		if strings.HasPrefix(p, "sshd") {
+		if by := starter(p); by == "ssh" || by == "cron" {
 			if i > 0 {
 				line = parents[i-1]
 			}
@@ -117,6 +128,9 @@ func sshJob(cmd string, parents []string) string {
 	}
 	if w := strings.Fields(line); len(w) > 2 && interpreters[path.Base(w[0])] == "cs" && strings.HasPrefix(w[1], "-") && strings.HasSuffix(w[1], "c") {
 		_, line, _ = strings.Cut(line, w[1]+" ")
+	}
+	if w := strings.Fields(line); len(w) > 1 && interpreters[path.Base(w[0])] == "cs" && w[1] == "-s" {
+		return "" // the commands came through the connection; what follows are only their arguments
 	}
 	var names []string
 	for _, part := range separator.Split(quoted.ReplaceAllString(line, " "), -1) {

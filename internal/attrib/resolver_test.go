@@ -301,6 +301,35 @@ func TestAncestorSeenEarlierAndGone(t *testing.T) {
 	}
 }
 
+// "bash x.sh" ends within milliseconds; its command line was read when it started, the fork and exec events come later.
+func TestShortScriptKeepsItsName(t *testing.T) {
+	root := t.TempDir()
+	r := NewProcResolver(root, "")
+	fakeProc(t, root, 800, 1, "bash\x00/opt/copy.sh\x00--password=abc\x00", "bash", "0::/\n", 0)
+	r.NoteScript(800, "/usr/bin/bash")
+	os.RemoveAll(filepath.Join(root, "800"))
+	r.NoteFork(1, 800, "sh")
+	r.NoteExec(800, "/usr/bin/bash")
+	r.NoteFork(800, 801, "bash")
+	r.NoteExec(801, "/usr/bin/dd")
+	if p := r.Lookup(801, ""); strings.Join(p.Parents, "|") != "bash /opt/copy.sh --password=***" {
+		t.Fatalf("%+v", p)
+	}
+	if p := r.Lookup(800, "bash"); p.Cmd != "bash /opt/copy.sh --password=***" {
+		t.Fatalf("%+v", p)
+	}
+	r.NoteExec(800, "/usr/bin/rsync") // "exec rsync" at the end of it: another program now
+	if p := r.Lookup(800, ""); p.Cmd != "/usr/bin/rsync" {
+		t.Fatalf("%+v", p)
+	}
+	for i := 0; i < maxScripts*2; i++ { // a storm
+		r.NoteScript(900+i, "/bin/sh")
+	}
+	if r.scriptN < maxScripts {
+		t.Fatal(r.scriptN)
+	}
+}
+
 func TestForkOfThread(t *testing.T) {
 	root := t.TempDir()
 	fakeProc(t, root, 700, 1, "/usr/bin/python3\x00job.py\x00", "python3", "0::/\n", 0)

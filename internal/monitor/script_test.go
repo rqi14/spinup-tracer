@@ -18,7 +18,11 @@ func TestOrigin(t *testing.T) {
 		{"cat", []string{"bash -c mkdir -p /mnt/disk1/x && cat", "sshd-session: root@notty"}, "(ssh)"},
 		{"mv a b", []string{"bash -s -- /mnt/user/x.sh", "sshd-session: root@notty"}, "(ssh)"},
 		{"ls", []string{"-bash", "sshd-session: root@pts/0"}, "(ssh)"},
-		{"cat", []string{"bash", "/usr/sbin/crond"}, "(host)"},
+		{"cat", []string{"bash", "/usr/sbin/crond"}, "(cron)"},
+		{"rm x", []string{"/bin/sh", "/usr/sbin/atd -b 15 -l 1"}, "(at)"},
+		{"ls", []string{"bash --login", "/usr/bin/ttyd -d0 -W"}, "(terminal)"},
+		{"rm x", []string{"sh -c rm x", "php-fpm: pool www", "php-fpm: master process (/etc/php-fpm.conf)"}, "(web)"},
+		{"dd", []string{"bash /tmp/copy.sh", "/bin/sh", "/usr/sbin/atd -b 15 -l 1"}, "in copy.sh"},
 	} {
 		if got := origin(c.cmd, c.parents); got != c.want {
 			t.Errorf("%q %q: got %q, want %q", c.cmd, c.parents, got, c.want)
@@ -34,14 +38,17 @@ func TestSSHJob(t *testing.T) {
 		"rsync --server -vlogDtpre.iLsfxCIvu . /mnt/disk1/x":                                     "rsync",
 		"-bash": "",
 	} {
-		if got := sshJob("cat", append([]string{line}, sshd...)); got != want {
+		if got := jobName("cat", append([]string{line}, sshd...)); got != want {
 			t.Errorf("%q = %q, want %q", line, got, want)
 		}
 	}
-	if got := sshJob("/usr/bin/find /mnt/disk1", sshd); got != "find" { // the login ran it directly
+	if got := jobName("/usr/bin/find /mnt/disk1", sshd); got != "find" { // the login ran it directly
 		t.Error(got)
 	}
-	if got := sshJob("cat x", []string{"crond"}); got != "" {
+	if got := jobName("cat x", []string{"crond"}); got != "cat" {
+		t.Error(got)
+	}
+	if got := jobName("mv a b", []string{"bash -s -- /mnt/disk1/a.mkv", "sshd-session: root@notty"}); got != "" {
 		t.Error(got)
 	}
 }

@@ -302,3 +302,31 @@ func TestHolders(t *testing.T) {
 		t.Errorf("never: %+v", h)
 	}
 }
+
+func TestBasicCommandsAreOneEntry(t *testing.T) {
+	by := map[string][]span{"program:rm": {{100, 200}, {9000, 9100}}, "program:mv": {{150, 260}}, "program:find": {{1, 2}}, "script:rm": {{5, 6}},
+		"ssh:ln": {{1, 2}}, "ssh:chown": {{3, 4}}, "ssh:mkdir, chown": {{3, 4}}}
+	for range 2 {
+		mergeBasics(by)
+		if s := by["program:basic commands"]; len(by) != 5 || len(s) != 2 || s[0] != (span{100, 260}) || s[1] != (span{9000, 9100}) || len(by["ssh:basic commands"]) != 1 {
+			t.Errorf("%v", by)
+		}
+	}
+	for _, x := range []struct {
+		c    cause
+		want string
+	}{
+		{cause{kind: "direct", name: "rm", origin: "(host)"}, "program:basic commands"},
+		{cause{kind: "direct", name: "rm", origin: "(ssh)"}, "ssh:basic commands"},
+		{cause{kind: "direct", name: "rm", origin: "(ssh)", job: "mkdir, rm"}, "ssh:mkdir, rm"},
+		{cause{kind: "direct", name: "rm", origin: "(at)"}, "at:basic commands"},
+		{cause{kind: "direct", name: "rsync", origin: "(cron)"}, "cron:rsync"},
+		{cause{kind: "direct", name: "rm", origin: "in nightly.sh"}, "script:nightly.sh"},
+		{cause{kind: "direct", name: "rm", container: "media", origin: "(host)"}, "container:media"},
+		{cause{kind: "direct", name: "find", origin: "(host)"}, "program:find"},
+	} {
+		if k := groupKey(x.c.group()); k != x.want {
+			t.Errorf("%+v: %s", x.c, k)
+		}
+	}
+}

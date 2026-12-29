@@ -912,6 +912,7 @@ func (m *Monitor) load() {
 	}
 	for n, by := range s.Uses {
 		if by != nil {
+			mergeBasics(by)
 			m.uses.spans[n] = by
 		}
 	}

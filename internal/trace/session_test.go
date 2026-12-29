@@ -96,6 +96,23 @@ func TestOpenFilters(t *testing.T) {
 	}
 }
 
+func TestOpenScripts(t *testing.T) {
+	root := fakeTree(t, "block/block_bio_queue", "sched/sched_process_exec")
+	s, err := Open(Config{Root: root, Scripts: true, uptime: func() (float64, error) { return 100, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if a := s.Active(); len(a) != 1 || a[0] != execEvent {
+		t.Errorf("active = %v", a)
+	}
+	for f, want := range map[string]string{"buffer_percent": "0", "buffer_size_kb": "64", "events/" + execEvent + "/filter": scriptFilter} {
+		if got := readf(t, root, f); got != want {
+			t.Errorf("%s = %q, want %q", f, got, want)
+		}
+	}
+}
+
 func TestOpenWithoutFuseOrXfs(t *testing.T) {
 	root := fakeTree(t, "block/block_bio_queue", "sched/sched_process_exec")
 	s, err := Open(fakeCfg(root, 1))

@@ -153,7 +153,7 @@ func TestCronMatchedWithWakes(t *testing.T) {
 		}
 	}
 	want := []string{"02:50|daily 02:50|nightly copy (script)", "03:40|daily 03:40|some.mover (plugin)", "04:30|Sun 04:30|trim.sh (script)",
-		"06:15|daily 06:15|named.sh (script)", "07:10|daily 07:10|cp", "09:30||media (container)"}
+		"06:15|daily 06:15|named.sh (script)", "07:10|daily 07:10|long.sh (cron job)", "09:30||media (container)"}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
