@@ -21,7 +21,7 @@ const (
 	chainTTL       = 10 * time.Second
 	chainMissTTL   = 2 * time.Second
 	chainCap       = 2048
-	parentLen      = 160
+	ParentLen      = 160
 	pathTTL        = 60 * time.Second
 	dockerRetry    = 10 * time.Second
 	mapCap         = 4096
@@ -367,7 +367,7 @@ func (r *ProcResolver) ancestry(pid int, self string, wantContainer bool) (paren
 		r.mu.Unlock()
 	}
 	parents = e.parents                                           // shared, read-only
-	if len(parents) > 0 && parents[0] == trunc(self, parentLen) { // a shell that forks itself
+	if len(parents) > 0 && parents[0] == trunc(self, ParentLen) { // a shell that forks itself
 		parents = parents[1:]
 	}
 	if len(parents) > maxParents {
@@ -489,7 +489,7 @@ func (r *ProcResolver) walk(pid int, wantContainer bool) (parents []string, cont
 			}
 			next = n.ppid
 		}
-		if label = trunc(label, parentLen); label != "" && label != prev && !runtimeNoise(label) {
+		if label = trunc(label, ParentLen); label != "" && label != prev && !runtimeNoise(label) {
 			parents = append(parents, label)
 			prev = label
 		}

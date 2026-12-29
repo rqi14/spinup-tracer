@@ -51,6 +51,7 @@ type Options struct {
 	DisksIni      string               // default /var/local/emhttp/disks.ini
 	VarIni        string               // default /var/local/emhttp/var.ini
 	Mdstat        string               // default /proc/mdstat
+	Cron          []string             // crontabs of the host, as patterns; default Unraid's
 	SysClassBlock string               // default /sys/class/block
 	SysFsBtrfs    string               // default /sys/fs/btrfs
 	DirtyLookback time.Duration        // default 60s
@@ -219,6 +220,9 @@ func New(o Options) *Monitor {
 	}
 	if o.Mdstat == "" {
 		o.Mdstat = "/proc/mdstat"
+	}
+	if o.Cron == nil {
+		o.Cron = []string{"/etc/cron.d/*", "/var/spool/cron/crontabs/root"}
 	}
 	if o.SysClassBlock == "" {
 		o.SysClassBlock = "/sys/class/block"

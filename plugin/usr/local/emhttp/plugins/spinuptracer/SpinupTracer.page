@@ -69,6 +69,9 @@ table.dw-t :is(th,td):first-child{padding-left:10px}
 :is(#dw-wakes,#dw-causes) td{overflow-wrap:anywhere;white-space:normal}
 select#dw-tl-range,select#dw-c-range{width:auto;min-width:8em;max-width:22em;display:inline-block;color:inherit}
 #dw-advice{margin:0 10px}
+#dw-fixed>p{margin:0 10px 1rem}
+#dw-fixed .dw-t{width:auto;min-width:min(50%,40em)}
+#dw-fixed .dw-t td{overflow-wrap:anywhere;white-space:normal}
 #dw-advice p{margin:0 0 1rem;max-width:110ch}
 .dw-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:8px 0}
 .dw-bar label{white-space:nowrap}
@@ -169,6 +172,7 @@ Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoin
 
 <details class="dw-sec" id="dw-sec-advice" open><summary><h3>Suggestions <span class="dw-mut">experimental; from the last 14 days</span></h3></summary>
 <div id="dw-advice"></div>
+<div id="dw-fixed"></div>
 </details>
 
 <details class="dw-sec" id="dw-sec-pool" open hidden><summary><h3>SSD pool activity
@@ -553,6 +557,12 @@ function renderAdvice(a){
   var early=advice.recorded_days<advice.needed_days
     ?'Suggestions about jobs that could run together or later need '+advice.needed_days+' days of records; there '+(advice.recorded_days<1?'is less than one':'are '+Math.floor(advice.recorded_days))+' so far.'
     :l.length?'':'Nothing to suggest.';
+  var fixed=(advice.fixed||[]).map(function(f){
+    var ds=Object.keys(f.woke).sort().map(function(d){return E(d)+' '+f.woke[d]+'×'}).join(', ');
+    return '<tr><td>'+(f.schedule?'<span title="cron: '+E(f.cron)+'">'+E(f.schedule)+'</span>':'about '+E(f.at)+' '+mut('seen'))+'</td><td>'+E(f.who)+'</td><td>'+ds+'</td><td>'+f.days+'</td><td>'+F(f.last)+'</td></tr>'}).join('');
+  document.getElementById('dw-fixed').innerHTML=fixed
+    ?'<p>Jobs that woke disks. '+mut('From the schedules of the server, or seen at the same time on 3 or more days. Disks that were awake already are not listed.')+'</p><table class="dw-t"><thead><tr><th>When</th><th>Who</th><th>Woke</th><th>Days</th><th>Last</th></tr></thead><tbody>'+fixed+'</tbody></table>'
+    :'<p>'+mut('No scheduled job has woken a disk.')+'</p>';
   document.getElementById('dw-advice').innerHTML=l.map(function(x){
     return '<p>'+E(x.text)+'<br>'+mut(E(x.how))+' <button type="button" class="dw-more dw-link" data-hide="'+E(x.id)+'">Hide</button></p>'}).join('')
     +(early?'<p>'+mut(early)+'</p>':'')

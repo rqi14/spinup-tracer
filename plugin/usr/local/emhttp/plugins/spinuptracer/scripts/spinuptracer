@@ -20,9 +20,10 @@ Usage:
   spinuptracer wait <disk>... [--any] [--max 20h]
   spinuptracer help
 
-wait (experimental): put it at the start of a script that is not urgent. It returns when something else has woken the disk, so that the
-script does not have to. With several disks it waits until all of them are awake, with --any until one is. After --max
-(90m, 20h, 2d) it returns anyway, and at once when the daemon does not run: the script is delayed, never skipped.
+wait (experimental): put it at the start of a script that is not urgent. It returns when something else has woken the
+disk, so that the script does not have to. With several disks it waits until all of them are awake, with --any until
+one is. After --max (90m, 20h, 2d) it returns anyway, and at once when the daemon does not run: the script is delayed,
+never skipped.
 
 Text is the default output; --json prints the raw API JSON.
 

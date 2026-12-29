@@ -466,6 +466,84 @@ type AdviceList struct {
 	Advice []Advice `json:"advice"`
 	Days   float64  `json:"recorded_days"`
 	Need   int      `json:"needed_days"`
+	Fixed  []Fixed  `json:"fixed"`
+}
+
+// Fixed is a job that wakes disks: started by a schedule of the host, or seen at the same time of day again and again.
+// It comes from the wake-ups alone, which are kept from the first day on, so it says which disks the job woke, not which
+// others it uses.
+type Fixed struct {
+	At       string         `json:"at,omitempty"`       // hh:mm
+	Schedule string         `json:"schedule,omitempty"` // in words, when it is known
+	Cron     string         `json:"cron,omitempty"`     // the expression
+	Who      string         `json:"who"`
+	Woke     map[string]int `json:"woke"` // wake-ups per disk
+	Days     int            `json:"days"`
+	Last     float64        `json:"last"`
+	days     map[string]bool
+}
+
+func (f *Fixed) add(w *Wake, loc *time.Location) {
+	if f.Woke == nil {
+		f.Woke, f.days = map[string]int{}, map[string]bool{}
+	}
+	f.Woke[w.Disk]++
+	f.Last = max(f.Last, w.T)
+	f.days[time.Unix(int64(w.T), 0).In(loc).Format("0102")] = true
+	f.Days = len(f.days)
+}
+
+// fixedJobs lists them by time of day. One wake-up is enough when a schedule explains it, else it takes 3 days.
+func fixedJobs(all []Wake, cron []cronJob, days float64, loc *time.Location) []Fixed {
+	type entry struct {
+		j   *cronJob
+		key string
+	}
+	planned := map[entry]*Fixed{}
+	var wakes []Wake
+	for i := range all {
+		w := &all[i]
+		j := cronOf(w, cron, loc)
+		if j == nil {
+			wakes = append(wakes, *w)
+			continue
+		}
+		e := entry{j, w.group}
+		if planned[e] == nil {
+			when, at := j.words()
+			planned[e] = &Fixed{At: at, Schedule: when, Cron: j.expr, Who: groupLabel(w.group)}
+		}
+		planned[e].add(w, loc)
+	}
+	evs := map[string][]useEvent{}
+	for _, w := range wakes { // sorted by time; one run can wake several disks
+		if e := evs[w.group]; isProgram(w.group) && (len(e) == 0 || w.T-e[len(e)-1].t >= sameTime*60) {
+			evs[w.group] = append(e, useEvent{w.T, w.group})
+		}
+	}
+	out := []Fixed{}
+	for _, f := range planned {
+		out = append(out, *f)
+	}
+	for key, ev := range evs {
+		for _, d := range dailyJobs(ev, days, loc) {
+			f := Fixed{At: clock(d.at), Who: groupLabel(key)}
+			for i := range wakes {
+				if w := &wakes[i]; w.group == key && math.Mod(minuteOf(w.T, loc)-d.at+1440, 1440) < sameTime {
+					f.add(w, loc)
+				}
+			}
+			out = append(out, f)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := &out[i], &out[j]
+		if a.At != b.At {
+			return a.At != "" && (b.At == "" || a.At < b.At) // without a time of its own: last
+		}
+		return a.Who+a.Cron < b.Who+b.Cron
+	})
+	return out
 }
 
 // Advise returns the suggestions, worked out at most every ten minutes: they change slowly, and a page can ask often.
@@ -518,7 +596,10 @@ func (m *Monitor) advise() AdviceList {
 	loc := m.loc
 	m.mu.Unlock()
 
-	out := AdviceList{Advice: []Advice{}, Days: max(0, now-since) / 86400, Need: minHistory}
+	out := AdviceList{Advice: []Advice{}, Days: max(0, now-since) / 86400, Need: minHistory, Fixed: []Fixed{}}
+	if len(wakes) > 0 {
+		out.Fixed = fixedJobs(wakes, readCron(m.o.Cron), (now-wakes[0].T)/86400, loc)
+	}
 	add := func(a *Advice) {
 		if a != nil {
 			out.Advice = append(out.Advice, *a)

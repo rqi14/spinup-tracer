@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -258,6 +259,21 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, string, []byte) {
 			var b strings.Builder
 			if as.Days < float64(as.Need) {
 				putf(&b, "Suggestions about jobs need %d days of records; there are %.1f so far.\n", as.Need, as.Days)
+			}
+			if len(as.Fixed) > 0 {
+				putf(&b, "Jobs that woke disks (last %d days):\n", adviceDays)
+			}
+			for _, f := range as.Fixed {
+				var ds []string
+				for d, n := range f.Woke {
+					ds = append(ds, fmt.Sprintf("%s=%d", d, n))
+				}
+				sort.Strings(ds)
+				when := f.Schedule + " (cron)"
+				if f.Schedule == "" {
+					when = "about " + f.At + " (seen)"
+				}
+				putf(&b, "  %s  %s  days: %d  woke: %s  last: %s\n", when, f.Who, f.Days, strings.Join(ds, " "), m.ts(f.Last))
 			}
 			for _, a := range as.Advice {
 				putf(&b, "- %s\n  %s\n", a.Text, a.How)

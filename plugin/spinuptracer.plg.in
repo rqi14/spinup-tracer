@@ -22,7 +22,7 @@
 <CHANGES>
 ##&name;
 ###&version;
-- New, experimental: Suggestions. From the recorded uses it works out what would have woken the disks less often: jobs to start at the same time, scripts that can wait until the disks they need are awake, a longer spin-down delay, programs whose small writes wake the parity disk. It only points them out and changes nothing. Suggestions about jobs begin after 5 days of records. Please report the ones that are wrong or useless.
+- New, experimental: Suggestions. From the recorded uses it works out what would have woken the disks less often: jobs to start at the same time, scripts that can wait until the disks they need are awake, a longer spin-down delay, programs whose small writes wake the parity disk. It only points them out and changes nothing. A list shows which scheduled jobs woke disks, with their times. Suggestions about jobs begin after 5 days of records. Please report the ones that are wrong or useless.
 - New, experimental: "spinuptracer wait disk1 disk2" at the start of a script that is not urgent. It returns when something else has woken these disks, or after 20 hours (--max).
 ###2026.12.29
 - New: Top causes shows what keeps the disks awake, not only what wakes them. It lists hours per container, VM, plugin, script or program, for the last 24 hours, 3, 7 or 30 days. A program that only looks at a file now and then, and so never lets a disk sleep, is listed too. Click an entry to see how much of that time nothing else used the disks, and its latest wake-up in full. Recorded from this version on; what is from before is a minimum, marked with ≥.
