@@ -173,7 +173,7 @@ Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoin
 <p class="dw-mut" id="dw-causes-note"></p>
 <p><input type="button" value="Ask an AI what to change" id="dw-ai-open" aria-expanded="false" aria-controls="dw-ai" onclick="dwAi(this)">
 <span class="dw-mut">Puts these records and a question into one text that you can paste into any AI chat. Nothing is sent from here.</span></p>
-<div id="dw-ai" hidden>
+<div id="dw-ai" style="margin:0 10px" hidden>
 <p><input type="button" value="Copy text" onclick="dwCopy(this,'dw-ai-text')">
 <span class="orange-text">Look through it first: it contains names of files, scripts, containers, users and computers on your network.</span></p>
 <pre id="dw-ai-text" class="dw-rep"></pre>
