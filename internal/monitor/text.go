@@ -38,7 +38,23 @@ func (m *Monitor) textState(st map[string]any) string {
 	for _, n := range names {
 		d := disks[n]
 		if d.Since != nil {
-			fmt.Fprintf(&b, "%s  %s  since %s\n", n, d.State, m.ts(*d.Since))
+			fmt.Fprintf(&b, "%s  %s  since %s", n, d.State, m.ts(*d.Since))
+			if d.Idle != nil {
+				fmt.Fprintf(&b, "  idle %s", duration(*d.Idle))
+			}
+			if d.Delay != nil && *d.Delay == 0 {
+				b.WriteString("  set to never spin down")
+			} else if d.Delay != nil {
+				fmt.Fprintf(&b, "  spin-down delay %s", duration(float64(*d.Delay)))
+			}
+			if l := d.Last; l != nil {
+				op := "read"
+				if l.Write {
+					op = "written"
+				}
+				fmt.Fprintf(&b, "  last %s by %s at %s%s", op, l.Who, m.ts(l.T), ifs(l.File, ": "))
+			}
+			b.WriteByte('\n')
 		} else {
 			fmt.Fprintf(&b, "%s  %s\n", n, d.State)
 		}
@@ -150,10 +166,11 @@ func firstNonEmpty(s ...string) string {
 	return "?"
 }
 
-// textCulprits: `<count>x  <who>  [<kind>]  disks: a=5 b=2  hours: 03(4) 04(1)  last: <time>  e.g. #<id>`.
+// textCulprits: `<who>  kept awake 12.5h (3.0h alone)  woke 7x  disks: a=5 b=2  hours: 03(4) 04(1)  last: <time>  e.g. #<id>`,
+// then an indented line per way it woke a disk when there are several.
 func (m *Monitor) textCulprits(cs []Culprit) string {
 	if len(cs) == 0 {
-		return "no wake-ups in this period\n"
+		return "nothing used the disks in this period\n"
 	}
 	var b strings.Builder
 	for _, c := range cs {
@@ -168,12 +185,22 @@ func (m *Monitor) textCulprits(cs []Culprit) string {
 				hrs = append(hrs, fmt.Sprintf("%02d(%d)", h, n))
 			}
 		}
-		fmt.Fprintf(&b, "%dx  %s  [%s]  disks: %s  hours: %s  last: %s  e.g. #%d", c.Count, c.Who, c.Kind,
-			strings.Join(disks, " "), strings.Join(hrs, " "), m.ts(c.Last), c.Example.ID)
+		fmt.Fprintf(&b, "%s  kept awake %.1fh (%.1fh alone)  woke %dx", c.Who, c.AwakeH, c.AloneH, c.Count)
+		if c.Count > 0 {
+			fmt.Fprintf(&b, "  disks: %s  hours: %s  last: %s  e.g. #%d",
+				strings.Join(disks, " "), strings.Join(hrs, " "), m.ts(c.Last), c.Example.ID)
+		}
 		if len(c.Remotes) > 0 {
 			fmt.Fprintf(&b, "  clients: %s", strings.Join(c.Remotes, ", "))
 		}
 		b.WriteByte('\n')
+		for i, p := range c.Parts {
+			if i == 5 {
+				fmt.Fprintf(&b, "    (+%d more)\n", len(c.Parts)-i)
+				break
+			}
+			fmt.Fprintf(&b, "    %dx  %s  [%s]  e.g. #%d\n", p.Count, p.Who, p.Kind, p.Example.ID)
+		}
 	}
 	return b.String()
 }

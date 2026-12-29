@@ -150,6 +150,7 @@ Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoin
 </details>
 
 <details class="dw-sec" id="dw-sec-causes" open><summary><h3>Top causes (7 days)</h3></summary>
+<p class="dw-mut" id="dw-causes-note"></p>
 <table class="dw-t" id="dw-causes"></table>
 </details>
 
@@ -456,23 +457,30 @@ shadeBox.addEventListener('change',function(){SpinupTimeline.shade(shadeBox.chec
 drawTimeline();
 // A cause opens to its latest wake-up in full: complete command lines, every parent, the files.
 var openCauses={}, wakeCache={}, lastCauses={};
-function causeKey(x){return [x.kind,x.who,x.first].join('|')}
+function causeKey(x){return x.type+':'+x.name}
 function procHtml(name,ctr,cmd,parents){
   return '<div><b>'+E(name||'?')+'</b>'+tag(ctr)+(cmd?'<br><span class="dw-path">'+E(cmd)+'</span>':'')
     +(parents&&parents.length?'<br>'+mut('started by, nearest first:')+'<ol>'+parents.map(function(p){return '<li class="dw-path">'+E(p)+'</li>'}).join('')+'</ol>':'')+'</div>';
 }
+function hours(h){return h>=10?Math.round(h)+' h':h>=1?h.toFixed(1)+' h':Math.round(h*60)+' min'}
 function causeDetail(x){
+  var out='It kept disks awake for '+hours(x.awake_h)+'. For '+hours(x.alone_h)+' of that nothing else used them: that is the time they could have slept without it.';
+  if(!x.count) return out+' It did not wake a disk in these days, it only kept them from sleeping.';
+  var parts=x.parts||[];
+  if(parts.length>1) out+='<br>'+mut('It woke disks in these ways:')+parts.slice(0,8).map(function(p){return '<br>'+E(p.count)+'&times; <span class="dw-path">'+E(p.who)+'</span>'+kindTag(p.kind)}).join('')
+    +(parts.length>8?'<br>'+mut('+'+(parts.length-8)+' more'):'');
+  out+='<br>';
   var w=wakeCache[x.example.id];
-  if(!w) return mut('loading...');
-  if(w.error) return '<span class="red-text">'+E(w.error)+'</span>';
+  if(!w) return out+mut('loading...');
+  if(w.error) return out+'<span class="red-text">'+E(w.error)+'</span>';
   var a=w.attribution||{}, list=(a.clients||[]).concat(a.dirtiers||[]), f=fileList(w);
-  return (KIND[x.kind]?mut(E(x.kind)+': '+E(KIND[x.kind]))+'<br>':'')+mut('Latest example: '+F(w.t)+', '+E(w.disk))+(a.summary?'<br>'+E(a.summary):'')
+  return out+mut('Latest wake-up: '+F(w.t)+', '+E(w.disk))+(a.summary?'<br>'+E(a.summary):'')
     +'<div class="dw-detail">'+(list.length?list.slice(0,10).map(function(p){return procHtml(p.proc,p.container,p.cmd,p.parents)}).join('')
       :(a.execs||[]).slice(0,10).map(function(e){return procHtml(e.exe,e.container,'',e.parents)}).join('')||mut('No program was recorded for this wake-up.'))
     +(f.length?mut('files:')+f.slice(0,20).map(function(i){return '<br>'+fileHtml(i)}).join(''):'')+'</div>';
 }
 function loadCause(x){
-  var id=x.example.id; if(wakeCache[id]&&!wakeCache[id].error) return;
+  var id=x.example.id; if(!id||wakeCache[id]&&!wakeCache[id].error) return;
   call('/api/wakes/'+id,{verbose:1}).then(function(w){wakeCache[id]=w},function(e){wakeCache[id]={error:e.message}}).then(renderCauses);
 }
 function renderCauses(c){
@@ -487,15 +495,19 @@ rowClicks('dw-causes','data-cause',function(k){
   renderCauses();
 });
 function causesHtml(c){
-  var rows=(c.culprits||[]).map(function(x,n){
-    var open=!!openCauses[causeKey(x)], can=x.example&&x.example.id;
-    var disks=Object.keys(x.per_disk||{}).sort().map(function(k){return E(k)+' &times;'+E(x.per_disk[k])}).join(', ');
+  var aw=c.awake_h||{}, since=c.recorded_from>Date.now()/1000-c.days*86400;
+  document.getElementById('dw-causes-note').innerHTML='Awake in these '+E(c.days)+' days: '+Object.keys(aw).sort(function(a,b){return a.localeCompare(b,'en',{numeric:true})}).map(function(d){return E(d)+' '+hours(aw[d])}).join(', ')
+    +'.'+(since?' Who used a disk while it was awake is recorded since '+F(c.recorded_from)+'; an earlier wake-up counts as one spin-down delay.':'');
+  var rows=(c.culprits||[]).map(function(x){
+    var k=causeKey(x), open=!!openCauses[k], per=x.awake_per_disk||{}, n=x.per_disk||{};
+    var disks=Object.keys(Object.assign({},per,n)).sort(function(a,b){return a.localeCompare(b,'en',{numeric:true})}).map(function(d){return '<span style="white-space:nowrap">'+E(d)+' '+hours(per[d]||0)+'</span>'}).join(', ');
     var hrs=(x.hours||[]).map(function(n,h){return [h,n]}).filter(function(p){return p[1]>0}).sort(function(a,b){return b[1]-a[1]||a[0]-b[0]}).slice(0,3)
       .map(function(p){return ('0'+p[0]).slice(-2)+'–'+('0'+(p[0]+1)).slice(-2)+'h ('+p[1]+'&times;)'}).join(', ');
     var rem=(x.remotes&&x.remotes.length)?'<br>'+mut(E(x.remotes.join(', '))):'';
-    return '<tr title="'+E(x.example&&x.example.summary||'')+'"><td>'+E(x.count)+'<td class="dw-path">'+(can?'<button type="button" class="dw-more" data-cause="'+E(causeKey(x))+'" aria-expanded="'+open+'" aria-label="Details of '+E(x.who)+'">'+arrowOf(open)+'</button>'+E(x.who):'<span class="dw-arrow"></span>'+E(x.who))+rem+'<td>'+kindTag(x.kind)+'<td>'+disks+'<td>'+hrs+'<td>'+F(x.last)+(open&&can?'<tr class="dw-opened"><td><td colspan=5>'+causeDetail(x):'');
+    var name=x.name||x.who, ty=/^(container|script|vm)$/.test(x.type)?tag(x.type==='vm'?'VM':x.type):'';
+    return '<tr title="'+E(x.example&&x.example.summary||'')+'"><td>'+hours(x.awake_h)+'<td class="dw-path"><button type="button" class="dw-more" data-cause="'+E(k)+'" aria-expanded="'+open+'" aria-label="Details of '+E(x.who)+'">'+arrowOf(open)+'</button>'+E(name)+ty+rem+'<td>'+E(x.count)+'<td>'+disks+'<td>'+hrs+'<td>'+(x.count?F(x.last):'')+(open?'<tr class="dw-opened"><td><td colspan=5>'+causeDetail(x):'');
   }).join('');
-  return '<tr><th>Wake-ups<th>Who<th title="How the disk was reached. Point at an entry for its meaning.">Kind<th>Disks<th title="Hours of the day at which it happened most, to spot scheduled jobs. 03–04h (2×) = twice between 3 and 4 o\'clock.">Time of day<th>Last seen</tr>'+(rows||'<tr><td colspan=6>'+mut('none in this period'));
+  return '<tr><th title="How long it kept disks awake, all disks added up. Every read or write starts the spin-down delay again.">Awake time<th>Who<th>Wake-ups<th title="Awake time per disk">Disks<th title="Hours of the day at which it woke disks most, to spot scheduled jobs. 03–04h (2×) = twice between 3 and 4 o\'clock.">Wakes at<th>Last wake-up</tr>'+(rows||'<tr><td colspan=6>'+mut('none in this period'));
 }
 function jumpToWake(id,again){
   var row=document.getElementById('dw-wake-'+id);
@@ -588,6 +600,19 @@ rowClicks('dw-wakes','data-wake',function(id){
   if(x&&row) row.outerHTML=wakeRow(x);
 });
 
+// Why an awake disk is awake: how long nothing has used it, when Unraid will stop it, and who used it last.
+function idleHtml(k){
+  if(k.state!=='awake') return '';
+  var out='', l=k.last, d=k.delay_s, i=k.idle_s;
+  if(d===0) out='<br><span class="orange-text">set to never spin down</span>';
+  else if(i!=null&&i<60) out='<br>in use';
+  else if(i!=null){
+    out='<br>idle '+hours(i/3600);
+    if(d) out+=i>d+300?', longer than the spin-down delay':mut(', sleeps in about '+Math.max(1,Math.round((d-i)/60))+' min');
+  }
+  if(l) out+='<br><span title="'+E((l.write?'wrote':'read')+' at '+F(l.t)+(l.file?': '+l.file:''))+'" style="cursor:help">'+mut(i!=null&&i<60?'by ':'last used by ')+E(l.who)+'</span>';
+  return out;
+}
 function render(s,w,t,c,tl){
   var d=document;
   d.getElementById('dw-err').hidden=true;
@@ -597,7 +622,7 @@ function render(s,w,t,c,tl){
   d.getElementById('dw-paused').textContent=s.paused?'(tracing paused until '+F(s.paused_until)+')':'';
   var h=Object.keys(s.disks||{}).sort().map(function(n){
     var k=s.disks[n], asleep=k.state==='asleep';
-    return '<div class="dw-card"><b>'+E(n)+'</b> '+mut(E(k.type||''))+'<br><span class="'+(asleep?'green-text':k.state==='awake'?'orange-text':'')+'">'+(asleep?'asleep':k.state==='awake'?'awake':'unknown')+'</span> '+mut('since '+F(k.since))+'<br>'+(k.reads==null?'':mut(E(k.reads)+' R / '+E(k.writes)+' W'))+'</div>';
+    return '<div class="dw-card"><b>'+E(n)+'</b> '+mut(E(k.type||''))+'<br><span class="'+(asleep?'green-text':k.state==='awake'?'orange-text':'')+'">'+(asleep?'asleep':k.state==='awake'?'awake':'unknown')+'</span> '+mut('since '+F(k.since))+idleHtml(k)+(k.reads==null?'':'<br>'+mut(E(k.reads)+' R / '+E(k.writes)+' W'))+'</div>';
   }).join('');
   var lag=s.trace_lag_s;
   h+='<div class="dw-card"><b>Tracing</b><br><span class="'+(s.trace_ok?'green-text':'red-text')+'">'+(s.trace_ok?'working':'not working')+'</span><br>'

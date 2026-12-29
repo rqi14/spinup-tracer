@@ -38,6 +38,56 @@ type TimelineResult struct {
 // after such a short gap was in it all along: it cannot stop and start again, or be started and stopped, that fast.
 const restartSecs = 15
 
+// segments lists when one disk was awake, asleep or not observed between from and now, see Timeline.
+func segments(trs []Transition, name string, from, now float64) []Segment {
+	var list []Transition
+	for _, tr := range trs {
+		if tr.Disk == name {
+			list = append(list, tr)
+		}
+	}
+	sort.SliceStable(list, func(i, j int) bool { return list[i].T < list[j].T })
+	var segs []Segment
+	put := func(t0, t1 float64, state string) {
+		t0, t1 = max(t0, from), min(t1, now)
+		if t1 <= t0 {
+			return
+		}
+		if n := len(segs); n > 0 && segs[n-1].State == state && segs[n-1].T1 == t0 {
+			segs[n-1].T1 = t1
+			return
+		}
+		segs = append(segs, Segment{t0, t1, state})
+	}
+	if len(list) == 0 {
+		put(from, now, "unknown")
+	} else {
+		put(from, list[0].T, "unknown")
+	}
+	for i, tr := range list {
+		end := now
+		if i+1 < len(list) {
+			nx := list[i+1]
+			end = nx.T
+			if nx.Base {
+				gf := nx.GapFrom
+				if gf == 0 {
+					gf = tr.T
+				}
+				end = min(max(gf, tr.T), nx.T)
+				if nx.To == tr.To && nx.T-end <= restartSecs {
+					end = nx.T
+				}
+			}
+		}
+		put(tr.T, end, tr.To)
+		if i+1 < len(list) && end < list[i+1].T {
+			put(end, list[i+1].T, "unknown")
+		}
+	}
+	return segs
+}
+
 // Timeline builds, per disk, the awake/asleep/unknown segments of the last `hours` hours from the stored
 // transitions. Time the daemon did not observe is "unknown", never guessed: before the first known
 // transition, and the gap between the last time a previous run saw the disk (GapFrom) and the baseline
@@ -46,52 +96,7 @@ func Timeline(trs []Transition, wakes []Wake, busy map[string]*BusyLog, names []
 	from := now - float64(hours)*3600
 	res := TimelineResult{From: from, To: now, Disks: map[string]DiskTimeline{}}
 	for _, name := range names {
-		var list []Transition
-		for _, tr := range trs {
-			if tr.Disk == name {
-				list = append(list, tr)
-			}
-		}
-		sort.SliceStable(list, func(i, j int) bool { return list[i].T < list[j].T })
-		var segs []Segment
-		put := func(t0, t1 float64, state string) {
-			t0, t1 = max(t0, from), min(t1, now)
-			if t1 <= t0 {
-				return
-			}
-			if n := len(segs); n > 0 && segs[n-1].State == state && segs[n-1].T1 == t0 {
-				segs[n-1].T1 = t1
-				return
-			}
-			segs = append(segs, Segment{t0, t1, state})
-		}
-		if len(list) == 0 {
-			put(from, now, "unknown")
-		} else {
-			put(from, list[0].T, "unknown")
-		}
-		for i, tr := range list {
-			end := now
-			if i+1 < len(list) {
-				nx := list[i+1]
-				end = nx.T
-				if nx.Base {
-					gf := nx.GapFrom
-					if gf == 0 {
-						gf = tr.T
-					}
-					end = min(max(gf, tr.T), nx.T)
-					if nx.To == tr.To && nx.T-end <= restartSecs {
-						end = nx.T
-					}
-				}
-			}
-			put(tr.T, end, tr.To)
-			if i+1 < len(list) && end < list[i+1].T {
-				put(end, list[i+1].T, "unknown")
-			}
-		}
-		dt := DiskTimeline{Segments: segs, Wakes: []TimelineWake{}}
+		dt := DiskTimeline{Segments: segments(trs, name, from, now), Wakes: []TimelineWake{}}
 		if dt.Segments == nil {
 			dt.Segments = []Segment{}
 		}

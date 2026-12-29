@@ -1,0 +1,467 @@
+package monitor
+
+import (
+	"os"
+	"sort"
+	"strconv"
+	"strings"
+
+	"spinuptracer/internal/attrib"
+)
+
+// Who keeps a disk awake. Every read or write starts Unraid's spin-down delay again, so a program holds a disk from
+// its first access until the delay after its last one. Accesses closer together than the delay are one span: a program
+// that copies for hours, or looks at a file every 20 minutes, takes 16 bytes.
+
+const (
+	defaultDelay = 1800 // seconds; used when a disk is set to never spin down, or the setting is unknown
+	maxSpans     = 2000 // per disk and program
+	maxUsers     = 300  // programs per disk
+	usesKeep     = 90 * 86400
+	maxLabels    = 4096
+)
+
+type span [2]int64 // first and last access, unix seconds
+
+type lastUse struct {
+	T     float64 `json:"t"`
+	Who   string  `json:"who"`
+	File  string  `json:"file,omitempty"`
+	Write bool    `json:"write"`
+	key   string
+}
+
+type devUser struct {
+	d          *disk
+	writesOnly bool // a parity disk: only writes to the data disk reach it
+}
+
+type procKey struct {
+	pid             int
+	comm, container string
+}
+
+type dirtier struct {
+	key string
+	t   float64
+}
+
+// useBook is the part of Monitor that this file owns; m.mu guards it.
+type useBook struct {
+	spans  map[string]map[string][]span // disk -> program (cause key) -> spans
+	from   float64                      // when recording began
+	byDev  map[uint32][]devUser
+	labels map[procKey]string // cause key of a process
+	dirt   map[uint32]dirtier // who wrote to the page cache of a device last
+	delays float64            // when the spin-down delays were read
+}
+
+// group is what a user can act on: the container, VM or script, or else the program.
+func (c cause) group() (typ, name string) {
+	switch {
+	case c.kind == "unattributed" || c.kind == "no-io/unknown":
+		return "unknown", ""
+	case c.kind == "kernel":
+		return "system", ""
+	case strings.HasPrefix(c.container, "vm:"):
+		return "vm", c.container[3:]
+	case c.container != "":
+		return "container", c.container
+	case strings.HasPrefix(c.origin, "in "):
+		return "script", c.origin[3:]
+	case c.origin == "(ssh)":
+		return "ssh", ""
+	}
+	return "program", c.name
+}
+
+func groupKey(typ, name string) string { return typ + ":" + name }
+
+// groupLabel turns a key into words.
+func groupLabel(key string) string {
+	typ, name, _ := strings.Cut(key, ":")
+	switch typ {
+	case "unknown":
+		return "cause unknown"
+	case "system":
+		return "the system itself"
+	case "vm":
+		return "VM " + name
+	case "container", "script":
+		return name + " (" + typ + ")"
+	case "ssh":
+		return "ssh login"
+	}
+	return name
+}
+
+const systemKey = "system:"
+
+func (u *useBook) keyOf(p *attrib.Proc) string {
+	k := procKey{p.PID, p.Comm, p.Container}
+	if s, ok := u.labels[k]; ok {
+		return s
+	}
+	if len(u.labels) >= maxLabels { // also what lets a reused pid get its own label
+		clear(u.labels)
+	}
+	s := groupKey(cause{kind: "direct", name: normName(p.Comm), container: p.Container, origin: origin(p.Cmd, p.Parents)}.group())
+	u.labels[k] = s
+	return s
+}
+
+// useAccess notes an access. It runs for every access, so it is a few map lookups and no allocation.
+func (m *Monitor) useAccess(a *attrib.Access) {
+	u := &m.uses
+	on := u.byDev[a.Dev]
+	if len(on) == 0 {
+		return
+	}
+	var key string
+	switch {
+	case a.Proc.Comm == "?": // the client of a user share request was not seen
+		key = "unknown:"
+	case a.Via != "kernel":
+		key = u.keyOf(&a.Proc)
+		if !a.Disk { // the write reaches the disk later, by a kernel thread
+			u.dirt[a.Dev] = dirtier{key, a.T}
+		}
+	case !a.Disk:
+		return
+	default:
+		key = systemKey
+		if d, ok := u.dirt[a.Dev]; ok && a.Write && a.T-d.t <= m.o.DirtyLookback.Seconds() {
+			key = d.key
+		}
+	}
+	for _, x := range on {
+		if x.writesOnly && !a.Write {
+			continue
+		}
+		m.useAt(x.d, key, int64(a.T))
+		l := &x.d.last
+		if l.key != key || a.T-l.T > 60 {
+			l.File = ""
+		}
+		l.T, l.key, l.Write = a.T, key, a.Write
+		if a.Path != "" {
+			l.File = a.Path
+		} else if a.Name != "" && l.File == "" {
+			l.File = "…/" + a.Name
+		}
+	}
+}
+
+func (m *Monitor) useAt(d *disk, key string, t int64) {
+	by := m.uses.spans[d.name]
+	if by == nil {
+		by = map[string][]span{}
+		m.uses.spans[d.name] = by
+	}
+	s := by[key]
+	if n := len(s); n > 0 && t-s[n-1][1] <= d.hold() {
+		if t > s[n-1][1] {
+			s[n-1][1] = t
+		}
+		return
+	}
+	if len(s) == 0 && len(by) >= maxUsers {
+		oldest, at := "", int64(1<<62)
+		for k, v := range by {
+			if e := v[len(v)-1][1]; e < at {
+				oldest, at = k, e
+			}
+		}
+		delete(by, oldest)
+	}
+	if len(s) >= maxSpans {
+		s = append(s[:0], s[maxSpans/10:]...)
+	}
+	by[key] = append(s, span{t, t})
+	m.dirty = true
+}
+
+// hold is how many seconds an access keeps the disk awake.
+func (d *disk) hold() int64 {
+	if d.delay > 0 {
+		return d.delay
+	}
+	return defaultDelay
+}
+
+// parseDelay reads Unraid's setting: 0 = never, 1..9 = hours, else minutes. ok is false for "use the default".
+func parseDelay(s string) (secs int64, ok bool) {
+	n, err := strconv.ParseInt(s, 10, 32)
+	switch {
+	case err != nil || n < 0:
+		return 0, false
+	case n < 10:
+		return n * 3600, true
+	}
+	return n * 60, true
+}
+
+// readDelaysLocked picks up the spin-down delays (disks.ini, default in var.ini), at most once a minute.
+func (m *Monitor) readDelaysLocked(now float64) {
+	if now-m.uses.delays < 60 && now >= m.uses.delays {
+		return
+	}
+	m.uses.delays = now
+	def, known := int64(0), false
+	if b, err := os.ReadFile(m.o.VarIni); err == nil {
+		for _, l := range strings.Split(string(b), "\n") {
+			if k, v, ok := strings.Cut(strings.TrimSpace(l), "="); ok && k == "spindownDelay" {
+				def, known = parseDelay(strings.Trim(v, `"`))
+			}
+		}
+	}
+	b, err := os.ReadFile(m.o.DisksIni)
+	if err != nil {
+		return
+	}
+	for _, s := range parseINI(string(b)) {
+		d := m.disks[s.name]
+		if d == nil {
+			continue
+		}
+		if v, ok := parseDelay(s.kv["spindownDelay"]); ok {
+			d.delay, d.delayKnown = v, true
+		} else {
+			d.delay, d.delayKnown = def, known
+		}
+	}
+}
+
+// rebuildUsersLocked maps device numbers to the disks an access reaches.
+func (m *Monitor) rebuildUsersLocked() {
+	m.uses.byDev = map[uint32][]devUser{}
+	for _, n := range m.order {
+		d := m.disks[n]
+		devs, writesOnly := m.devSet(d)
+		for dv := range devs {
+			m.uses.byDev[dv] = append(m.uses.byDev[dv], devUser{d, writesOnly})
+		}
+	}
+}
+
+// pruneUsesLocked forgets spans older than usesKeep. Called before saving.
+func (m *Monitor) pruneUsesLocked(now float64) {
+	cut := int64(now) - usesKeep
+	for _, by := range m.uses.spans {
+		for k, s := range by {
+			i := 0
+			for i < len(s) && s[i][1] < cut {
+				i++
+			}
+			if i == len(s) {
+				delete(by, k)
+			} else if i > 0 {
+				by[k] = append([]span(nil), s[i:]...)
+			}
+		}
+	}
+}
+
+// ---------------------------------------------------------------- query
+
+type held struct {
+	total float64 // seconds the disk was awake with this program holding it
+	alone float64 // of these, seconds nothing else held it: what removing the program would have saved
+}
+
+type cut struct{ a, b float64 }
+
+// holdTimes works out for one disk how long each program held it, within the awake pieces.
+func holdTimes(spans map[string][]span, delay float64, awake []cut) map[string]*held {
+	type edge struct {
+		t    float64
+		key  string
+		open bool
+	}
+	var edges []edge
+	out := map[string]*held{}
+	for key, s := range spans {
+		s = append([]span(nil), s...)
+		sort.Slice(s, func(i, j int) bool { return s[i][0] < s[j][0] })
+		h, i := &held{}, 0
+		var end float64 // spans of one program can overlap: count a moment once
+		for _, x := range s {
+			a, b := max(float64(x[0]), end), float64(x[1])+delay
+			if b <= a {
+				continue
+			}
+			end = b
+			for i < len(awake) && awake[i].b <= a {
+				i++
+			}
+			for j := i; j < len(awake) && awake[j].a < b; j++ {
+				p, q := max(a, awake[j].a), min(b, awake[j].b)
+				if q > p {
+					h.total += q - p
+					edges = append(edges, edge{p, key, true}, edge{q, key, false})
+				}
+			}
+		}
+		if h.total > 0 {
+			out[key] = h
+		}
+	}
+	sort.Slice(edges, func(i, j int) bool { return edges[i].t < edges[j].t })
+	active, prev := map[string]int{}, 0.0
+	for _, e := range edges {
+		if len(active) == 1 {
+			for k := range active {
+				out[k].alone += e.t - prev
+			}
+		}
+		prev = e.t
+		if e.open {
+			active[e.key]++
+		} else {
+			active[e.key]--
+		}
+		if active[e.key] == 0 { // edges at the same moment can come in any order
+			delete(active, e.key)
+		}
+	}
+	return out
+}
+
+// awakePieces returns when the disk was awake, without the times covered by a note or a pause unless expected is set.
+func awakePieces(trs []Transition, notes []Note, name string, from, now float64, expected bool) (out []cut) {
+	for _, s := range segments(trs, name, from, now) {
+		if s.State == "awake" {
+			out = append(out, cut{s.T0, s.T1})
+		}
+	}
+	if expected {
+		return out
+	}
+	for _, n := range notes {
+		var next []cut
+		for _, c := range out {
+			if n.T1 <= c.a || n.T0 >= c.b {
+				next = append(next, c)
+				continue
+			}
+			if n.T0 > c.a {
+				next = append(next, cut{c.a, n.T0})
+			}
+			if n.T1 < c.b {
+				next = append(next, cut{n.T1, c.b})
+			}
+		}
+		out = next
+	}
+	return out
+}
+
+type CauseList struct {
+	Culprits []Culprit          `json:"culprits"`
+	Days     int                `json:"days"`
+	AwakeH   map[string]float64 `json:"awake_h"`       // per disk: hours awake in these days
+	From     float64            `json:"recorded_from"` // before this, a wake-up counts as one spin-down delay
+}
+
+// Causes ranks what woke the disks and kept them awake: one entry per container, VM, script or program, most hours first.
+func (m *Monitor) Causes(days int, disk string, limit int, expected bool) CauseList {
+	m.mu.Lock()
+	now := m.clock()
+	m.readDelaysLocked(now)
+	wakes := append([]Wake(nil), m.wakes...)
+	trs := append([]Transition(nil), m.transitions...)
+	notes := append([]Note(nil), m.notes...)
+	res := CauseList{Days: days, AwakeH: map[string]float64{}, From: m.uses.from}
+	spans, delay := map[string]map[string][]span{}, map[string]float64{}
+	for _, n := range m.order {
+		if disk != "" && disk != n {
+			continue
+		}
+		spans[n], delay[n] = map[string][]span{}, float64(m.disks[n].hold())
+		for k, s := range m.uses.spans[n] {
+			spans[n][k] = append([]span(nil), s...)
+		}
+	}
+	m.mu.Unlock()
+
+	from := now - float64(days)*86400
+	groups := map[string]*Culprit{}
+	get := func(key string) *Culprit {
+		g := groups[key]
+		if g == nil {
+			typ, name, _ := strings.Cut(key, ":")
+			g = &Culprit{Who: groupLabel(key), Type: typ, Name: name, PerDisk: map[string]int{}, AwakePerDisk: map[string]float64{}}
+			groups[key] = g
+		}
+		return g
+	}
+	parts, keys := culprits(wakes, now, days, disk, expected, m.loc)
+	for i, p := range parts { // most frequent first
+		g := get(keys[i])
+		if g.Count == 0 {
+			g.Kind, g.First = p.Kind, p.First
+		}
+		g.Count += p.Count
+		for d, n := range p.PerDisk {
+			g.PerDisk[d] += n
+		}
+		for h, n := range p.Hours {
+			g.Hours[h] += n
+		}
+		g.First = min(g.First, p.First)
+		if p.Last >= g.Last {
+			g.Last, g.Example = p.Last, p.Example
+		}
+		for _, r := range p.Remotes {
+			if len(g.Remotes) < 5 && !contains(g.Remotes, r) {
+				g.Remotes = append(g.Remotes, r)
+			}
+		}
+		g.Parts = append(g.Parts, p)
+	}
+	for _, w := range wakes { // a wake-up from before the recording holds the disk for at least one delay
+		if s := spans[w.Disk]; s != nil && w.T >= from {
+			k := groupKey(causeOf(w).group())
+			s[k] = append(s[k], span{int64(w.T), int64(w.T)})
+		}
+	}
+	for n, s := range spans {
+		awake := awakePieces(trs, notes, n, from, now, expected)
+		sum := 0.0
+		for _, c := range awake {
+			sum += c.b - c.a
+		}
+		res.AwakeH[n] = sum / 3600
+		for k, h := range holdTimes(s, delay[n], awake) {
+			if groups[k] == nil && h.total < 60 {
+				continue
+			}
+			g := get(k)
+			g.AwakeH += h.total / 3600
+			g.AloneH += h.alone / 3600
+			g.AwakePerDisk[n] = h.total / 3600
+		}
+	}
+	out := make([]Culprit, 0, len(groups))
+	for _, g := range groups {
+		out = append(out, *g)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := &out[i], &out[j]
+		if ua, ub := a.Type == "unknown", b.Type == "unknown"; ua != ub { // says nothing about a cause
+			return ub
+		}
+		if a.AwakeH != b.AwakeH {
+			return a.AwakeH > b.AwakeH
+		}
+		if a.Count != b.Count {
+			return a.Count > b.Count
+		}
+		return a.Who < b.Who
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	res.Culprits = out
+	return res
+}

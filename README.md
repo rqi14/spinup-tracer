@@ -76,11 +76,11 @@ Then open **Tools > Spinup Tracer**. Removing the plugin stops the daemon and ke
 
 The page shows:
 
-- one card per spinning disk (array disks and HDD pools): asleep or awake, since when, read and write counters;
+- one card per spinning disk (array disks and HDD pools): asleep or awake, since when, and for an awake disk how long nothing has used it, when it should spin down and which program used it last (point at it for the file);
 - a **Tracing** card: whether tracing is working, the tracing lag, and what the daemon itself costs: events per second, CPU use over the last 60 seconds (percent of one core), resident memory and events the kernel buffer dropped;
 - **SSD pool activity**: read and write speed of each device of the non-rotational pools, and which containers and processes are behind it, refreshed every 4 seconds. **Pause** freezes the list. It is measured only while the page is open and visible and the section is neither paused nor folded away;
 - a **Timeline**: one bar per disk for the last 24 hours, 3, 7 or 30 days, showing when it was awake, asleep or not observed (while the daemon was not running), with a tick for each wake-up. The fainter the awake part, the less the disk was used, so a disk that is only kept awake by a read now and then stands out from a busy one. Hover a segment (or tap it on a touch screen) to see its start, end and duration and how busy the disk was at that moment, for example `Asleep · 2h 34m 51s`, `2026-12-19 14:05:12 → 16:40:03`; hover or tap a tick to see the wake-up;
-- **Top causes**: the recurring reasons the disks woke up in the last 7 days, with counts and the hours of day they happen at. Click an entry to see the latest example in full: command lines, all parent programs and files;
+- **Top causes**: the containers, VMs, scripts and programs behind the awake time of the last 7 days, most hours first. Waking a disk is only half of it: every later read or write starts the spin-down delay again, so a program that looks at a file every 20 minutes keeps a disk awake without ever waking it, and is listed too. Click an entry to see how much of that time nothing else used the disks (what you would gain without it), the ways it woke them, and the latest example in full: command lines, all parent programs and files;
 - recent wake-ups with the responsible process, container or VM, and the files involved, one line each; the arrow opens a row. Filter them by disk, by program or container, or search the latest 300;
 - **Sleep share per day**: for each disk, a bar per day for the part of the day it was asleep, with the number of wake-ups. Hover for the longest sleep.
 
@@ -118,7 +118,7 @@ The page says why the daemon does not run and shows its log. **Diagnostic report
 The plugin installs a `spinuptracer` command (a symlink in `/usr/local/sbin`) so that scripts and agents working over ssh do not need to talk to the socket themselves. Text is the default output, `--json` prints the raw API JSON. All times are server-local.
 
 ```
-spinuptracer culprits [--days 7] [--disk disk1]      # start here: who keeps waking the disks, ranked
+spinuptracer culprits [--days 7] [--disk disk1]      # start here: who wakes the disks and keeps them awake, ranked
 spinuptracer wakes [-n 20] [--since 24h] [--disk disk1] [-v]
 spinuptracer wake <id> [-v]                          # -v: command line, parent scripts, files, dirtiers
 spinuptracer timeline [--hours 24] [--disk disk1]    # awake / asleep / unknown segments
@@ -134,9 +134,12 @@ Example (names invented):
 
 ```
 $ spinuptracer culprits --days 7
-12x  find in container "backup" ← /bin/sh /scripts/nightly.sh  [user-share]  disks: disk1=9 disk2=3  hours: 03(11) 04(1)  last: 2026-01-09 03:02:11  e.g. #418
-5x  smbd  [user-share]  disks: disk2=5  hours: 19(3) 20(2)  last: 2026-01-08 19:40:02  e.g. #409  clients: alice@laptop (192.0.2.7)
-2x  kernel threads (no user process seen)  [kernel]  disks: disk1=2  hours: 05(2)  last: 2026-01-07 05:00:33  e.g. #397
+backup (container)  kept awake 14.2h (9.6h alone)  woke 12x  disks: disk1=9 disk2=3  hours: 03(11) 04(1)  last: 2026-01-09 03:02:11  e.g. #418
+    11x  find in container "backup" ← /bin/sh /scripts/nightly.sh  [user-share]  e.g. #418
+    1x  rsync in container "backup"  [write-back]  e.g. #402
+torrent (container)  kept awake 6.0h (5.1h alone)  woke 0x
+smbd  kept awake 3.1h (3.1h alone)  woke 5x  disks: disk2=5  hours: 19(3) 20(2)  last: 2026-01-08 19:40:02  e.g. #409  clients: alice@laptop (192.0.2.7)
+    5x  smbd  [user-share]  e.g. #409
 
 $ spinuptracer wake 418 -v
 #418  2026-01-09 03:02:11  disk1  find in container "backup", started by /bin/sh /scripts/nightly.sh ← crond, listed /mnt/disk1/photos through the user share
@@ -151,8 +154,8 @@ The same data is available from the daemon's unix socket (`/var/run/spinuptracer
 
 | Endpoint | Parameters | Returns |
 |---|---|---|
-| `GET /api/state` | `format` | Per-disk state and since when, tracing health, daemon CPU (60 s), memory, events per second and dropped events. |
-| `GET /api/culprits` | `days` 1..90 (7), `disk`, `limit` 1..100 (20), `expected` 0/1, `format` | Wake-ups grouped by cause: `who`, `kind`, `count`, `per_disk`, `first`, `last`, `hours` (24 slots, local time), `example`, `remotes`. Wake-ups covered by a note or a pause are left out unless `expected=1`. |
+| `GET /api/state` | `format` | Per-disk state and since when (`delay_s` = spin-down delay, 0 = never; for awake disks `idle_s` and `last`, the program that used it last), tracing health, daemon CPU (60 s), memory, events per second and dropped events. |
+| `GET /api/culprits` | `days` 1..90 (7), `disk`, `limit` 1..100 (20), `expected` 0/1, `format` | What kept the disks awake, one entry per container, VM, script or program (`type`, `name`, `who`), most hours first: `awake_h` (hours it held disks awake, summed over the disks; `awake_per_disk`), `alone_h` (of these, hours nothing else did), and its wake-ups: `count`, `per_disk`, `first`, `last`, `hours` (24 slots, local time), `example`, `remotes`, and `parts` (the different ways, each with `who` and `kind`). At the top level `awake_h` per disk and `recorded_from`: before that time a wake-up counts as one spin-down delay. Times covered by a note or a pause are left out unless `expected=1`. |
 | `GET /api/wakes` | `disk`, `since` (unix seconds, or `90m`, `24h`, `7d`), `limit` 1..500 (100), `verbose` 0/1, `format` | Newest first. JSON carries the full attribution; text is one line per wake-up and `verbose=1` adds the evidence. |
 | `GET /api/wakes/<id>` | `verbose`, `format` | One wake-up. |
 | `GET /api/timeline` | `hours` 1..720 (24), `disk`, `format` | Per disk: segments `{t0,t1,state}` with state `awake`, `asleep` or `unknown` (time the daemon was not running is never guessed; only a restart of up to 15 seconds with the same state before and after is not shown as a gap), the wake-ups in the window (`who` = the program and its container or script, `summary` = the whole sentence), and for array disks `busy` `{from,step,pct}`: the percentage of the awake time with reads or writes per 5 minutes (`-1` = asleep or not known). |

@@ -21,6 +21,14 @@ type Culprit struct {
 		Summary string `json:"summary"`
 	} `json:"example"` // the most recent wake of this group
 	Remotes []string `json:"remotes,omitempty"` // distinct SMB clients, at most 5
+
+	// Set on an entry of Causes, which stands for everything one container, VM, script or program did.
+	Type         string             `json:"type,omitempty"` // container | vm | script | ssh | program | system | unknown
+	Name         string             `json:"name,omitempty"`
+	AwakeH       float64            `json:"awake_h"` // hours it kept disks awake, summed over the disks
+	AloneH       float64            `json:"alone_h"` // of these, hours nothing else did
+	AwakePerDisk map[string]float64 `json:"awake_per_disk,omitempty"`
+	Parts        []Culprit          `json:"parts,omitempty"` // its different ways to wake a disk, most frequent first
 }
 
 type cause struct {
@@ -154,12 +162,12 @@ func normName(n string) string {
 	return n
 }
 
-// Culprits groups the wakes of the last `days` days (rolling, counted back from now) by cause. Wakes marked
+// culprits groups the wakes of the last `days` days (rolling, counted back from now) by cause. Wakes marked
 // expected (a note or a pause covered them) are left out unless includeExpected. disk "" = all disks.
-// loc decides what "local hour" means for the histogram.
-func Culprits(wakes []Wake, now float64, days int, disk string, limit int, includeExpected bool, loc *time.Location) []Culprit {
+// loc decides what "local hour" means for the histogram. group[i] is the key of the group (see uses.go) of list[i].
+func culprits(wakes []Wake, now float64, days int, disk string, includeExpected bool, loc *time.Location) (list []Culprit, group []string) {
 	since := now - float64(days)*86400
-	groups := map[string]*Culprit{}
+	groups, keys := map[string]*Culprit{}, map[*Culprit]string{}
 	for _, w := range wakes {
 		if w.T < since || w.T > now || (disk != "" && w.Disk != disk) || (w.Expected && !includeExpected) {
 			continue
@@ -168,7 +176,7 @@ func Culprits(wakes []Wake, now float64, days int, disk string, limit int, inclu
 		g := groups[c.key()]
 		if g == nil {
 			g = &Culprit{Who: c.label(), Kind: c.kind, PerDisk: map[string]int{}, First: w.T, Last: w.T}
-			groups[c.key()] = g
+			groups[c.key()], keys[g] = g, groupKey(c.group())
 		}
 		g.Count++
 		g.PerDisk[w.Disk]++
@@ -183,9 +191,9 @@ func Culprits(wakes []Wake, now float64, days int, disk string, limit int, inclu
 			g.Example.ID, g.Example.Summary = w.ID, wakeSummary(w)
 		}
 	}
-	out := make([]Culprit, 0, len(groups))
+	out := make([]*Culprit, 0, len(groups))
 	for _, g := range groups {
-		out = append(out, *g)
+		out = append(out, g)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		// Wakes nobody could attribute (history from before tracing, paused periods) say nothing about a
@@ -201,10 +209,10 @@ func Culprits(wakes []Wake, now float64, days int, disk string, limit int, inclu
 		}
 		return out[i].Who < out[j].Who
 	})
-	if len(out) > limit {
-		out = out[:limit]
+	for _, g := range out {
+		list, group = append(list, *g), append(group, keys[g])
 	}
-	return out
+	return list, group
 }
 
 func contains(s []string, x string) bool {

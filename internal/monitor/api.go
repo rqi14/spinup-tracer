@@ -18,12 +18,17 @@ type diskState struct {
 	Reads  *int64   `json:"reads"`
 	Writes *int64   `json:"writes"`
 	Type   string   `json:"type"`
+
+	Delay *int64   `json:"delay_s,omitempty"` // Unraid's spin-down delay, 0 = never
+	Idle  *float64 `json:"idle_s,omitempty"`  // awake disks: seconds since the last read or write
+	Last  *lastUse `json:"last,omitempty"`    // awake disks: the last program that used it
 }
 
 func (m *Monitor) stateJSON() map[string]any {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.clock()
+	m.readDelaysLocked(now)
 	paused := now < m.pausedUntil
 	disks := map[string]diskState{}
 	for n, d := range m.disks {
@@ -37,6 +42,21 @@ func (m *Monitor) stateJSON() map[string]any {
 		if d.hasCtr {
 			r, w := d.ctr.Reads, d.ctr.Writes
 			s.Reads, s.Writes = &r, &w
+		}
+		if d.delayKnown {
+			v := d.delay
+			s.Delay = &v
+		}
+		if d.state == "awake" {
+			if d.lastIO > 0 {
+				v := max(0, now-d.lastIO)
+				s.Idle = &v
+			}
+			if d.last.T > 0 {
+				l := d.last
+				l.Who = groupLabel(l.key)
+				s.Last = &l
+			}
 		}
 		disks[n] = s
 	}
@@ -223,11 +243,8 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, string, []byte) {
 		if disk != "" && !m.knownDisk(disk) {
 			return fail(400, "unknown disk %q", disk)
 		}
-		m.mu.Lock()
-		ws := append([]Wake(nil), m.wakes...)
-		m.mu.Unlock()
-		cs := Culprits(ws, m.clock(), days, disk, limit, expected, m.loc)
-		return out(map[string]any{"culprits": cs, "days": days}, func() string { return m.textCulprits(cs) })
+		cs := m.Causes(days, disk, limit, expected)
+		return out(cs, func() string { return m.textCulprits(cs.Culprits) })
 	case p == "/api/timeline":
 		hours, err := intParam(q, "hours", 24, 1, 720)
 		if err != nil {

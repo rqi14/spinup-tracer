@@ -42,14 +42,15 @@ func TestTextForms(t *testing.T) {
 	}
 
 	state := get(e.m, "/api/state?format=text").Body.String()
-	for _, want := range []string{"disk1  awake  since " + e.m.ts(hr(6)) + "\n", "parity  asleep  since " + e.m.ts(hr(5)) + "\n", "tracing  not working  lag 0.0s  events 0/s  cpu 0.0% (60s)  mem "} {
+	for _, want := range []string{"disk1  awake  since " + e.m.ts(hr(6)) + "  idle 0s  last read by backup (container) at " + e.m.ts(hr(6)) + ": /mnt/user/photos/a.jpg\n", "parity  asleep  since " + e.m.ts(hr(5)) + "\n", "tracing  not working  lag 0.0s  events 0/s  cpu 0.0% (60s)  mem "} {
 		if !strings.Contains(state, want) {
 			t.Errorf("state text missing %q:\n%s", want, state)
 		}
 	}
 
 	cul := get(e.m, "/api/culprits?format=text").Body.String()
-	wantCul := "1x  cat in container \"backup\" ← /bin/bash /scripts/sync.sh  [user-share]  disks: disk1=1  hours: 06(1)  last: " + e.m.ts(hr(6)) + "  e.g. #1\n"
+	wantCul := "backup (container)  kept awake 0.0h (0.0h alone)  woke 1x  disks: disk1=1  hours: 06(1)  last: " + e.m.ts(hr(6)) + "  e.g. #1\n" +
+		"    1x  cat in container \"backup\" ← /bin/bash /scripts/sync.sh  [user-share]  e.g. #1\n"
 	if cul != wantCul {
 		t.Errorf("culprits text:\n%q\nwant\n%q", cul, wantCul)
 	}

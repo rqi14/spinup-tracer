@@ -216,3 +216,9 @@ func TestShortCause(t *testing.T) {
 		}
 	}
 }
+
+// Culprits is what the tests in this package were written against: the ungrouped list, cut to limit.
+func Culprits(wakes []Wake, now float64, days int, disk string, limit int, expected bool, loc *time.Location) []Culprit {
+	l, _ := culprits(wakes, now, days, disk, expected, loc)
+	return l[:min(limit, len(l))]
+}

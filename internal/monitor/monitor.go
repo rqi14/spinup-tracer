@@ -49,6 +49,7 @@ func setOf(s ...string) map[string]bool {
 type Options struct {
 	DataDir       string               // "" = don't persist
 	DisksIni      string               // default /var/local/emhttp/disks.ini
+	VarIni        string               // default /var/local/emhttp/var.ini
 	Mdstat        string               // default /proc/mdstat
 	SysClassBlock string               // default /sys/class/block
 	SysFsBtrfs    string               // default /sys/fs/btrfs
@@ -151,6 +152,11 @@ type disk struct {
 
 	// How busy the disk was in the current 5 minutes, see busy.go: counted up to busyMark.
 	busyMark, busySecs, awakeSecs float64
+
+	delay      int64 // spin-down delay in seconds, 0 = never; see uses.go
+	delayKnown bool
+	lastIO     float64 // when the read and write counters last changed; 0 = not seen yet
+	last       lastUse
 }
 
 type Monitor struct {
@@ -190,6 +196,7 @@ type Monitor struct {
 	lostAt      float64 // when lost last grew; 0 = never
 	usage       usageRing
 	pool        poolIO
+	uses        useBook
 	dataDirErr  error
 
 	traceOK     bool
@@ -201,6 +208,9 @@ type Monitor struct {
 func New(o Options) *Monitor {
 	if o.DisksIni == "" {
 		o.DisksIni = "/var/local/emhttp/disks.ini"
+	}
+	if o.VarIni == "" {
+		o.VarIni = "/var/local/emhttp/var.ini"
 	}
 	if o.Mdstat == "" {
 		o.Mdstat = "/proc/mdstat"
@@ -227,6 +237,7 @@ func New(o Options) *Monitor {
 		iniBuf: make([]byte, 0, 8192), mdBuf: make([]byte, 0, 4096)}
 	m.started = o.Clock()
 	m.lastSave = m.started
+	m.uses = useBook{spans: map[string]map[string][]span{}, from: m.started, labels: map[procKey]string{}, dirt: map[uint32]dirtier{}}
 	if o.DataDir != "" {
 		if m.dataDirErr = ValidateDataDir(o.DataDir); m.dataDirErr == nil {
 			m.load()
@@ -410,6 +421,9 @@ func (m *Monitor) Discover() error {
 	m.disks, m.order = next, order
 	m.lastIni, m.lastMd = nil, nil // new disk list: force the next Sample to observe again
 	m.rebuildAsleepLocked()
+	m.rebuildUsersLocked()
+	m.uses.delays = 0
+	m.readDelaysLocked(m.clock())
 	return nil
 }
 
@@ -477,6 +491,7 @@ func (m *Monitor) OnAccess(a attrib.Access) {
 	defer m.mu.Unlock()
 	m.events++
 	m.pool.onAccess(a)
+	m.useAccess(&a)
 	for i := len(m.acc) - 1; i >= 0 && i >= len(m.acc)-4; i-- {
 		p := &m.acc[i]
 		if p.Proc.PID == a.Proc.PID && p.Dev == a.Dev && p.Ino == a.Ino && p.Disk == a.Disk && p.Write == a.Write &&
@@ -645,7 +660,7 @@ func (m *Monitor) Observe(counters map[string]Counters, states map[string]string
 				if d.firstAct == 0 || now-d.lastAct > 20 {
 					d.firstAct, d.pendR, d.pendW = now, 0, 0
 				}
-				d.lastAct = now
+				d.lastAct, d.lastIO = now, now
 				d.busySecs += sampleSecs
 				d.pendR += max(0, c.Reads-d.ctr.Reads)
 				d.pendW += max(0, c.Writes-d.ctr.Writes)
@@ -687,6 +702,7 @@ func (m *Monitor) Observe(counters map[string]Counters, states map[string]string
 			m.transitions = append([]Transition(nil), m.transitions[1000:]...)
 		}
 		if prev == "asleep" && st == "awake" {
+			d.lastIO = now
 			m.recordWake(d, now)
 		}
 	}
@@ -768,9 +784,13 @@ type stateFile struct {
 	Wakes       []Wake              `json:"wakes"`
 	Notes       []Note              `json:"notes"`
 	Busy        map[string]*BusyLog `json:"busy,omitempty"`
-	WakeSeq     int                 `json:"wake_seq"`
-	LastSeen    float64             `json:"last_seen"`
-	Masked      bool                `json:"masked"` // written by a version that masks passwords
+
+	Uses     map[string]map[string][]span `json:"uses,omitempty"`
+	UsesFrom float64                      `json:"uses_from,omitempty"`
+
+	WakeSeq  int     `json:"wake_seq"`
+	LastSeen float64 `json:"last_seen"`
+	Masked   bool    `json:"masked"` // written by a version that masks passwords
 }
 
 func (m *Monitor) load() {
@@ -805,6 +825,19 @@ func (m *Monitor) load() {
 		if l != nil && len(l.Pct) <= busyKeep {
 			m.busy[n] = l
 		}
+	}
+	for n, by := range s.Uses {
+		for k, v := range by {
+			if len(v) == 0 {
+				delete(by, k)
+			}
+		}
+		if by != nil {
+			m.uses.spans[n] = by
+		}
+	}
+	if s.UsesFrom > 0 {
+		m.uses.from = s.UsesFrom
 	}
 	m.lastSeen = s.LastSeen
 	if m.lastSeen == 0 && len(m.transitions) > 0 {
@@ -861,7 +894,9 @@ func (m *Monitor) Save() error {
 	m.mu.Lock()
 	now := m.clock()
 	m.lastSave, m.dirty = now, false
-	b, err := json.Marshal(stateFile{m.transitions, m.wakes, m.notes, m.busyLocked(now), m.wakeSeq, now, true})
+	m.pruneUsesLocked(now)
+	b, err := json.Marshal(stateFile{Transitions: m.transitions, Wakes: m.wakes, Notes: m.notes, Busy: m.busyLocked(now),
+		Uses: m.uses.spans, UsesFrom: m.uses.from, WakeSeq: m.wakeSeq, LastSeen: now, Masked: true})
 	m.mu.Unlock()
 	if err != nil {
 		return err

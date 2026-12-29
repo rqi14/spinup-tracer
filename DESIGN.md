@@ -19,7 +19,7 @@ One static daemon on the host plus one page in the Unraid web UI.
   What Spinup Tracer does differently: it works from the block layer and FUSE request ids, so it reports what really
   reached the device (bytes, metadata vs file data), names who dirtied a disk before a kernel-thread write woke it,
   lists the programs started around a wake that did no I/O, keeps per-day sleep statistics, and is a single-purpose
-  tool that never moves files. It does not report SMB clients.
+  tool that never moves files.
 - Cost: needs the `fuse:fuse_request_send/end` tracepoints (Unraid 7.1+). On older kernels only state
   tracking and direct (non-user-share) access attribution work; the page says so.
 
@@ -97,6 +97,11 @@ kernel write-back) the process that dirtied the disk.
   3. No access at all (e.g. a SMART command) → list non-noise programs started in `[flip−30 s, flip+5 s]`.
 - Kept in memory: 10 minutes of accesses and execs; 5000 wake records and 40000 state transitions, capped by count, never by age.
 - Stats per day (asleep/awake minutes, share, wake/sleep counts, longest sleep), day boundaries in host local time.
+- **Who keeps a disk awake** (`uses.go`). Every access starts the spin-down delay again, so each disk has, per container, VM,
+  script or program, a list of spans (first and last access; accesses closer together than the delay are one span). An entry's
+  awake time is its spans, each extended by the delay, cut to the time the disk was really awake; `alone` is the part no other
+  entry covers. A write counts when the program makes it, and again when a kernel thread writes it out. Recorded for every
+  access: 126 ns and no allocation in the benchmark. Kept for 90 days in `state.json` (`uses`, `uses_from`).
 - Pause only switches tracing off (`tracing_on=0`); it always expires by itself (max 720 min). State sampling continues.
 
 ## Power
@@ -162,8 +167,8 @@ Wake record: `{id, t, observed, disk, paused, reads, writes, had_io, note, expec
 
 ## Not doing (until someone needs it)
 
-File-level events on ZFS/btrfs array disks (block layer and direct access still work), LUKS specifics, SMB/NFS
-client addresses, dashboard tile, translations, CI, arming tracing only while a disk is asleep.
+File-level events on ZFS/btrfs array disks (block layer and direct access still work), LUKS specifics, NFS
+client addresses, translations, CI, arming tracing only while a disk is asleep.
 
 ## Work split
 
