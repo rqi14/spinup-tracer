@@ -39,7 +39,7 @@ A wake-up that involved no I/O (for example a SMART query sent to the drive) lis
 
 ## How it works
 
-Spinup Tracer creates its own tracefs instance and listens to a handful of kernel events: block-layer requests, XFS file and journal events, FUSE request start/end, and process exec.
+Spinup Tracer creates its own tracefs instance and listens to a handful of kernel events: block-layer requests, XFS file and journal events, FUSE request start/end, and process start (including the first arguments, which name the script).
 
 - The trigger of a wake-up is the first request that was actually queued to the device (`block_bio_queue`), not a guess based on timing.
 - Access through user shares goes through FUSE. Each FUSE request is matched to the client process by its request id, so directory and attribute reads (`LOOKUP`, `GETATTR`, `READDIR`) are attributed as well as file data.

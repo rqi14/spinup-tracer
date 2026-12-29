@@ -341,3 +341,14 @@ func TestNoNameIsUnknown(t *testing.T) {
 		t.Fatal(by)
 	}
 }
+
+// A pid that is used again by a program of the same name belongs to another script.
+func TestReusedPidGetsItsOwnLabel(t *testing.T) {
+	u := useBook{labels: map[int]procLabel{}, about: map[string]*about{}}
+	rm := func(script string) string {
+		return u.keyOf(&attrib.Proc{PID: 7, Comm: "rm", Cmd: "rm x", Parents: []string{"bash " + script}})
+	}
+	if a, b, c := rm("/opt/old.sh"), rm("/opt/new.sh"), rm("/opt/new.sh"); a != "script:old.sh" || b != "script:new.sh" || c != b {
+		t.Fatal(a, b, c)
+	}
+}

@@ -28,7 +28,6 @@ const (
 	dockerRetry    = 10 * time.Second
 	mapCap         = 4096
 	maxScansPerSec = 5
-	maxScripts     = 100 // per second
 	maxFDs         = 4096
 	maxDirFDs      = 16384                  // the newest ones matter there, and they come last
 	maxProcRead    = 4096                   // of a file in /proc: a program can make its own command line gigabytes long
@@ -45,15 +44,12 @@ type procEnt struct {
 type node struct {
 	ppid      int
 	comm, exe string
+	args      string // its command line, NUL separated and not masked: see cmd
+	next      string // the arguments of an exec that is under way
 	cont      string // container, when known: inherited at fork, or learned while the process was alive
 	exp       time.Time
 }
 
-// scriptEnt is the command line of a shell or interpreter, read the moment it started.
-type scriptEnt struct {
-	exe, cmd string
-	exp      time.Time
-}
 type pathKey struct {
 	dev uint32
 	ino uint64
@@ -95,9 +91,6 @@ type ProcResolver struct {
 	mu         sync.Mutex
 	cache      map[int]procEnt
 	nodes      map[int]node
-	scripts    map[int]scriptEnt
-	scriptSec  int64 // NoteScript: how many in this second
-	scriptN    int
 	names      map[string]string // docker container id -> name
 	lastFetch  time.Time
 	paths      map[pathKey]pathEnt
@@ -120,7 +113,6 @@ func NewProcResolver(procRoot, dockerSock string) *ProcResolver {
 		sock:     dockerSock,
 		cache:    map[int]procEnt{},
 		nodes:    map[int]node{},
-		scripts:  map[int]scriptEnt{},
 		names:    map[string]string{},
 		paths:    map[pathKey]pathEnt{},
 		dirs:     map[dirKey]pathEnt{},
@@ -158,41 +150,24 @@ func (r *ProcResolver) NoteExec(pid int, exe string) {
 	defer r.mu.Unlock()
 	capMap(r.nodes, nodeCap, func(n node) bool { return now.After(n.exp) })
 	n := r.nodes[pid] // keeps the ppid learned at fork time
-	n.exe, n.exp = exe, now.Add(nodeTTL)
+	n.exe, n.args, n.next, n.exp = exe, n.next, "", now.Add(nodeTTL)
 	r.nodes[pid] = n
 	delete(r.cache, pid) // a cached "gone" answer for this pid is now stale
 	delete(r.ancs, pid)
 }
 
-// NoteScript is called the moment a shell or an interpreter starts, possibly before NoteFork and NoteExec, which come in
-// batches: most scripts are over by then, and "bash" is all that would be known. Safe to call beside the other methods.
-func (r *ProcResolver) NoteScript(pid int, exe string) {
-	now := r.now()
-	r.mu.Lock()
-	if s := now.Unix(); s != r.scriptSec {
-		r.scriptSec, r.scriptN = s, 0
-	}
-	r.scriptN++
-	busy := r.scriptN > maxScripts
-	r.mu.Unlock()
-	if busy {
-		return
-	}
-	raw, err := r.readFile(filepath.Join(r.root, strconv.Itoa(pid), "cmdline"))
-	if err != nil || len(raw) == 0 {
-		return
-	}
-	cmd := cmdString(raw)
+func (r *ProcResolver) NoteArgs(pid int, args string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	capMap(r.scripts, mapCap, func(e scriptEnt) bool { return now.After(e.exp) })
-	r.scripts[pid] = scriptEnt{exe, cmd, now.Add(ancKeep)}
+	n := r.nodes[pid]
+	n.next, n.exp = args, r.now().Add(nodeTTL)
+	r.nodes[pid] = n // NoteExec, which follows, keeps the size of the map
 }
 
-// cmdOf is the best that is known about what a process ran that is gone (r.mu held).
-func (r *ProcResolver) cmdOf(pid int, n node) string {
-	if s, ok := r.scripts[pid]; ok && s.exe == n.exe && r.now().Before(s.exp) {
-		return s.cmd
+// cmd is the best that is known about what a process ran that is gone.
+func (n node) cmd() string {
+	if n.args != "" {
+		return cmdString([]byte(n.args))
 	}
 	return n.exe
 }
@@ -384,13 +359,12 @@ func (r *ProcResolver) readGone(tid int, comm string) Proc {
 	if ok && !r.now().Before(n.exp) {
 		ok = false
 	}
-	cmd := r.cmdOf(tid, n)
 	r.mu.Unlock()
 	p := Proc{PID: tid, Comm: comm}
 	if !ok {
 		return p
 	}
-	p.Cmd, p.Container = trunc(cmd, 200), n.cont
+	p.Cmd, p.Container = trunc(n.cmd(), 200), n.cont
 	if comm == unknownComm || comm == "" {
 		p.Comm = n.comm // stale (the parent's name until exec), so exe wins below
 		if n.exe != "" {
@@ -569,14 +543,13 @@ func (r *ProcResolver) walk(pid int, wantContainer bool) (parents []string, cont
 			usedTable = true
 			r.mu.Lock()
 			n, ok := r.nodes[pid]
-			cmd := r.cmdOf(pid, n)
 			r.mu.Unlock()
 			if !ok || !r.now().Before(n.exp) {
 				break
 			}
 			name := n.comm
 			if n.exe != "" {
-				label, name = cmd, filepath.Base(n.exe)
+				label, name = n.cmd(), filepath.Base(n.exe)
 				if len(name) > 15 {
 					name = name[:15] // comm is 15 chars
 				}

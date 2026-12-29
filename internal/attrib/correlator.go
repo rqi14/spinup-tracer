@@ -197,6 +197,8 @@ func (c *Correlator) Feed(ev trace.Event) (acc []Access, exec *ExecRec) {
 		}
 		c.r.NoteExec(pid, ev.Exe)
 		return nil, &ExecRec{T: ev.T, Exe: ev.Exe, Proc: c.r.Lookup(pid, ev.Comm)}
+	case trace.KindArgs:
+		c.r.NoteArgs(ev.ExecPID, ev.Args)
 	case trace.KindFork:
 		c.r.NoteFork(ev.PPID, ev.ChildPID, ev.ChildComm)
 	case trace.KindBlock, trace.KindXfsRead, trace.KindXfsWrite, trace.KindXfsMeta, trace.KindXfsLookup:

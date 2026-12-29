@@ -13,6 +13,7 @@ import (
 type fakeResolver map[int]attrib.Proc
 
 func (f fakeResolver) Lookup(tid int, _ string) attrib.Proc { return f[tid] }
+func (fakeResolver) NoteArgs(int, string)                   {}
 func (fakeResolver) NoteExec(int, string)                   {}
 func (fakeResolver) NoteFork(int, int, string)              {}
 

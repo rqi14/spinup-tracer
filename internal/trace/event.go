@@ -13,6 +13,7 @@ const (
 	KindFuseEnd                   // fuse:fuse_request_end — emitted in the FUSE SERVER thread (e.g. shfs) that answered the request
 	KindExec                      // sched:sched_process_exec
 	KindFork                      // sched:sched_process_fork — also fires for new threads; emitted in the parent
+	KindArgs                      // our own probe — the arguments of a program that is about to start; comes right before its KindExec
 	KindXfsLookup                 // xfs:xfs_lookup — a name looked up in a directory on a tracked device (dcache miss only)
 )
 
@@ -33,7 +34,8 @@ type Event struct {
 	Op   int    // FuseSend: opcode (1 LOOKUP, 3 GETATTR, 14 OPEN, 15 READ, 16 WRITE, 28 READDIR, 44 READDIRPLUS ...)
 
 	Exe     string // Exec: filename=
-	ExecPID int    // Exec: pid= (falls back to TID)
+	ExecPID int    // Exec, Args: pid= (falls back to TID)
+	Args    string // Args: the first arguments, each followed by a NUL, like /proc/<pid>/cmdline. Not masked
 
 	PPID      int    // Fork: parent pid
 	ChildPID  int    // Fork: child pid (a tid when a thread was created)

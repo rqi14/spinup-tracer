@@ -96,20 +96,76 @@ func TestOpenFilters(t *testing.T) {
 	}
 }
 
-func TestOpenScripts(t *testing.T) {
+const argvFormat = `name: argv
+ID: 1999
+format:
+	field:unsigned short common_type;	offset:0;	size:2;	signed:0;
+	field:unsigned char common_flags;	offset:2;	size:1;	signed:0;
+	field:unsigned char common_preempt_count;	offset:3;	size:1;	signed:0;
+	field:int common_pid;	offset:4;	size:4;	signed:1;
+
+	field:unsigned long __probe_ip;	offset:8;	size:8;	signed:0;
+	field:u64 n;	offset:16;	size:8;	signed:0;
+	field:__data_loc char[] a0;	offset:24;	size:4;	signed:1;
+	field:__data_loc char[] a1;	offset:28;	size:4;	signed:1;
+	field:__data_loc char[] a2;	offset:32;	size:4;	signed:1;
+	field:__data_loc char[] a3;	offset:36;	size:4;	signed:1;
+	field:__data_loc char[] a4;	offset:40;	size:4;	signed:1;
+	field:__data_loc char[] a5;	offset:44;	size:4;	signed:1;
+`
+
+func TestArgvProbe(t *testing.T) {
 	root := fakeTree(t, "block/block_bio_queue", "sched/sched_process_exec")
-	s, err := Open(Config{Root: root, Scripts: true, uptime: func() (float64, error) { return 100, nil }})
+	dyn := filepath.Join(root, "dynamic_events")
+	const other = "p:other/probe do_exit\n"
+	os.WriteFile(dyn, []byte(other), 0o644)
+	dir := filepath.Join(root, "instances", "spinuptracer", "events", "spinuptracer", "argv")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "format"), []byte(argvFormat), 0o644)
+	s, err := Open(fakeCfg(root, 100))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if a := s.Active(); len(a) != 1 || a[0] != execEvent {
-		t.Errorf("active = %v", a)
+	if !slices.Contains(s.Active(), "spinuptracer/argv") || readf(t, root, "events/spinuptracer/argv/enable") != "1" {
+		t.Error(s.Active())
 	}
-	for f, want := range map[string]string{"buffer_percent": "0", "buffer_size_kb": "64", "events/" + execEvent + "/filter": scriptFilter} {
-		if got := readf(t, root, f); got != want {
-			t.Errorf("%s = %q, want %q", f, got, want)
+	b, _ := os.ReadFile(dyn)
+	if got := string(b); !strings.HasPrefix(got, other+"-:spinuptracer/argv\np:spinuptracer/argv start_thread n=+u0($arg3):u64 a0=+u0(+u8($arg3)):ustring a1=+u0(+u16($arg3)):ustring") {
+		t.Errorf("%s", got) // others' probes must stay, and an old one of ours must go first
+	}
+	if got := probeGroup("spinup-tracer.2"); got != "spinup_tracer_2" {
+		t.Error(got)
+	}
+
+	ev := func(n uint64, args ...string) []byte {
+		p := make([]byte, 48)
+		le.PutUint16(p, 1999)
+		le.PutUint32(p[4:], 77)
+		le.PutUint64(p[16:], n)
+		for i, a := range args {
+			le.PutUint32(p[24+4*i:], uint32(len(p))|uint32(len(a)+1)<<16)
+			p = append(append(p, a...), 0)
 		}
+		return p
+	}
+	e, ok := s.l.event(ev(2, "bash", "/opt/a b.sh", "", "TOKEN=secret"), 1)
+	if !ok || e.Kind != KindArgs || e.ExecPID != 77 || e.Args != "bash\x00/opt/a b.sh\x00" { // the environment stays out
+		t.Errorf("%v %+v", ok, e)
+	}
+	if e, ok := s.l.event(ev(9, "1", "2", "3", "4", "5", "6"), 1); !ok || e.Args != "1\x002\x003\x004\x005\x006\x00" {
+		t.Errorf("%v %+v", ok, e)
+	}
+	if e, _ := s.l.event(ev(1, strings.Repeat("x", 3000)), 1); len(e.Args) != maxArgsLen {
+		t.Error(len(e.Args))
+	}
+	for _, n := range []uint64{0, 1 | 0xffd00000<<32} { // a 32-bit stack
+		if e, ok := s.l.event(ev(n, "x"), 1); ok {
+			t.Errorf("%d: %+v", n, e)
+		}
+	}
+	if _, ok := s.l.event(ev(1, "x")[:40], 1); ok {
+		t.Error("short event accepted")
 	}
 }
 

@@ -43,6 +43,10 @@ tracefs instance `spinuptracer`, `trace_clock=boot`. Block and xfs events are fi
 - `fuse:fuse_request_send` (emitted in the client task) and `fuse:fuse_request_end` (emitted in the FUSE
   server thread that answered, e.g. an `shfs` thread); both carry `(connection, req)`
 - `sched:sched_process_exec`
+- `spinuptracerd:argv`, our own kprobe on `start_thread`: the first arguments of a program that starts. The exec event only
+  has the file, `bash` for most scripts, and a short script is gone before the buffers are read. The kernel copies the
+  arguments into the same buffer, so there is no extra wake-up. Slots after the last argument hold the environment and are
+  never decoded. Kernels without kprobes: such scripts are known by their interpreter only.
 
 Correlation (`internal/attrib`, streaming, raw events are not kept):
 

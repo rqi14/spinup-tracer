@@ -28,9 +28,8 @@ func env(k, def string) string {
 	return def
 }
 
-func sockPath() string       { return env("ST_SOCKET", "/var/run/spinuptracer.sock") }
-func instance() string       { return env("ST_INSTANCE", "spinuptracerd") }
-func scriptInstance() string { return instance() + "-scripts" }
+func sockPath() string { return env("ST_SOCKET", "/var/run/spinuptracer.sock") }
+func instance() string { return env("ST_INSTANCE", "spinuptracerd") }
 
 // The program runs as two processes, see internal/helper: the one that is started keeps root and does very little, and
 // starts the other, which does the work without root.
@@ -76,12 +75,6 @@ func workerMain() {
 	} else {
 		sess = s
 		log.Printf("spinuptracer: tracing %d devices, events: %v", len(devs), sess.Active())
-	}
-	var scripts *trace.Session
-	if sess != nil {
-		if scripts, err = trace.Open(trace.Config{Scripts: true, Instance: scriptInstance()}); err != nil {
-			log.Printf("spinuptracer: short scripts may stay unnamed: %v", err)
-		}
 	}
 	traceOK, lag := sess != nil, 0.0
 	if sess != nil {
@@ -130,23 +123,6 @@ func workerMain() {
 	})
 	if err := mon.Discover(); err != nil {
 		log.Fatalf("spinuptracer: reading the disk list: %v", err)
-	}
-	if scripts != nil && scripts.Filling() != nil {
-		go func() {
-			var sec int64
-			n := 0
-			for range scripts.Filling() {
-				if s := time.Now().Unix(); s != sec {
-					sec, n = s, 0
-				}
-				_, _ = scripts.Drain(func(ev trace.Event) { n++; res.NoteScript(ev.ExecPID, ev.Exe) })
-				// The first ones are read at once. A storm of them is read in batches, which finds only those that still run.
-				if n > 20 {
-					time.Sleep(50 * time.Millisecond)
-				}
-				scripts.Drained()
-			}
-		}()
 	}
 	corr := attrib.New(res)
 	corr.SetAsleep(mon.DevAsleep) // lock-free; lets the correlator resolve paths while the disk is still spinning up

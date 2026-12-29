@@ -444,6 +444,7 @@ func warm(c *Correlator, tids ...int) *Correlator {
 	return c
 }
 
+func (f *fakeRes) NoteArgs(pid int, args string)           {}
 func (f *fakeRes) NoteFork(parent, child int, comm string) {}
 
 type pathRes struct {

@@ -21,10 +21,6 @@ type Config struct {
 
 	Btrfs []Btrfs // btrfs file systems on Devs: their file events are generic kernel events with their own filters
 
-	// Scripts makes this a session of its own that carries nothing but the start of shells and interpreters, and whose
-	// Filling fires at once instead of when a buffer fills up. Devs is not needed then.
-	Scripts bool
-
 	uptime func() (float64, error) // test hook; default reads /proc/uptime
 }
 
@@ -41,15 +37,11 @@ const (
 	btrfsDirty    = "writeback/writeback_mark_inode_dirty" // in the context of the writer, once per dirtied folio
 	btrfsBtreeIno = 1                                      // the inode that holds the file system's metadata
 
-	bufferKB  = 4096 // kernel trace buffer per CPU
-	scriptsKB = 64
-
-	execEvent = "sched/sched_process_exec"
-	// The kernel does the choosing: a server starts a lot of programs that need no such care. The name of a program says
-	// what it is; of a script that is run by one of these it says nothing, and its command line is gone when it ends.
-	scriptFilter = `filename ~ "*sh" || filename ~ "*/python*" || filename ~ "*/php*" || filename ~ "*/perl*"`
-
+	bufferKB     = 4096 // kernel trace buffer per CPU
 	fillPercent  = 25
+	argvEvent    = "/argv" // see argvProbe
+	maxArgs      = 6
+	maxArgsLen   = 1200 // bytes; more than is ever shown, so that masking sees that something was cut off
 	maxQueue     = 1024 // events; one page holds fewer
 	offsetEvery  = time.Minute
 	selfTestWait = time.Second
@@ -82,6 +74,7 @@ type Session struct {
 	inst     string
 	active   []string
 	on       bool
+	group    string // of argvProbe
 	uptime   func() (float64, error)
 	offset   float64 // unix seconds minus boot-clock seconds
 	offsetAt time.Time
@@ -96,7 +89,6 @@ type Session struct {
 	rearm   chan struct{}
 	onFile  *os.File // tracing_on and per_cpu/cpuN/stats stay open: they are needed after root is given up
 	stats   []*os.File
-	scripts bool
 	missed  uint64 // events the kernel flagged as lost on pages we read
 }
 
@@ -122,7 +114,7 @@ func Open(cfg Config) (*Session, error) {
 	if cfg.Instance == "" {
 		cfg.Instance = "spinuptracer"
 	}
-	if len(cfg.Devs) == 0 && !cfg.Scripts {
+	if len(cfg.Devs) == 0 {
 		return nil, errors.New("trace: no devices to track")
 	}
 	if cfg.uptime == nil {
@@ -133,13 +125,15 @@ func Open(cfg Config) (*Session, error) {
 	}
 	s := &Session{
 		inst:   filepath.Join(cfg.Root, "instances", cfg.Instance),
-		uptime: cfg.uptime, scripts: cfg.Scripts,
+		group:  probeGroup(cfg.Instance),
+		uptime: cfg.uptime,
 	}
 	// An existing directory means an unclean previous exit; everything below reconfigures it from scratch.
 	if err := os.MkdirAll(s.inst, 0o755); err != nil {
 		return nil, err
 	}
 	if err := s.configure(cfg.Devs, cfg.Btrfs); err != nil {
+		_ = editProbes(cfg.Root, "-:"+s.group+argvEvent)
 		return nil, err
 	}
 	// Open the buffers before enabling so nothing is missed.
@@ -177,17 +171,11 @@ func (s *Session) configure(devs []uint32, btrfs []Btrfs) error {
 	if err := s.write("trace_clock", "boot"); err != nil {
 		return err
 	}
-	size, fill := bufferKB, fillPercent
-	if s.scripts {
-		size, fill = scriptsKB, 0
-	}
-	if err := s.write("buffer_size_kb", strconv.Itoa(size)); err != nil {
+	if err := s.write("buffer_size_kb", strconv.Itoa(bufferKB)); err != nil {
 		return err
 	}
-	if err := s.write("buffer_percent", strconv.Itoa(fill)); err != nil && s.scripts { // when Filling fires; without it the kernel uses 50
-		return err
-	}
-	_ = s.write("events/enable", "0") // best effort: a reused instance may still have events on
+	_ = s.write("buffer_percent", strconv.Itoa(fillPercent)) // when Filling fires; without it the kernel uses 50
+	_ = s.write("events/enable", "0")                        // best effort: a reused instance may still have events on
 
 	hp, err := s.read("events/header_page")
 	if err != nil {
@@ -217,9 +205,10 @@ func (s *Session) configure(devs []uint32, btrfs []Btrfs) error {
 		s.l.btrfs = btrfs
 	}
 
-	if s.scripts {
-		tps = []tpDef{{execEvent, true, true}}
-		filters[execEvent] = scriptFilter
+	root := filepath.Dir(filepath.Dir(s.inst))
+	_ = editProbes(root, "-:"+s.group+argvEvent) // left by an unclean exit; adding to it would report everything twice
+	if err := editProbes(root, argvProbe(s.group)); err == nil {
+		tps = append(tps[:len(tps):len(tps)], tpDef{s.group + argvEvent, false, false})
 	}
 
 	for _, tp := range tps {
@@ -376,8 +365,7 @@ func (s *Session) Drain(fn func(Event)) (n int, err error) {
 		_ = s.refreshOffset() // keep the old offset if /proc/uptime hiccups
 	}
 	cutoff := math.Inf(1)
-	if s.scripts { // now matters, not the order; and the clock below lags by up to 10 ms
-	} else if up, err := s.uptime(); err == nil {
+	if up, err := s.uptime(); err == nil {
 		cutoff = up
 	}
 	clear(s.done)
@@ -499,8 +487,49 @@ func (s *Session) Close() error {
 // Dir is where the kernel keeps an instance.
 func Dir(instance string) string { return filepath.Join(defaultRoot, "instances", instance) }
 
-// Remove switches an instance off and deletes it, with its buffers. No error when there is none.
+// argvProbe defines an event that carries the command line of every program that starts. sched_process_exec has only the
+// file, which is "bash" for most scripts, and /proc/<pid>/cmdline is gone by the time the buffers are read: a script often
+// takes a few milliseconds. start_thread(regs, ip, sp) is the last step of an exec: the new stack is ready, and at sp
+// are the number of arguments and the pointers to them. The kernel copies them itself, so nothing has to wake up.
+// x86_64, and a kernel with kprobes; without it, short scripts are known by the name of their interpreter only.
+func argvProbe(group string) string {
+	var b strings.Builder
+	b.WriteString("p:" + group + argvEvent + " start_thread n=+u0($arg3):u64")
+	for i := range maxArgs {
+		fmt.Fprintf(&b, " a%d=+u0(+u%d($arg3)):ustring", i, 8*(i+1))
+	}
+	return b.String()
+}
+
+// probeGroup turns the name of an instance into one that is allowed for events, which all instances share.
+func probeGroup(instance string) string {
+	return strings.Map(func(c rune) rune {
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' {
+			return c
+		}
+		return '_'
+	}, instance)
+}
+
+// editProbes adds or removes one definition. Never open this file with O_TRUNC: that deletes the probes of all others.
+func editProbes(root, line string) error {
+	f, err := os.OpenFile(filepath.Join(root, "dynamic_events"), os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = f.WriteString(line + "\n")
+	return err
+}
+
+// Remove switches an instance off and deletes it, with its buffers and its probe. No error when there is none.
 func Remove(dir string) error {
+	err := removeInstance(dir)
+	_ = editProbes(filepath.Dir(filepath.Dir(dir)), "-:"+probeGroup(filepath.Base(dir))+argvEvent) // fails if there is none
+	return err
+}
+
+func removeInstance(dir string) error {
 	if _, err := os.Stat(dir); os.IsNotExist(err) {
 		if _, err := os.Stat(filepath.Dir(dir)); err != nil { // tracefs is not there: nothing can be said
 			return err

@@ -265,7 +265,7 @@ func New(o Options) *Monitor {
 	}
 	m.started = o.Clock()
 	m.lastSave = m.started
-	m.uses = useBook{spans: map[string]map[string][]span{}, from: m.started, labels: map[procKey]string{}, dirt: map[uint32]dirtier{}, about: map[string]*about{}}
+	m.uses = useBook{spans: map[string]map[string][]span{}, from: m.started, labels: map[int]procLabel{}, dirt: map[uint32]dirtier{}, about: map[string]*about{}}
 	if o.DataDir != "" {
 		if m.dataDirErr = ValidateDataDir(o.DataDir); m.dataDirErr == nil {
 			m.load()

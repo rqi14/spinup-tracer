@@ -88,6 +88,7 @@ type evDef struct {
 	fname, pid, buf       int
 	ppid                  int
 	last                  int
+	args                  [maxArgs]int
 	need                  int // payload bytes required before any field is read
 }
 
@@ -189,7 +190,14 @@ func (l *layout) add(name, text string) error {
 		d.print = true
 		get("buf", &d.buf)
 	default:
-		return fmt.Errorf("trace: unknown event %s", name)
+		if !strings.HasSuffix(name, argvEvent) {
+			return fmt.Errorf("trace: unknown event %s", name)
+		}
+		d.kind = KindArgs
+		get("n", &d.count)
+		for i := range d.args {
+			get("a"+strconv.Itoa(i), &d.args[i])
+		}
 	}
 	if missing != "" {
 		return fmt.Errorf("trace: %s has no field %q", name, missing)
@@ -358,6 +366,25 @@ func (l *layout) event(p []byte, ts uint64) (Event, bool) {
 		e.PPID = int(int32(le.Uint32(p[d.ppid:])))
 		e.ChildPID = int(int32(le.Uint32(p[d.pid:])))
 		e.ChildComm = l.intern(str)
+	case KindArgs:
+		// What follows the last argument on the stack is the environment, which can hold secrets: never read past n.
+		n := le.Uint64(p[d.count:])
+		if n == 0 || n > 1<<24 { // a 32-bit program: its stack looks different
+			return Event{}, false
+		}
+		var b []byte
+		for _, a := range d.args[:min(n, maxArgs)] {
+			str, ok := dataLoc(p, a)
+			if !ok {
+				return Event{}, false
+			}
+			b = append(append(b, str...), 0)
+			if len(b) > maxArgsLen {
+				b = b[:maxArgsLen]
+				break
+			}
+		}
+		e.Args, e.ExecPID = string(b), e.TID
 	case KindXfsLookup:
 		str, ok := dataLoc(p, d.fname)
 		if !ok {

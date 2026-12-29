@@ -303,30 +303,24 @@ func TestAncestorSeenEarlierAndGone(t *testing.T) {
 
 // "bash x.sh" ends within milliseconds; its command line was read when it started, the fork and exec events come later.
 func TestShortScriptKeepsItsName(t *testing.T) {
-	root := t.TempDir()
-	r := NewProcResolver(root, "")
-	fakeProc(t, root, 800, 1, "bash\x00/opt/copy.sh\x00--password=abc\x00", "bash", "0::/\n", 0)
-	r.NoteScript(800, "/usr/bin/bash")
-	os.RemoveAll(filepath.Join(root, "800"))
+	r := NewProcResolver(t.TempDir(), "")
 	r.NoteFork(1, 800, "sh")
+	r.NoteArgs(800, "bash\x00/opt/copy.sh\x00--password=abc\x00")
 	r.NoteExec(800, "/usr/bin/bash")
 	r.NoteFork(800, 801, "bash")
+	r.NoteArgs(801, "dd\x00if=/mnt/disk1/a\x00")
 	r.NoteExec(801, "/usr/bin/dd")
-	if p := r.Lookup(801, ""); strings.Join(p.Parents, "|") != "bash /opt/copy.sh --password=***" {
+	if p := r.Lookup(801, ""); p.Comm != "dd" || p.Cmd != "dd if=/mnt/disk1/a" || strings.Join(p.Parents, "|") != "bash /opt/copy.sh --password=***" {
 		t.Fatalf("%+v", p)
 	}
-	if p := r.Lookup(800, "bash"); p.Cmd != "bash /opt/copy.sh --password=***" {
-		t.Fatalf("%+v", p)
-	}
-	r.NoteExec(800, "/usr/bin/rsync") // "exec rsync" at the end of it: another program now
+	r.NoteExec(800, "/usr/bin/rsync") // "exec rsync" at the end of it, whose arguments were lost: not those of the script
 	if p := r.Lookup(800, ""); p.Cmd != "/usr/bin/rsync" {
 		t.Fatalf("%+v", p)
 	}
-	for i := 0; i < maxScripts*2; i++ { // a storm
-		r.NoteScript(900+i, "/bin/sh")
-	}
-	if r.scriptN < maxScripts {
-		t.Fatal(r.scriptN)
+	r.NoteFork(1, 800, "sh") // the pid is used again
+	r.NoteExec(800, "/usr/bin/bash")
+	if p := r.Lookup(800, ""); p.Cmd != "/usr/bin/bash" {
+		t.Fatalf("%+v", p)
 	}
 }
 

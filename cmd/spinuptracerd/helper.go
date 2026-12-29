@@ -104,10 +104,8 @@ func helperMain() int {
 	case <-time.After(3 * time.Second):
 	}
 	os.Remove(sockPath())
-	for _, i := range []string{instance(), scriptInstance()} {
-		if e := trace.Remove(trace.Dir(i)); e != nil {
-			log.Printf("spinuptracer: removing the trace instance: %v", e)
-		}
+	if e := trace.Remove(trace.Dir(instance())); e != nil {
+		log.Printf("spinuptracer: removing the trace instance: %v", e)
 	}
 	if err != nil {
 		var x *exec.ExitError

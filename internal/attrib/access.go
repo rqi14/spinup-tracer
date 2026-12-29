@@ -24,6 +24,8 @@ type Resolver interface {
 	Lookup(tid int, comm string) Proc
 	// NoteExec is called for every exec event so short-lived processes are known before they exit.
 	NoteExec(pid int, exe string)
+	// NoteArgs is called before NoteExec with the arguments of the program, as in /proc/<pid>/cmdline.
+	NoteArgs(pid int, args string)
 	// NoteFork is called for every fork event (threads included), so ancestry survives short-lived processes.
 	NoteFork(parent, child int, childComm string)
 }

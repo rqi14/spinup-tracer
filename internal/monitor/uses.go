@@ -94,9 +94,9 @@ func (b *about) note(p *attrib.Proc) {
 	}
 }
 
-type procKey struct {
-	pid             int
-	comm, container string
+// procLabel is the cause key of a process, valid while the rest is the same: pids are used again.
+type procLabel struct {
+	comm, container, cmd, parent, key string
 }
 
 type dirtier struct {
@@ -109,7 +109,7 @@ type useBook struct {
 	spans  map[string]map[string][]span // disk -> program (cause key) -> spans
 	from   float64                      // when recording began
 	byDev  map[uint32]*devUse
-	labels map[procKey]string // cause key of a process
+	labels map[int]procLabel  // by pid
 	dirt   map[uint32]dirtier // who wrote to the page cache of a device last
 	about  map[string]*about  // cause key -> what else is known
 	delays float64            // when the spin-down delays were read
@@ -228,11 +228,16 @@ func groupLabel(key string) string {
 const systemKey = "system:"
 
 func (u *useBook) keyOf(p *attrib.Proc) string {
-	k := procKey{p.PID, p.Comm, p.Container}
-	if s, ok := u.labels[k]; ok {
-		return s
+	l := procLabel{comm: p.Comm, container: p.Container, cmd: p.Cmd}
+	if len(p.Parents) > 0 {
+		l.parent = p.Parents[0]
 	}
-	if len(u.labels) >= maxLabels { // also what lets a reused pid get its own label
+	if old, ok := u.labels[p.PID]; ok {
+		if l.key = old.key; l == old {
+			return l.key
+		}
+	}
+	if len(u.labels) >= maxLabels {
 		clear(u.labels)
 	}
 	s := groupKey(cause{kind: "direct", name: normName(p.Comm), container: p.Container, origin: origin(p.Cmd, p.Parents), job: jobName(p.Cmd, p.Parents)}.group())
@@ -245,7 +250,8 @@ func (u *useBook) keyOf(p *attrib.Proc) string {
 		b = &about{File: map[string]string{}}
 		u.about[s] = b
 	}
-	u.labels[k] = s
+	l.key = s
+	u.labels[p.PID] = l
 	b.note(p)
 	return s
 }
