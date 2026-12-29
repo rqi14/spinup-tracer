@@ -60,6 +60,12 @@ type Options struct {
 	Remote        func(pid int) string // user@machine behind a Samba (smbd) process; nil = feature off
 	Proc          string               // default /proc
 	Resolver      attrib.Resolver      // names the processes in the pool activity; nil = feature off
+	Isolation     string               // why the daemon still has root; "" = it has given it up
+
+	// What needs root; the daemon hands in the helper process. nil = done here.
+	ProcIO    func() [][3]int64 // pid, bytes read, bytes written
+	CronLines func() []string
+	Store     Store
 }
 
 // Counters are the cumulative md read/write counts of one array disk.
@@ -222,7 +228,7 @@ func New(o Options) *Monitor {
 		o.Mdstat = "/proc/mdstat"
 	}
 	if o.Cron == nil {
-		o.Cron = []string{"/etc/cron.d/*", "/var/spool/cron/crontabs/root"}
+		o.Cron = CronFiles
 	}
 	if o.SysClassBlock == "" {
 		o.SysClassBlock = "/sys/class/block"
@@ -242,8 +248,17 @@ func New(o Options) *Monitor {
 	if o.Clock == nil {
 		o.Clock = func() float64 { return float64(time.Now().UnixNano()) / 1e9 }
 	}
+	if o.Store == nil {
+		o.Store = DirStore(o.DataDir)
+	}
+	if o.ProcIO == nil {
+		o.ProcIO = func() [][3]int64 { return ReadProcIO(o.Proc) }
+	}
 	m := &Monitor{o: o, loc: time.Local, disks: map[string]*disk{}, busy: map[string]*BusyLog{}, pend: map[int]float64{}, floors: map[int]float64{},
 		iniBuf: make([]byte, 0, 8192), mdBuf: make([]byte, 0, 4096)}
+	if o.CronLines == nil {
+		m.o.CronLines = func() []string { return ReadCron(m.o.Cron) }
+	}
 	m.started = o.Clock()
 	m.lastSave = m.started
 	m.uses = useBook{spans: map[string]map[string][]span{}, from: m.started, labels: map[procKey]string{}, dirt: map[uint32]dirtier{}}
@@ -280,6 +295,9 @@ func allDigits(s string) bool {
 
 // ValidateDataDir refuses paths that would write to the array (spinning disks up and filling them).
 func ValidateDataDir(p string) error {
+	if p != "" && !strings.HasPrefix(p, "/") && !filepath.IsAbs(p) {
+		return fmt.Errorf("data dir %q is not a full path", p)
+	}
 	if onArray(filepath.ToSlash(filepath.Clean(p))) {
 		return fmt.Errorf("data dir %q is on the array; use a pool or /boot", p)
 	}
@@ -804,19 +822,21 @@ type stateFile struct {
 
 func (m *Monitor) load() {
 	p := filepath.Join(m.o.DataDir, "state.json")
-	b, err := os.ReadFile(p)
-	if err != nil {
+	b, err := m.o.Store.Load()
+	if err != nil { // saving would replace a history that is there with an empty one
+		m.dataDirErr = fmt.Errorf("the history could not be read, so it is not saved either: %w", err)
+		log.Printf("spinuptracer: %v", m.dataDirErr)
+		return
+	}
+	if b == nil {
 		return
 	}
 	var s stateFile
 	if err := json.Unmarshal(b, &s); err != nil {
 		// Keep the unreadable file for a human instead of overwriting it with an empty history on the next save.
 		log.Printf("spinuptracer: %s unreadable (%v); moved to state.json.corrupt", p, err)
-		_ = os.Rename(p, p+".corrupt")
+		_ = m.o.Store.Corrupt()
 		return
-	}
-	if fi, err := os.Lstat(p); err == nil && fi.Mode().Perm()&0o077 != 0 {
-		m.dirty, m.lastSave = true, 0 // written by a version before 2026.12.26b, readable by others: replace it on the next tick
 	}
 	m.transitions, m.wakes, m.notes, m.wakeSeq = s.Transitions, s.Wakes, s.Notes, s.WakeSeq
 	for i := range m.wakes {
@@ -910,30 +930,7 @@ func (m *Monitor) Save() error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(m.o.DataDir, 0o700); err != nil {
-		return err
-	}
-	tmp := filepath.Join(m.o.DataDir, "state.json.tmp")
-	// Appdata is often writable by others: never open a file or symlink that is already there.
-	if err := os.Remove(tmp); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(b)
-	if err == nil {
-		err = f.Sync()
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return os.Rename(tmp, filepath.Join(m.o.DataDir, "state.json"))
+	return m.o.Store.Save(b)
 }
 
 // Stop finalizes pending wakes and saves. Call once on shutdown.

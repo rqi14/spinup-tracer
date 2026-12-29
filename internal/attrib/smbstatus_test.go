@@ -70,7 +70,7 @@ func TestSmbstatusCacheExpiresAndFailureIsCached(t *testing.T) {
 }
 
 func TestSmbstatusRealRunnerMissingBinary(t *testing.T) {
-	s := NewSmbStatus()
+	s := NewSmbStatus(RunSmbStatus)
 	t.Setenv("PATH", "")
 	if got := s.Remote(1); got != "" {
 		t.Errorf("got %q", got)

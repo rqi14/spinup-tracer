@@ -22,7 +22,7 @@ foreach (['/api/state', '/api/wakes?limit=' . ($st_m[2] === 'short' ? 16 : 500),
 	'/api/timeline?hours=' . $st_m[1], $st_m[3] ? '/api/pool-io' : ''] as $st_t) {
 	if ($st_t === '') { $st_first[] = 'null'; continue; }
 	$st_r = st_relay('GET', $st_t);
-	if (!$st_r || $st_r[0] !== 200) { $st_first = null; break; }   // the script asks again and says what is wrong
+	if (!$st_r || $st_r[0] !== 200 || json_decode($st_r[1]) === null) { $st_first = null; break; }   // the script asks again and says what is wrong
 	$st_first[] = str_replace('<', '\u003c', $st_r[1]);   // JSON has "<" only inside strings; this keeps it from ending the script
 }
 ?>
@@ -124,7 +124,7 @@ setTimeout(function(){document.documentElement.classList.remove('dw-wait')},2000
 <form method="POST" action="/update.php" target="progressFrame">
 <input type="hidden" name="#command" value="/usr/local/emhttp/plugins/spinuptracer/scripts/rc.spinuptracer">
 <input type="hidden" name="#arg[1]" value="restart">
-<input type="submit" value="Restart Spinup Tracer"><input type="button" value="Copy report" onclick="dwCopy(this)">
+<input type="submit" value="Restart Spinup Tracer" id="dw-restart"><input type="button" value="Copy report" onclick="dwCopy(this)">
 <a href="https://github.com/rqi14/spinup-tracer/issues" target="_blank" rel="noopener">Report a problem</a>
 <span class="dw-mut">Paste the report into the issue. It contains versions, status and the log; look through it before you post it.</span>
 </form>
@@ -692,7 +692,8 @@ function render(s,w,t,c,tl){
   h+='<div class="dw-card"><b>Tracing</b><br><span class="'+(s.trace_ok?'green-text':'red-text')+'">'+(s.trace_ok?'working':'not working')+'</span><br>'
     +mut('lag '+E(lag==null?'?':Number(lag).toFixed(1))+' s, '+E(s.events_per_s==null?'?':Number(s.events_per_s).toFixed(1))+' events/s')+'<br>'
     +mut('CPU '+(s.cpu_pct==null?'?':Number(s.cpu_pct).toFixed(1)+'% (60 s)')+', memory '+(s.rss_kb>0?Math.round(s.rss_kb/1024)+' MB':'?'))+'<br>'
-    +(s.lost_events>0?'<span class="orange-text" title="The kernel buffer dropped events; attribution may be incomplete.">'+E(s.lost_events)+' events lost'+(s.lost_at?', last '+F(s.lost_at):'')+'</span>':mut('0 events lost'))+'</div>';
+    +(s.lost_events>0?'<span class="orange-text" title="The kernel buffer dropped events; attribution may be incomplete.">'+E(s.lost_events)+' events lost'+(s.lost_at?', last '+F(s.lost_at):'')+'</span>':mut('0 events lost'))
+    +(s.isolation?'<br><span class="orange-text" title="'+E(s.isolation)+'">Runs with root rights: they could not be given up on this server. Please report this.</span>':'')+'</div>';
   d.getElementById('dw-cards').innerHTML=h;
   lastTl=tl; drawTimeline();
   renderCauses(c);

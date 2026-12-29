@@ -38,6 +38,7 @@ func fakeTree(t *testing.T, events ...string) string {
 		if err := os.WriteFile(filepath.Join(inst, "per_cpu", c, "trace_pipe_raw"), nil, 0o644); err != nil {
 			t.Fatal(err)
 		}
+		os.WriteFile(filepath.Join(inst, "per_cpu", c, "stats"), nil, 0o644)
 	}
 	return root
 }

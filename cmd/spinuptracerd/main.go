@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"spinuptracer/internal/attrib"
+	"spinuptracer/internal/helper"
 	"spinuptracer/internal/httpd"
 	"spinuptracer/internal/monitor"
 	"spinuptracer/internal/trace"
@@ -26,50 +27,101 @@ func env(k, def string) string {
 	return def
 }
 
+func sockPath() string { return env("ST_SOCKET", "/var/run/spinuptracer.sock") }
+func instance() string { return env("ST_INSTANCE", "spinuptracerd") }
+
+// The program runs as two processes, see internal/helper: the one that is started keeps root and does very little, and
+// starts the other, which does the work without root.
 func main() {
 	runtime.GOMAXPROCS(1)   // one P: no idle-P spinning, no parallel GC workers; the load is a few events a second
 	debug.SetGCPercent(100) // 400 let the process grow to ~190 MB under load (measured); a normal target costs little CPU
-	lookback, _ := strconv.Atoi(env("ST_DIRTY_LOOKBACK", "60"))
-	res := attrib.NewProcResolver("/proc", "/var/run/docker.sock")
-	mon := monitor.New(monitor.Options{
-		DataDir:       dataDir(os.Getenv("ST_DATA")),
-		DirtyLookback: time.Duration(lookback) * time.Second,
-		Remote:        attrib.NewSmbStatus().Remote,
-		Resolver:      res,
+	if len(os.Args) > 1 && os.Args[1] == "worker" {
+		workerMain()
+		return
+	}
+	os.Exit(helperMain())
+}
+
+func workerMain() {
+	var isolation string // why something of root is left
+	keeps := func(err error) {
+		if err != nil && isolation == "" {
+			isolation = err.Error()
+			log.Printf("spinuptracer: running with less isolation: %v", err)
+		}
+	}
+	mountErr := ownMounts()
+
+	hc := helper.NewClient(helperConn(), func(err error) {
+		log.Fatalf("spinuptracer: the helper process is gone (%v), stopping", err)
 	})
-	if err := mon.Discover(); err != nil {
+
+	// While there still is root: everything that has to be opened with it.
+	first := monitor.New(monitor.Options{Store: hc}) // only for the list of disks; the history is read without root
+	if err := first.Discover(); err != nil {
 		log.Fatalf("spinuptracer: reading the disk list: %v", err)
 	}
-
-	btrfs, mounts := mon.Btrfs()
-	res.SetMounts(mounts)
+	btrfs, mounts := first.Btrfs()
 
 	// Tracing is optional at runtime: without it the daemon still records sleep/wake state.
 	var sess *trace.Session
-	if devs := mon.Devs(); len(devs) == 0 {
+	if devs := first.Devs(); len(devs) == 0 {
 		log.Print("spinuptracer: no tracked device numbers; state tracking only")
-	} else if s, err := trace.Open(trace.Config{Devs: devs, Btrfs: btrfs, Instance: env("ST_INSTANCE", "spinuptracerd")}); err != nil {
+	} else if s, err := trace.Open(trace.Config{Devs: devs, Btrfs: btrfs, Instance: instance()}); err != nil {
 		log.Printf("spinuptracer: tracing unavailable, state tracking only: %v", err)
 	} else {
 		sess = s
-		defer sess.Close()
 		log.Printf("spinuptracer: tracing %d devices, events: %v", len(devs), sess.Active())
 	}
-	log.Printf("spinuptracer: started, pid %d", os.Getpid())
-	corr := attrib.New(res)
-	corr.SetAsleep(mon.DevAsleep) // lock-free; lets the correlator resolve paths while the disk is still spinning up
-
-	corr.SetWriteWakes(mon.WriteWakes)
-	corr.SetShare(mon.OnShare)
-
-	sock := env("ST_SOCKET", "/var/run/spinuptracer.sock")
+	traceOK, lag := sess != nil, 0.0
+	if sess != nil {
+		if d, err := sess.SelfTest(); err != nil {
+			log.Printf("spinuptracer: trace self-test failed: %v", err)
+			traceOK = false
+		} else {
+			lag = d.Seconds()
+		}
+	}
+	sock := sockPath()
 	os.Remove(sock) // stale socket from an unclean exit
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
 		log.Fatalf("spinuptracer: %v", err)
 	}
-	os.Chmod(sock, 0o600)
-	defer os.Remove(sock)
+	if err := os.Chmod(sock, 0o600); err != nil { // stays root's: only root may connect
+		log.Fatalf("spinuptracer: %v", err)
+	}
+
+	if mountErr == nil {
+		mountErr = hideDisks()
+	}
+	keeps(mountErr)
+	keeps(dropRoot())
+	monitor.HelperPID = os.Getppid()
+	log.Printf("spinuptracer: started, pid %d", os.Getpid())
+
+	lookback, _ := strconv.Atoi(env("ST_DIRTY_LOOKBACK", "60"))
+	res := attrib.NewProcResolver("/proc", dockerSock)
+	res.UseOps(hc)
+	res.SetMounts(mounts)
+	mon := monitor.New(monitor.Options{
+		DataDir:       os.Getenv("ST_DATA"),
+		DirtyLookback: time.Duration(lookback) * time.Second,
+		Remote:        attrib.NewSmbStatus(hc.SmbStatus).Remote,
+		Resolver:      res,
+		Store:         hc,
+		ProcIO:        hc.ProcIO,
+		CronLines:     hc.Cron,
+		Isolation:     isolation,
+	})
+	if err := mon.Discover(); err != nil {
+		log.Fatalf("spinuptracer: reading the disk list: %v", err)
+	}
+	corr := attrib.New(res)
+	corr.SetAsleep(mon.DevAsleep) // lock-free; lets the correlator resolve paths while the disk is still spinning up
+
+	corr.SetWriteWakes(mon.WriteWakes)
+	corr.SetShare(mon.OnShare)
 	go func() { log.Printf("spinuptracer: api stopped: %v", httpd.Serve(ln, mon.Serve)) }()
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
@@ -82,15 +134,6 @@ func main() {
 		}
 		if ex != nil {
 			mon.OnExec(*ex)
-		}
-	}
-	traceOK, lag := sess != nil, 0.0
-	if sess != nil {
-		if d, err := sess.SelfTest(); err != nil {
-			log.Printf("spinuptracer: trace self-test failed: %v", err)
-			traceOK = false
-		} else {
-			lag = d.Seconds()
 		}
 	}
 	enabled := true

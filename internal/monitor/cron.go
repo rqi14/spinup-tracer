@@ -103,18 +103,29 @@ func parseCron(line string) (j cronJob, ok bool) {
 	}
 	j.dow.set[0] = j.dow.set[0] || j.dow.set[7]
 	j.expr, j.cmd = strings.Join(f[:], " "), attrib.MaskSecrets(line)
-	bare := strings.NewReplacer(`"`, "", `'`, "").Replace(line)
-	if m := userScript.FindStringSubmatch(bare); m != nil {
-		j.key = groupKey("script", m[1])
-	} else if p := pluginIn(bare); p != "" {
-		j.key = groupKey("plugin", p)
-	} else if s := scriptIn(bare); s != "" {
-		j.key = groupKey("script", clip(s, 60))
-	}
+	j.key = scriptKey(strings.NewReplacer(`"`, "", `'`, "").Replace(line))
 	return j, true
 }
 
-func readCron(files []string) (out []cronJob) {
+// scriptKey is the cause key of the script or plugin that a command line runs, or "".
+func scriptKey(cmd string) string {
+	if m := userScript.FindStringSubmatch(cmd); m != nil {
+		return groupKey("script", strings.ReplaceAll(m[1], `\ `, " "))
+	}
+	if p := pluginIn(cmd); p != "" {
+		return groupKey("plugin", p)
+	}
+	if s := scriptIn(cmd); s != "" {
+		return groupKey("script", clip(s, 60))
+	}
+	return ""
+}
+
+// CronFiles are the crontabs of the host.
+var CronFiles = []string{"/etc/cron.d/*", "/var/spool/cron/crontabs/root"}
+
+// ReadCron returns the lines of the crontabs, with passwords masked; it needs root.
+func ReadCron(files []string) (out []string) {
 	for _, g := range files {
 		names, _ := filepath.Glob(g)
 		for _, n := range names {
@@ -126,10 +137,19 @@ func readCron(files []string) (out []cronJob) {
 				continue
 			}
 			for _, l := range strings.Split(string(b), "\n") {
-				if j, ok := parseCron(l); ok {
-					out = append(out, j)
+				if l = strings.TrimSpace(l); l != "" && l[0] != '#' {
+					out = append(out, attrib.MaskSecrets(l))
 				}
 			}
+		}
+	}
+	return out
+}
+
+func parseCrontab(lines []string) (out []cronJob) {
+	for _, l := range lines {
+		if j, ok := parseCron(l); ok {
+			out = append(out, j)
 		}
 	}
 	return out
@@ -199,6 +219,9 @@ func (j *cronJob) words() (when, clock string) {
 	return j.expr, clock
 }
 
+// once tells whether it runs once on its days. More often, and the time fits every wake-up.
+func (j *cronJob) once() bool { _, clock := j.words(); return clock != "" }
+
 // cronOf finds the schedule that started what woke the disk: cron runs "/bin/sh -c <command>", which is among the
 // parents. When that is not on record, the script or plugin and the time have to match, and only one schedule may.
 func cronOf(w *Wake, jobs []cronJob, loc *time.Location) *cronJob {
@@ -223,7 +246,7 @@ func cronOf(w *Wake, jobs []cronJob, loc *time.Location) *cronJob {
 	}
 	var found *cronJob
 	for i := range jobs {
-		if j := &jobs[i]; j.key != "" && j.key == w.group && j.started(w.T, runLen, loc) {
+		if j := &jobs[i]; j.key != "" && j.key == w.group && j.once() && j.started(w.T, runLen, loc) {
 			if found != nil {
 				return nil
 			}

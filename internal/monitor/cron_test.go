@@ -115,10 +115,12 @@ func TestCronMatchedWithWakes(t *testing.T) {
 */5 * * * * /usr/local/emhttp/plugins/some.mover/mover watchdog
 30 4 * * 0 /usr/bin/run-parts /etc/cron.weekly 1> /dev/null
 0 5 1 * * /opt/never.sh
+* * * * * /usr/local/emhttp/plugins/busy/scripts/monitor
 15 6 * * * /bin/bash /opt/named.sh --token abcdefgh12345678
 10 7 * * * `+long+"\n0 13 * * * "+twin+"1\n0 14 * * * "+twin+"2\n"), 0o600))
 	must(t, os.WriteFile(filepath.Join(dir, "other"), []byte{0xff, 0, '\n', '*'}, 0o600))
-	e.m.o.Cron = []string{dir + "/*", dir + "/missing", "["}
+	files := []string{dir + "/*", dir + "/missing", "["}
+	e.m.o.CronLines = func() []string { return ReadCron(files) }
 	id := 0
 	add := func(day, hour float64, disk, comm, container string, parents ...string) {
 		id++
@@ -137,7 +139,9 @@ func TestCronMatchedWithWakes(t *testing.T) {
 	add(7, 7.2, "disk1", "cp", "", ("/bin/sh -c " + long)[:attrib.ParentLen], "/usr/sbin/crond")
 	add(7, 13, "disk1", "cp", "", ("/bin/sh -c " + twin)[:attrib.ParentLen], "/usr/sbin/crond") // could be either of two
 	add(7, 16, "disk1", "cp", "", "/bin/sh -c /opt/long.sh aaa", "/usr/sbin/crond")             // short, so not cut: another command
-	for d := 0.0; d < 4; d++ {                                                                  // inside a container: seen, not known
+	// another program of a plugin that has something running every minute: the time says nothing
+	add(7, 18, "disk1", "x", "", "/bin/bash /usr/local/emhttp/plugins/busy/scripts/other")
+	for d := 0.0; d < 4; d++ { // inside a container: seen, not known
 		add(d, 9.5, "disk2", "scan", "media")
 	}
 	add(8, 2.85, "disk2", "cp", "", "/bin/bash /tmp/user.scripts/tmpScripts/nightly copy/script")

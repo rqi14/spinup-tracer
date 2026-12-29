@@ -17,7 +17,7 @@ func TestOnDev(t *testing.T) {
 		{8, 8, "/anywhere", true}, // others: the device number decides
 		{45, 8, "/anywhere", false},
 	} {
-		if got := r.onDev(tc.d, tc.dev, tc.target); got != tc.want {
+		if got := onDev(tc.d, tc.dev, tc.target, r.mounts[tc.dev]); got != tc.want {
 			t.Errorf("%+v: got %v", tc, got)
 		}
 	}

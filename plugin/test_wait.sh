@@ -29,9 +29,12 @@ still "sleeping disk" disk2
 still "several: all of them" disk1 disk2
 t "--any" 0 1 disk1 disk2 --any
 still "--any, none awake" --any disk2 parity
-t "unknown disk" 64 1 disk3
-t "a name that is part of another is not that disk" 64 1 disk
-t "a pattern is no name" 64 1 'disk.*'
+t "unknown disk" 0 1 disk3
+grep -q "no such disk" "$W/out" || { echo "FAIL no warning"; fail=1; }
+t "a name that is part of another is not that disk" 0 1 disk
+grep -q "no such disk" "$W/out" || { echo "FAIL no warning"; fail=1; }
+t "a pattern is no name" 0 1 'disk.*'
+grep -q "no such disk" "$W/out" || { echo "FAIL no warning"; fail=1; }
 t "no disk" 64 1
 t "bad --max" 64 1 disk2 --max 5
 t "--max without a value" 64 1 disk2 --max

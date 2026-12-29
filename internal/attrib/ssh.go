@@ -51,7 +51,7 @@ func (r *ProcResolver) sshRemote(pid, ppid int, user string) string {
 	}
 	r.mu.Unlock()
 	remote := ""
-	if addr := r.sshClientAddr(pid, ppid); addr != "" {
+	if addr := r.ops.SSHAddr(pid, ppid); addr != "" {
 		remote = "ssh from " + addr
 		if user != "" {
 			remote = "ssh " + user + " from " + addr

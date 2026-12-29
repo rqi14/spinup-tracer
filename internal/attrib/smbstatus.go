@@ -30,11 +30,16 @@ type SmbStatus struct {
 	busy  chan []byte // a run that has not returned yet
 }
 
-func NewSmbStatus() *SmbStatus {
-	return &SmbStatus{
-		run: func(ctx context.Context) ([]byte, error) { return exec.CommandContext(ctx, "smbstatus", "-p").Output() },
-		now: time.Now,
-	}
+// RunSmbStatus needs root.
+func RunSmbStatus() ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), smbTimeout)
+	defer cancel()
+	return exec.CommandContext(ctx, "smbstatus", "-p").Output()
+}
+
+// NewSmbStatus takes who runs the command: RunSmbStatus, or the helper process.
+func NewSmbStatus(run func() ([]byte, error)) *SmbStatus {
+	return &SmbStatus{run: func(context.Context) ([]byte, error) { return run() }, now: time.Now}
 }
 
 // Remote returns e.g. "alice@laptop (192.0.2.7)" for the smbd process pid, or "" if unknown.

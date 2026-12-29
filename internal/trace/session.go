@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -82,6 +83,8 @@ type Session struct {
 	done    []bool    // Drain: this CPU's buffer is empty
 	filling chan struct{}
 	rearm   chan struct{}
+	onFile  *os.File // tracing_on and per_cpu/cpuN/stats stay open: they are needed after root is given up
+	stats   []*os.File
 	missed  uint64 // events the kernel flagged as lost on pages we read
 }
 
@@ -236,7 +239,16 @@ func (s *Session) openPipes() error {
 			return err
 		}
 		s.pipes = append(s.pipes, p)
+		if f, err := os.Open(filepath.Join(d, "stats")); err == nil {
+			s.stats = append(s.stats, f)
+		}
 	}
+	f, err := os.OpenFile(filepath.Join(s.inst, "tracing_on"), os.O_WRONLY, 0)
+	if err != nil {
+		s.closePipes()
+		return err
+	}
+	s.onFile = f
 	s.cpuEvs = make([][]Event, len(s.pipes))
 	s.idx = make([]int, len(s.pipes))
 	s.done = make([]bool, len(s.pipes))
@@ -247,7 +259,13 @@ func (s *Session) closePipes() {
 	for _, p := range s.pipes {
 		p.close()
 	}
-	s.pipes = nil
+	for _, f := range s.stats {
+		f.Close()
+	}
+	if s.onFile != nil {
+		s.onFile.Close()
+	}
+	s.pipes, s.stats, s.onFile = nil, nil, nil
 }
 
 // Active lists the tracepoints that were enabled ("block/block_bio_queue", ...).
@@ -268,7 +286,7 @@ func (s *Session) SetEnabled(on bool) error {
 	if on {
 		v = "1"
 	}
-	if err := s.write("tracing_on", v); err != nil {
+	if _, err := s.onFile.WriteAt([]byte(v), 0); err != nil {
 		return err
 	}
 	s.on = on
@@ -419,14 +437,14 @@ func (l *layout) hasPrint() bool {
 // Lost is the number of events overwritten before we read them. The kernel reports it twice, as the overrun
 // counter of each CPU buffer and as a flag on the page after a gap, so take the larger instead of the sum.
 func (s *Session) Lost() uint64 {
-	files, _ := filepath.Glob(filepath.Join(s.inst, "per_cpu", "cpu*", "stats"))
 	var total uint64
-	for _, f := range files {
-		b, err := os.ReadFile(f)
-		if err != nil {
+	b := make([]byte, 4096)
+	for _, f := range s.stats {
+		n, err := f.ReadAt(b, 0)
+		if err != nil && err != io.EOF {
 			continue
 		}
-		for _, l := range strings.Split(string(b), "\n") {
+		for _, l := range strings.Split(string(b[:n]), "\n") {
 			if v, ok := strings.CutPrefix(l, "overrun:"); ok {
 				n, _ := strconv.ParseUint(strings.TrimSpace(v), 10, 64)
 				total += n
@@ -437,8 +455,19 @@ func (s *Session) Lost() uint64 {
 }
 
 func (s *Session) Close() error {
-	_ = s.write("tracing_on", "0")
-	_ = s.write("events/enable", "0")
 	s.closePipes() // rmdir fails with EBUSY while the buffers are open
-	return os.Remove(s.inst)
+	return Remove(s.inst)
+}
+
+// Dir is where the kernel keeps an instance.
+func Dir(instance string) string { return filepath.Join("/sys/kernel/tracing/instances", instance) }
+
+// Remove switches an instance off and deletes it, with its buffers. No error when there is none.
+func Remove(dir string) error {
+	if _, err := os.Stat(dir); os.IsNotExist(err) {
+		return nil
+	}
+	_ = os.WriteFile(filepath.Join(dir, "tracing_on"), []byte("0"), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "events", "enable"), []byte("0"), 0o644)
+	return os.Remove(dir)
 }

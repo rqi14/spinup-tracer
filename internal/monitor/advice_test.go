@@ -5,8 +5,10 @@ import (
 	"math/rand"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"spinuptracer/internal/attrib"
 )
@@ -20,6 +22,9 @@ func adviceEnv(t *testing.T) (e *env, put func(day, hour, mins float64, key stri
 	e.m.loc = utc8
 	e.c.t = day0 + 11*86400
 	e.m.uses.from = day0
+	e.m.o.CronLines = func() []string {
+		return []string{"0 0 31 2 * /boot/copy.sh", "0 0 31 2 * bash /boot/s", "0 0 31 2 * bash /boot/u"}
+	} // so that copy.sh is a script of the user
 	must(t, os.WriteFile(e.ini, []byte(strings.ReplaceAll(iniFixture, "type=", "spindownDelay=\"30\"\ntype=")), 0o644))
 	put = func(day, hour, mins float64, key string, disks ...string) {
 		for _, d := range disks {
@@ -532,5 +537,46 @@ func TestFixedJobs(t *testing.T) {
 	_, _, body := e.m.Serve("GET", "/api/advice", map[string][]string{"format": {"text"}})
 	if !strings.Contains(string(body), "about 02:50 (seen)  backup (container)  days: 8  woke: disk2=8 parity=3  last: ") {
 		t.Errorf("%s", body)
+	}
+}
+
+// Only a script of the user, that runs once a day, can wait.
+func TestAdviceWaitNotForEveryScript(t *testing.T) {
+	for key, want := range map[string]bool{"script:copy.sh": true, "script:mover": false, "script:trim.sh": false, "plugin:some.mover": false, "container:x": false, "twice": false} {
+		e, put, settle := adviceEnv(t)
+		e.m.o.CronLines = func() []string {
+			return []string{"40 3 * * * /usr/local/sbin/mover &> /dev/null", "0 3 * * * /boot/copy.sh", "30 4 * * * /etc/cron.daily/trim.sh"}
+		}
+		k := key
+		if key == "twice" {
+			k = "script:copy.sh"
+		}
+		for d := 0.0; d < 10; d++ {
+			put(d, 2.8, 5, k, "disk1")
+			if key == "twice" {
+				put(d, 5.8, 5, k, "disk1")
+			}
+			put(d, 9+d/2, 5, "program:smbd", "disk1")
+		}
+		settle()
+		if a := has(e.m.advise().Advice, "wait:"); (a != nil) != want {
+			t.Errorf("%s: %+v", key, a)
+		}
+	}
+}
+
+// Hundreds of jobs must not keep the daemon busy.
+func TestAdviceManyJobs(t *testing.T) {
+	e, put, settle := adviceEnv(t)
+	for j := 0; j < 250; j++ {
+		for d := 0.0; d < 10; d++ {
+			put(d, 1+float64(j)/50, 2, "container:"+strconv.Itoa(j), "disk1", "disk2")
+		}
+	}
+	settle()
+	t0 := time.Now()
+	e.m.advise()
+	if d := time.Since(t0); d > 3*time.Second {
+		t.Errorf("took %v", d)
 	}
 }

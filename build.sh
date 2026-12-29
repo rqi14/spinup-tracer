@@ -16,7 +16,9 @@ PLUGIN_DIR=usr/local/emhttp/plugins/$NAME
 STAGE=dist/stage
 
 rm -rf dist; mkdir -p "$STAGE"
-cp -R plugin/usr "$STAGE/"
+# Only what is committed: no stray local file can end up in a package.
+[ -z "$(git status --porcelain)" ] || [ "${DIRTY:-}" = 1 ] || { echo "ERROR: uncommitted changes (DIRTY=1 builds the last commit anyway)" >&2; exit 1; }
+git archive HEAD plugin/usr | tar -x -C "$STAGE" --strip-components=1
 
 if [ "${SKIP_GO:-}" = 1 ]; then
 	echo "SKIP_GO=1: packaging without the daemon binary" >&2

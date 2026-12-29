@@ -77,6 +77,7 @@ type pathEnt struct {
 type ProcResolver struct {
 	root string
 	sock string
+	ops  Ops              // what needs root
 	now  func() time.Time // tests replace it
 
 	mu         sync.Mutex
@@ -98,7 +99,7 @@ type ProcResolver struct {
 }
 
 func NewProcResolver(procRoot, dockerSock string) *ProcResolver {
-	return &ProcResolver{
+	r := &ProcResolver{
 		root:     procRoot,
 		now:      time.Now,
 		sock:     dockerSock,
@@ -113,6 +114,8 @@ func NewProcResolver(procRoot, dockerSock string) *ProcResolver {
 		readlink: os.Readlink,
 		readFile: os.ReadFile,
 	}
+	r.ops = localOps{r}
+	return r
 }
 
 // capMap keeps a map bounded: expired entries first, then arbitrary ones.
@@ -573,7 +576,7 @@ func (r *ProcResolver) dockerName(id string) string {
 	}
 	r.mu.Unlock()
 	if retry {
-		if m := r.fetchNames(); m != nil {
+		if m := r.ops.DockerNames(); m != nil {
 			r.mu.Lock()
 			r.names = m
 			n, ok = r.names[id]
@@ -617,9 +620,10 @@ func (r *ProcResolver) fetchNames() map[string]string {
 func (r *ProcResolver) SetMounts(m map[uint32]string) { r.mounts = m }
 
 // onDev reports whether a file with device number d, open under the name target, lives on block device dev.
-func (r *ProcResolver) onDev(d, dev uint32, target string) bool {
-	if m, ok := r.mounts[dev]; ok {
-		return target == m || strings.HasPrefix(target, m+"/")
+// mount is where dev is mounted if its files do not report it (SetMounts), else "".
+func onDev(d, dev uint32, target, mount string) bool {
+	if mount != "" {
+		return target == mount || strings.HasPrefix(target, mount+"/")
 	}
 	return d == dev
 }
@@ -642,7 +646,7 @@ func (r *ProcResolver) PathOf(serverTID int, dev uint32, ino uint64) string {
 	}
 	r.mu.Unlock()
 
-	p := r.scanFDs(serverTID, dev, ino)
+	p := r.ops.OpenFile(serverTID, dev, ino, r.mounts[dev])
 
 	r.mu.Lock()
 	if len(r.paths) >= mapCap {
@@ -662,7 +666,7 @@ func (r *ProcResolver) scanBudget(now time.Time) bool {
 	return r.scans <= maxScansPerSec
 }
 
-func (r *ProcResolver) scanFDs(tid int, dev uint32, ino uint64) string {
+func (r *ProcResolver) scanFDs(tid int, dev uint32, ino uint64, mount string) string {
 	dir := filepath.Join(r.root, strconv.Itoa(tid), "fd")
 	ents, err := os.ReadDir(dir)
 	if err != nil {
@@ -678,7 +682,7 @@ func (r *ProcResolver) scanFDs(tid int, dev uint32, ino uint64) string {
 			continue
 		}
 		if d, n, ok := devInoOf(fi); ok && n == ino {
-			if t, err := os.Readlink(p); err == nil && r.onDev(d, dev, t) {
+			if t, err := os.Readlink(p); err == nil && onDev(d, dev, t, mount) {
 				return t
 			}
 		}
@@ -734,7 +738,7 @@ func (r *ProcResolver) DirOf(tid int, dev uint32) string {
 	}
 	r.mu.Unlock()
 
-	p := r.scanDirs(tid, dev)
+	p := r.ops.ReadDir(tid, dev, r.mounts[dev])
 
 	r.mu.Lock()
 	if len(r.dirs) >= mapCap {
@@ -745,7 +749,7 @@ func (r *ProcResolver) DirOf(tid int, dev uint32) string {
 	return p
 }
 
-func (r *ProcResolver) scanDirs(tid int, dev uint32) string {
+func (r *ProcResolver) scanDirs(tid int, dev uint32, mount string) string {
 	base := filepath.Join(r.root, strconv.Itoa(tid))
 	ok := func(link, target string) bool {
 		if inUserShare(target) != (dev == 0) {
@@ -759,7 +763,7 @@ func (r *ProcResolver) scanDirs(tid int, dev uint32) string {
 			return false
 		}
 		d, _, ok := devInoOf(fi)
-		return ok && r.onDev(d, dev, target)
+		return ok && onDev(d, dev, target, mount)
 	}
 	ents, _ := os.ReadDir(filepath.Join(base, "fd"))
 	var fds []int

@@ -68,7 +68,8 @@ func (m *Monitor) stateJSON() map[string]any {
 	cpuPct, perSec := m.usage.rates()
 	return map[string]any{
 		"cpu_pct": cpuPct, "events_per_s": perSec, "lost_events": m.lost, "lost_at": m.lostAt, "rss_kb": rssKB(),
-		"now": now, "uptime_s": int64(now - m.started), "paused": paused, "paused_until": pu,
+		"isolation": m.o.Isolation, // why the daemon still has root; "" = it has given it up
+		"now":       now, "uptime_s": int64(now - m.started), "paused": paused, "paused_until": pu,
 		"trace_ok": m.traceOK, "trace_lag_s": m.traceLag, "fuse_tracepoints": m.fuseTP,
 		"events": m.events, "disks": disks, "wakes_total": len(m.wakes), "cpu_s": cpuSeconds(),
 	}

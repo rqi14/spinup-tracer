@@ -9,16 +9,16 @@ on:
 permissions:
   contents: read
   issues: write
-concurrency: triage-${{ github.event.issue.number }}
 jobs:
   triage:
     if: >-
       !github.event.issue.pull_request && github.event.issue.state == 'open' && github.event.sender.type != 'Bot' &&
       (github.event_name == 'issues' || github.event.comment.user.login == github.event.issue.user.login)
+    concurrency: triage-${{ github.event.issue.number }}  # of the job: a comment that is skipped must not cancel one
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6
         with:
           persist-credentials: false
       - run: python3 .github/triage.py --selftest && python3 .github/triage.py

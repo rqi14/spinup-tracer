@@ -15,7 +15,7 @@ say() { echo "$1"; logger -t "$PLUGIN" -- "$1" >/dev/null 2>&1; }
 
 # Read KEY="value" without sourcing the file. A key missing in the settings file has its default, as on the page:
 # saving only the dashboard form writes a file without SERVICE.
-cfgval() { sed -n "s/^$1=\"\(.*\)\"[[:space:]]*\$/\1/p" "$DEFAULTS" "$CFG" 2>/dev/null | tail -n1; }
+cfgval() { sed -n "s/^$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}[[:space:]]*\$/\1/p" "$DEFAULTS" "$CFG" 2>/dev/null | tail -n1; }
 
 # Print the daemon pid if the pid file points at a live process running our binary.
 running_pid() {
@@ -33,6 +33,11 @@ do_start() {
 		echo "spinuptracer is disabled (SERVICE != enable)"
 		return 0
 	fi
+	# Without the array there are no pools: the history would not be found, and later be replaced by an empty one.
+	if [ "$(sed -n 's/^mdState="\(.*\)"/\1/p' /var/local/emhttp/var.ini 2>/dev/null)" != "STARTED" ]; then
+		echo "the array is stopped; spinuptracer starts with it"
+		return 0
+	fi
 	if running_pid >/dev/null; then
 		echo "spinuptracer already running"
 		return 0
@@ -48,6 +53,7 @@ do_start() {
 	[ -s "$LOG" ] && mv -f "$LOG" "$LOG.1"
 	# Detached: own session, stdin/stdout/stderr off the caller. The output goes straight to a file, never to a
 	# pipe: when the reader of a pipe goes away, the next line written kills the daemon (SIGPIPE).
+	cd / # not in a folder that somebody wants to unmount
 	setsid "$BIN" </dev/null >>"$LOG" 2>&1 9>&- &
 	echo $! > "$PIDFILE"
 	sleep 0.5

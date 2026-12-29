@@ -116,7 +116,10 @@ function st_relay(string $method, string $target, string $sock = ST_SOCKET): ?ar
 	$sep = strpos($raw, "\r\n\r\n");
 	if ($sep === false || !preg_match('#^HTTP/1\.[01] ([0-9]{3})#', $raw, $m)) return null;
 	$type = preg_match('/^Content-Type:\s*([^\r\n;]+)/mi', substr($raw, 0, $sep), $t) ? strtolower(trim($t[1])) : 'application/json';
-	return [(int)$m[1], substr($raw, $sep + 4), $type];
+	$body = substr($raw, $sep + 4);
+	// Cut short (too long, or the daemon stopped): half an answer is none.
+	if (preg_match('/^Content-Length:\s*([0-9]+)/mi', substr($raw, 0, $sep), $l) && strlen($body) < (int)$l[1]) return null;
+	return [(int)$m[1], $body, $type];
 }
 
 function st_reply(int $code, string $body, string $type = 'application/json') {

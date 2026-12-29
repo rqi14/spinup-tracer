@@ -24,7 +24,8 @@ const (
 	minHistory = 5    // days
 	sameTime   = 10.0 // minutes: a job that starts at a fixed time reaches the disk within this
 	waitMax    = 20 * 3600
-	minSaved   = 3 // wake-ups in the period, over all disks together
+	maxJobs    = 20 // every pair is tried: 20 take a fraction of a second, 60 would take many
+	minSaved   = 3  // wake-ups in the period, over all disks together
 )
 
 type useEvent struct {
@@ -320,6 +321,28 @@ func together(us []use, jobs []job, delay map[string]float64, weeks float64) (a 
 	return a, used
 }
 
+// onlyRuns: the script does not also run at other times. A line in it would hold up those runs too, and could let two
+// of them go on at the same moment.
+func onlyRuns(us []use, j job) bool {
+	other, last := 0, -1e18
+	for _, u := range us {
+		if u.key != j.key {
+			continue
+		}
+		in := false
+		for _, r := range j.runs {
+			in = in || u.b >= r.at && u.a <= r.at+runLen
+		}
+		if !in {
+			if u.a-last > runLen {
+				other++
+			}
+			last = u.a
+		}
+	}
+	return 5*other <= len(j.runs)
+}
+
 // awakeWithout is the first moment from t on, before end, at which other programs hold all the disks awake; -1 if none.
 func awakeWithout(us []use, r run, key string, disks []string, delay map[string]float64, end float64) float64 {
 	own := map[int]bool{}
@@ -359,11 +382,33 @@ func awakeWithout(us []use, r run, key string, disks []string, delay map[string]
 	return best
 }
 
+// ownScripts returns the scripts that belong to the user: they are kept on the flash drive or a pool, while those of
+// the system are in memory. Only the user's own can take another line.
+func ownScripts(wakes []Wake, cron []cronJob) map[string]bool {
+	own := map[string]bool{}
+	note := func(cmd string) {
+		cmd = strings.NewReplacer(`"`, "", `'`, "").Replace(cmd)
+		if strings.Contains(cmd, "/boot/config/plugins/user.scripts/scripts/") || strings.Contains(cmd, "/tmp/user.scripts/") || strings.Contains(cmd, "/mnt/") || strings.Contains(cmd, "/boot/") {
+			j := scriptKey(cmd)
+			own[j] = own[j] || strings.HasPrefix(j, "script:")
+		}
+	}
+	for i := range cron {
+		note(cron[i].cmd)
+	}
+	for i := range wakes {
+		for _, p := range causeOf(wakes[i]).chain {
+			note(p)
+		}
+	}
+	return own
+}
+
 // canWait: a script that could have waited until something else had woken all the disks it needs.
-func canWait(us []use, jobs []job, skip map[string]bool, delay map[string]float64, weeks, now float64) (a *Advice) {
+func canWait(us []use, jobs []job, own, skip map[string]bool, delay map[string]float64, weeks, now float64) (a *Advice) {
 	base := total(us, delay)
 	for _, j := range jobs {
-		if skip[j.key] || !strings.HasPrefix(j.key, "script:") || len(j.disks) == 0 {
+		if skip[j.key] || !own[j.key] || len(j.disks) == 0 || !onlyRuns(us, j) {
 			continue
 		}
 		cur, found, runs := us, 0, 0
@@ -399,7 +444,7 @@ func canWait(us []use, jobs []job, skip map[string]bool, delay map[string]float6
 // have happened, and every other one would have begun that much later.
 func longerDelay(disk string, segs []Segment, delay, weeks float64) (a *Advice) {
 	prevSaved, prevCost := 0.0, 0.0
-	for _, d := range []float64{45, 60, 90, 120} {
+	for _, d := range []float64{45, 60, 120, 180} {
 		more, saved, cost, sleeps := d*60-delay, 0.0, 0.0, 0.0
 		if more < 600 {
 			continue
@@ -597,8 +642,9 @@ func (m *Monitor) advise() AdviceList {
 	m.mu.Unlock()
 
 	out := AdviceList{Advice: []Advice{}, Days: max(0, now-since) / 86400, Need: minHistory, Fixed: []Fixed{}}
+	cron := parseCrontab(m.o.CronLines())
 	if len(wakes) > 0 {
-		out.Fixed = fixedJobs(wakes, readCron(m.o.Cron), (now-wakes[0].T)/86400, loc)
+		out.Fixed = fixedJobs(wakes, cron, (now-wakes[0].T)/86400, loc)
 	}
 	add := func(a *Advice) {
 		if a != nil {
@@ -643,10 +689,13 @@ func (m *Monitor) advise() AdviceList {
 			}
 			jobs = append(jobs, j)
 		}
+		sort.SliceStable(jobs, func(i, j int) bool { return len(jobs[i].runs) > len(jobs[j].runs) })
+		jobs = jobs[:min(len(jobs), maxJobs)]
+		sort.SliceStable(jobs, func(i, j int) bool { return jobs[i].at < jobs[j].at })
 		weeks := out.Days / 7
 		a, used := together(ok, jobs, delay, weeks)
 		add(a)
-		add(canWait(ok, jobs, used, delay, weeks, now))
+		add(canWait(ok, jobs, ownScripts(wakes, cron), used, delay, weeks, now))
 	}
 	if len(wakes) > 0 && now-wakes[0].T >= minHistory*86400 {
 		weeks := (now - wakes[0].T) / 86400 / 7

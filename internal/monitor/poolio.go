@@ -141,22 +141,33 @@ func parseProcIO(b []byte) rw {
 
 // readProcs returns the counters of every process.
 func (m *Monitor) readProcs() map[int]rw {
-	d, err := os.Open(m.o.Proc)
+	list := m.o.ProcIO()
+	out := make(map[int]rw, len(list))
+	for _, x := range list {
+		out[int(x[0])] = rw{x[1], x[2]}
+	}
+	return out
+}
+
+// ReadProcIO reads the counters of every process; it needs root.
+func ReadProcIO(proc string) (out [][3]int64) {
+	d, err := os.Open(proc)
 	if err != nil {
 		return nil
 	}
 	names, _ := d.Readdirnames(-1)
 	d.Close()
-	out := make(map[int]rw, len(names))
+	var buf []byte
 	for _, n := range names {
 		pid, err := strconv.Atoi(n)
 		if err != nil {
 			continue
 		}
-		b, err := readInto(m.o.Proc+"/"+n+"/io", m.pool.buf)
-		m.pool.buf = b
+		b, err := readInto(proc+"/"+n+"/io", buf)
+		buf = b
 		if err == nil {
-			out[pid] = parseProcIO(b)
+			c := parseProcIO(b)
+			out = append(out, [3]int64{int64(pid), c.r, c.w})
 		}
 	}
 	return out

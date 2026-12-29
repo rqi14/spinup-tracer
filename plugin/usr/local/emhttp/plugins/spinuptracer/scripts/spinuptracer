@@ -23,7 +23,7 @@ Usage:
 wait (experimental): put it at the start of a script that is not urgent. It returns when something else has woken the
 disk, so that the script does not have to. With several disks it waits until all of them are awake, with --any until
 one is. After --max (90m, 20h, 2d) it returns anyway, and at once when the daemon does not run: the script is delayed,
-never skipped.
+never skipped. Keep the script on the flash drive or an SSD pool: while it waits, its own file stays open.
 
 Text is the default output; --json prints the raw API JSON.
 
@@ -118,7 +118,10 @@ wait)
 		for d in "${disks[@]}"; do
 			case $(awk -v d="$d" '$1 == d {print $2; exit}' <<<"$state") in
 			awake) awake=$((awake + 1)) ;;
-			'') [ $first = 0 ] || die "no such disk: $d" 64 ;;
+			'')
+				# Renamed or removed: do not stop the script for that.
+				[ $first = 0 ] || { echo "spinuptracer: no such disk: $d, not waiting" >&2; exit 0; }
+				;;
 			esac
 		done
 		[ $awake -eq ${#disks[@]} ] || { [ $any = 1 ] && [ $awake -gt 0 ]; } && exit 0
