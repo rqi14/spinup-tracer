@@ -18,10 +18,16 @@ $st_dash_shade = $st_cfg['DASHBOARD_SHADE'] ?? 'enable';
 .dw-tag{border:1px solid rgba(128,128,128,.5);border-radius:4px;padding:0 5px;margin-left:4px;font-size:.9em}
 .dw-warn{border:1px solid;border-radius:6px;padding:8px 12px;margin:10px 0}
 table.dw-t{width:100%;border-collapse:collapse}
-table.dw-t th,table.dw-t td{text-align:left;vertical-align:top;padding:4px 8px;border-bottom:1px solid rgba(128,128,128,.3)}
+table.dw-t th,table.dw-t td{text-align:left;vertical-align:top;padding:6px 8px;border-bottom:1px solid rgba(128,128,128,.3)}
 .dw-path{word-break:break-all}
-details.dw-sec>summary{cursor:pointer;margin:18px 0 8px}
-details.dw-sec>summary h3{display:inline;margin:0}
+/* Headings and table heads look like Unraid's own (div.title, table.unraid); everything below them starts 10px in. */
+details.dw-sec>summary{cursor:pointer;margin:2rem 0 1rem;padding:8px 10px;font-size:1.4rem;letter-spacing:1.8px;border-bottom:1px solid var(--table-border-color,rgba(128,128,128,.4));background-color:var(--title-header-background-color,rgba(128,128,128,.12))}
+details.dw-sec>summary h3{display:inline;margin:0;font-size:inherit}
+details.dw-sec>summary h3>*{letter-spacing:normal}
+details.dw-sec>summary .dw-mut{font-size:1.3rem;font-weight:normal;margin-left:8px}
+details.dw-sec>:is(p,.dw-cards,.dw-bar,.dw-days,#dw-tl){margin-left:10px;margin-right:10px}
+table.dw-t th{font-size:1.1rem;font-weight:normal;text-transform:uppercase;letter-spacing:1px;background-color:var(--table-header-background-color,var(--background-color,Canvas))}
+table.dw-t :is(th,td):first-child{padding-left:10px}
 .dw-detail{padding:4px 0 8px 14px;border-left:3px solid rgba(128,128,128,.4);margin:0 0 10px}
 .dw-detail ol{margin:2px 0 6px;padding-left:22px;list-style:decimal}
 .dw-key{font-size:1.3rem;font-weight:normal}
@@ -32,7 +38,7 @@ details.dw-sec>summary h3{display:inline;margin:0}
 .dw-key i.dw-key-ramp{width:42px;-webkit-mask-image:linear-gradient(to right,rgba(0,0,0,.25),#000);mask-image:linear-gradient(to right,rgba(0,0,0,.25),#000)}
 .dw-shade{font-size:1.4rem;font-weight:normal;white-space:nowrap;margin:0 8px}
 #dw-wakes-box.dw-scroll{max-height:480px;overflow-y:auto;scrollbar-gutter:stable}
-.dw-scroll th{position:sticky;top:0;z-index:1;background:var(--background-color,Canvas)}
+.dw-scroll th{position:sticky;top:0;z-index:1}
 #dw-wakes{table-layout:fixed}
 #dw-wakes th:nth-child(1){width:12.5em}
 #dw-wakes th:nth-child(2){width:6em}
@@ -53,6 +59,7 @@ button.dw-chip.dw-chip.dw-chip:focus-visible{outline:2px solid currentColor;outl
 .dw-days{overflow-x:auto}
 .dw-days table{border-collapse:collapse;width:auto}
 .dw-days th,.dw-days td{padding:3px 10px;text-align:left;white-space:nowrap;line-height:1.2;font-variant-numeric:tabular-nums}
+.dw-days :is(th,td):first-child{padding-left:0}
 .dw-days td{font-size:.9em}
 .dw-day{display:inline-block;vertical-align:middle;position:relative;width:14px;height:30px;margin-right:6px;border-radius:3px;overflow:hidden;background:rgba(128,128,128,.22)}
 .dw-day i{position:absolute;left:0;right:0;bottom:0;background:currentColor}
@@ -71,7 +78,8 @@ button.dw-more.dw-more.dw-more{all:unset;cursor:pointer;white-space:inherit}
 button.dw-more.dw-more.dw-more[hidden]{display:none}
 button.dw-more.dw-more.dw-more:hover{text-decoration:underline}
 button.dw-more.dw-more.dw-more:focus-visible{outline:2px solid currentColor;outline-offset:2px}
-button.dw-link.dw-link.dw-link.dw-link{text-decoration:underline;font-size:.85em;font-weight:normal;margin-left:6px}
+button.dw-link.dw-link.dw-link.dw-link{text-decoration:underline;font-size:1.3rem;font-weight:normal;margin-left:6px}
+#dw-w-more.dw-link.dw-link.dw-link{margin-left:0}
 tr:has(button.dw-more:not(.dw-link)),tr.dw-opened{cursor:pointer}
 tr:has(button.dw-more:not(.dw-link)):hover td{background:rgba(128,128,128,.12)}
 .dw-arrow{display:inline-block;width:16px}
