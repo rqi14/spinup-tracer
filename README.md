@@ -79,14 +79,14 @@ The page shows:
 - one card per spinning disk (array disks and HDD pools): asleep or awake, since when, read and write counters;
 - a **Tracing** card: whether tracing is working, the tracing lag, and what the daemon itself costs: events per second, CPU use over the last 60 seconds (percent of one core), resident memory and events the kernel buffer dropped;
 - **SSD pool activity**: read and write speed of each device of the non-rotational pools, and which containers and processes are behind it, refreshed every 4 seconds. **Pause** freezes the list. It is measured only while the page is open and visible and the section is neither paused nor folded away;
-- a **Timeline**: one bar per disk for the last 24 hours, 3 days or 7 days, showing when it was awake, asleep or not observed (while the daemon was not running), with a tick for each wake-up. The fainter the awake part, the less the disk was used, so a disk that is only kept awake by a read now and then stands out from a busy one. Hover a segment (or tap it on a touch screen) to see its start, end and duration and how busy the disk was at that moment, for example `Asleep · 2h 34m 51s`, `2026-12-19 14:05:12 → 16:40:03`; hover or tap a tick to see the wake-up;
+- a **Timeline**: one bar per disk for the last 24 hours, 3, 7 or 30 days, showing when it was awake, asleep or not observed (while the daemon was not running), with a tick for each wake-up. The fainter the awake part, the less the disk was used, so a disk that is only kept awake by a read now and then stands out from a busy one. Hover a segment (or tap it on a touch screen) to see its start, end and duration and how busy the disk was at that moment, for example `Asleep · 2h 34m 51s`, `2026-12-19 14:05:12 → 16:40:03`; hover or tap a tick to see the wake-up;
 - **Top causes**: the recurring reasons the disks woke up in the last 7 days, with counts and the hours of day they happen at. Click an entry to see the latest example in full: command lines, all parent programs and files;
 - recent wake-ups with the responsible process, container or VM, and the files involved, one line each; the arrow opens a row. Filter them by disk, by program or container, or search the latest 300;
 - **Sleep share per day**: for each disk, a bar per day for the part of the day it was asleep, with the number of wake-ups. Hover for the longest sleep.
 
 Click a heading to fold a section away; the browser remembers it.
 
-The plugin also adds a **dashboard tile** (Unraid 6.12 and later): per disk its state, a 24-hour awake/asleep bar, wake-ups today and the latest wake-up, refreshed every 30 seconds while the dashboard tab is visible. The gear opens the page. The tile can be turned off in the settings.
+The plugin also adds a **dashboard tile** (Unraid 6.12 and later): per disk its state, an awake/asleep bar (24 hours, or up to 30 days), wake-ups today and the latest wake-up, refreshed every 30 seconds while the dashboard tab is visible. The gear opens the page. The tile can be turned off in the settings.
 
 Terms:
 
@@ -104,6 +104,7 @@ Settings are on the page and saved to `/boot/config/plugins/spinuptracer/spinupt
 | `SERVICE` | `enable` or `disable`. |
 | `DATA_DIR` | Where the history (`state.json`) is kept. Empty means `appdata/spinuptracer` on the SSD pool that holds the `appdata` share (on the first SSD pool if the share is on the array). Paths under `/mnt/user` or `/mnt/disk<N>` are refused, so the array disks are never touched. If the share is on a hard disk pool or there is no SSD pool, history is kept in memory only. Only root can read the file, because command lines can contain passwords. Recognizable passwords, tokens and keys are replaced with `***` before anything is stored or shown (for example `--password x`, `DB_PASSWORD=x`, `curl -u user:x`, `https://user:x@host`, `Authorization:` headers). This is best effort: a password in an unusual place is not recognized, so look before you post a record publicly. |
 | `DASHBOARD` | `enable` or `disable`: show the dashboard tile. Takes effect when the dashboard is reloaded. |
+| `DASHBOARD_HOURS` | How far back the timeline on the dashboard goes: `24` (default), `72`, `168` or `720`. |
 
 The state file is written hourly, and only if something changed. The daemon listens on a unix socket (`/var/run/spinuptracer.sock`, mode 0600) and has no TCP port; the web UI reaches it through a PHP relay that uses Unraid's login and CSRF protection.
 

@@ -119,7 +119,7 @@ function barHtml(dk,from,to,tz,thin,name){
 }
 // Time axis with labels at round hours of the server time zone; indent = px of the name column to skip.
 function axisHtml(from,to,tz,indent){
-  var span=to-from, steps=[3600,7200,10800,21600,43200,86400,172800], step=steps[steps.length-1];
+  var span=to-from, steps=[3600,7200,10800,21600,43200,86400,172800,345600], step=steps[steps.length-1];
   if(!(span>0)) return '';
   for(var i=0;i<steps.length;i++) if(span/steps[i]<=8){step=steps[i];break}
   var off=tzOff(from,tz), h='';
@@ -161,8 +161,8 @@ function hitLines(h,tz,t,busy){
   if(h.kind==='tick') return tickLines(h.w,tz);
   var l=segLines(h.g,tz);
   if(t){
-    var p=parts(Math.min(Math.max(t,h.g.t0),h.g.t1),tz), v=h.g.state==='awake'?busyAt(busy,t):-1;
-    l.push('At '+p.date.slice(5)+' '+p.time.slice(0,5)+(v>=0?': busy '+(v?v+'% of the time':'0%, not used'):''));
+    var p=parts(Math.min(Math.max(t,h.g.t0),h.g.t1),tz), awake=h.g.state==='awake', v=awake?busyAt(busy,t):-1;
+    l.push('At '+p.date.slice(5)+' '+p.time.slice(0,5)+(v>=0?': busy '+(v?v+'% of the time':'0%, not used'):awake?': use not recorded':''));
   }
   return l;
 }

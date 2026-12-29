@@ -3,6 +3,8 @@ Cond="version_compare(parse_ini_file('/etc/unraid-version')['version'],'6.11.9',
 ---
 <?php
 $pluginname = "spinuptracer";
+$dashHours = (int)(parse_plugin_cfg('spinuptracer')['DASHBOARD_HOURS'] ?? 24);
+if (!in_array($dashHours, [24, 72, 168, 720], true)) $dashHours = 24;
 // Unraid 7.2+ (responsive webGui) uses the 'mixed' tile class and a different header layout; older versions
 // use 'sortable', like the built-in tiles.
 $isResponsiveWebgui = version_compare((parse_ini_file('/etc/unraid-version')['version'] ?? '0.0.0'), '7.2.0-beta', '>=');
@@ -59,7 +61,7 @@ var tile=document.getElementById('spinuptracer-dashboard');
 // This script is emitted before the dashboard inserts the tile, so the element may not exist yet: retry
 // briefly while the page loads (found on a real dashboard; the tile stayed on "Loading..." without it).
 if(!tile||!window.SpinupTimeline){ if(retries>0) setTimeout(function(){boot(retries-1)},250); return; }
-var T=window.SpinupTimeline, E=T.esc, TZ=<?=json_encode($st_tz)?>, API='/plugins/spinuptracer/api.php', REFRESH_MS=30000;
+var T=window.SpinupTimeline, E=T.esc, TZ=<?=json_encode($st_tz)?>, API='/plugins/spinuptracer/api.php', REFRESH_MS=30000, HOURS=<?=$dashHours?>;
 var status=document.getElementById('st-dash-status'), lostEl=document.getElementById('st-dash-lost'), body=document.getElementById('st-dash-body'), timer=null, busy=false;
 // The dashboard may evaluate this script more than once: stop the previous instance's timer first.
 if(window.stDashStop) window.stDashStop();
@@ -81,7 +83,7 @@ function build(st,tl,wk){
     var d=disks[n], dk=(tl.disks&&tl.disks[n])||{segments:[],wakes:[]}, wakes=dk.wakes||[];
     var cls=d.state==='asleep'?'green-text':d.state==='awake'?'orange-text':'', n_today=wakes.filter(function(w){return w.t>=today}).length;
     var last=wakes.length?wakes[wakes.length-1]:null;
-    var lastLine=last?'#'+last.id+' '+T.fmt(last.t,TZ,true)+' \u2014 '+(last.summary||'wake-up'):'no wake-ups in the last 24 h';
+    var lastLine=last?'#'+last.id+' '+T.fmt(last.t,TZ,HOURS<=24)+' \u2014 '+(last.summary||'wake-up'):'no wake-ups in the last '+(HOURS>24?HOURS/24+' days':'24 h');
     return '<div class="st-row"><div class="st-top"><b>'+E(n)+'</b><span class="'+cls+'">'+E(d.state||'unknown')+'</span>'
       +'<span class="st-mut">'+(d.since?'since '+E(T.fmt(d.since,TZ)):'')+' \u00b7 '+n_today+' wake-up'+(n_today===1?'':'s')+' today</span></div>'
       +T.barHtml(dk,tl.from,tl.to,TZ,true,n)
@@ -107,7 +109,7 @@ function down(){
 }
 function refresh(){
   if(busy) return; busy=true;
-  Promise.all([get('/api/state'),get('/api/timeline',{hours:24}),get('/api/wakes',{limit:1})])
+  Promise.all([get('/api/state'),get('/api/timeline',{hours:HOURS}),get('/api/wakes',{limit:1})])
     .then(function(r){show(build(r[0],r[1],r[2]))})
     .catch(down)
     .then(function(){busy=false});
