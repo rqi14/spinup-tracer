@@ -11,7 +11,7 @@ import time
 import urllib.error
 import urllib.request
 
-MODELS = "gpt-6.3-astra", "claude-opus-5-5"  # the second when the first fails
+MODELS = "gpt-6.3-astra", "claude-opus-5-6"  # the second when the first fails
 MAX_TOKENS = 32000
 MAX_TEXT = 60000  # characters of conversation
 OWNER = "@rqi14"
