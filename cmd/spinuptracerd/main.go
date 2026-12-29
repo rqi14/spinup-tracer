@@ -133,9 +133,19 @@ func workerMain() {
 	}
 	if scripts != nil && scripts.Filling() != nil {
 		go func() {
+			var sec int64
+			n := 0
 			for range scripts.Filling() {
-				_, _ = scripts.Drain(func(ev trace.Event) { res.NoteScript(ev.ExecPID, ev.Exe) })
-				time.Sleep(3 * time.Millisecond) // a storm of them becomes batches; one alone was read already
+				if s := time.Now().Unix(); s != sec {
+					sec, n = s, 0
+				}
+				_, _ = scripts.Drain(func(ev trace.Event) { n++; res.NoteScript(ev.ExecPID, ev.Exe) })
+				// The first ones are read at once. A storm of them is read in batches, which finds only those that still run.
+				if n > 20 {
+					time.Sleep(50 * time.Millisecond)
+				} else {
+					time.Sleep(2 * time.Millisecond)
+				}
 				scripts.Drained()
 			}
 		}()

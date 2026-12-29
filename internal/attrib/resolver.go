@@ -28,7 +28,7 @@ const (
 	dockerRetry    = 10 * time.Second
 	mapCap         = 4096
 	maxScansPerSec = 5
-	maxScripts     = 200 // per second
+	maxScripts     = 100 // per second
 	maxFDs         = 4096
 	maxDirFDs      = 16384                  // the newest ones matter there, and they come last
 	maxProcRead    = 4096                   // of a file in /proc: a program can make its own command line gigabytes long
