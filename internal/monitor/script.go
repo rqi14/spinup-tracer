@@ -136,7 +136,7 @@ func jobName(cmd string, parents []string) string {
 	for _, part := range separator.Split(quoted.ReplaceAllString(line, " "), -1) {
 		for _, w := range strings.Fields(part) {
 			b := strings.TrimPrefix(path.Base(w), "-")
-			if strings.Contains(w, "=") || fillers[b] || wrappers[b] || w[0] == '-' && w != "-bash" || allDigits(b) {
+			if strings.Contains(w, "=") || fillers[b] || wrappers[b] || starters[strings.TrimSuffix(b, ":")] == "ssh" || w[0] == '-' && w != "-bash" || allDigits(b) {
 				continue
 			}
 			if plainWord.MatchString(w) && !builtins[b] && !contains(names, b) {

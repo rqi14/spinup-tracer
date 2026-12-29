@@ -22,6 +22,16 @@
 <CHANGES>
 ##&name;
 ###&version;
+- New: the timeline names what kept a disk awake. Point at an awake part to see it, click it for the full list: each program with its command, what started it, the file it used last and when it used the disk. It works with the keyboard too, and 6 hours is a new range.
+- New: short scripts keep their name. A script that runs for a few milliseconds used to show up as "bash", or as the rm, mkdir and chmod it ran. The kernel now records the command line of every program as it starts, in the buffer that is read anyway, so nothing has to wake up for it.
+- Commands without a known script are one entry in Top causes, "basic commands", which says where they came from: ssh, cron, at, the web interface or a terminal.
+- Top causes shows the command behind each name, what it ran and what started it.
+- Fixed: when a process number was used again, the work of a new script could be put down to an older one.
+- Fixed: a program that ended just while it was looked up had no name.
+- The diagnostic report opens below its button. The timeline shows only the keys that occur, and keeps your selection when it refreshes.
+- A line at the top of the page asks for a star on GitHub if the plugin helped you.
+
+###2026.12.29d
 - New, experimental: Suggestions. From the recorded uses it works out what would have woken the disks less often: jobs to start at the same time, scripts that can wait until the disks they need are awake, a longer spin-down delay, programs whose small writes wake the parity disk. It only points them out and changes nothing. A list shows which scheduled jobs woke disks, with their times. Suggestions about jobs begin after 5 days of records. Please report the ones that are wrong or useless.
 - New, experimental: "spinuptracer wait disk1 disk2" at the start of a script that is not urgent. It returns when something else has woken these disks, or after 20 hours (--max).
 - Security: only a small helper process still has root. Reading the trace events, working out who used a disk and answering the page now run without any privileges and without access to the disks. If that is not fully possible on a system, the plugin still works and the page says so. Please report it if you see that note.

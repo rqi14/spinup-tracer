@@ -150,7 +150,9 @@ func (c cause) group() (typ, name string) {
 // basics are the small steps of a script. Without the script their names say nothing, and one script would show up as
 // five programs that each kept the disk awake for the same hours. So they are one entry when the script is not known.
 var basics = setOf("rm", "mkdir", "rmdir", "chmod", "chown", "ln", "mv", "cp", "cat", "touch", "stat", "ls", "sync", "tail", "head",
-	"dd", "install", "truncate", "setfattr", "getfattr", "bash", "sh", "wc", "readlink", "realpath", "mktemp", "test", "df")
+	"dd", "install", "truncate", "setfattr", "getfattr", "bash", "sh", "wc", "readlink", "realpath", "mktemp", "test", "df",
+	"tr", "cut", "sort", "uniq", "tee", "xargs", "basename", "dirname", "env", "sleep", "seq",
+	"sshd", "sshd-session") // these two when they are about to start the command
 
 const basicName = "basic commands"
 

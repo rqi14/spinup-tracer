@@ -352,3 +352,27 @@ func TestReusedPidGetsItsOwnLabel(t *testing.T) {
 		t.Fatal(a, b, c)
 	}
 }
+
+// The login program is how a command got here, never what it was.
+func TestLoginProgramIsNotTheName(t *testing.T) {
+	sess := []string{"/usr/libexec/sshd-session", "sshd-session: root@notty", "sshd: /usr/sbin/sshd [listener] 0 of 10-100 startups"}
+	u := useBook{labels: map[int]procLabel{}, about: map[string]*about{}}
+	for i, p := range []attrib.Proc{
+		{Comm: "tr", Cmd: "/usr/bin/tr", Parents: append([]string{"/bin/bash"}, sess...)},
+		{Comm: "sshd-session", Cmd: sess[1], Parents: sess[2:]}, // about to start the command
+		{Comm: "sshd-session", Cmd: sess[0], Parents: sess[1:]},
+		{Comm: "bash", Cmd: "bash -s", Parents: sess[1:]},
+	} {
+		p.PID = i + 1
+		if k := u.keyOf(&p); k != "ssh:"+basicName {
+			t.Errorf("%d: %s", i, k)
+		}
+	}
+	if k := u.keyOf(&attrib.Proc{PID: 9, Comm: "sftp-server", Cmd: "/usr/libexec/sftp-server", Parents: sess[1:]}); k != "ssh:sftp-server" {
+		t.Error(k)
+	}
+	by := map[string][]span{"ssh:sshd-session": {{1, 2}}, "ssh:find": {{1, 2}}}
+	if mergeBasics(by); len(by) != 2 || by["ssh:"+basicName] == nil {
+		t.Error(by)
+	}
+}
