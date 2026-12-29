@@ -3,6 +3,7 @@ package trace
 import (
 	"encoding/binary"
 	"fmt"
+	"path"
 	"strconv"
 	"strings"
 )
@@ -189,14 +190,22 @@ func (l *layout) add(name, text string) error {
 	case "ftrace/print":
 		d.print = true
 		get("buf", &d.buf)
-	default:
-		if !strings.HasSuffix(name, argvEvent) {
+	default: // our own probes: their group depends on the instance
+		switch "/" + path.Base(name) {
+		case argvEvent:
+			d.kind = KindArgs
+			get("n", &d.count)
+			for i := range d.args {
+				get("a"+strconv.Itoa(i), &d.args[i])
+			}
+		case queueEvent:
+			d.kind = kindFuseQueue
+			get("req", &d.unique)
+		case doneEvent:
+			d.kind = kindFuseDone
+			get("req", &d.unique)
+		default:
 			return fmt.Errorf("trace: unknown event %s", name)
-		}
-		d.kind = KindArgs
-		get("n", &d.count)
-		for i := range d.args {
-			get("a"+strconv.Itoa(i), &d.args[i])
 		}
 	}
 	if missing != "" {
@@ -351,6 +360,8 @@ func (l *layout) event(p []byte, ts uint64) (Event, bool) {
 		if d.count >= 0 && d.count+4 <= len(p) {
 			e.Bytes = int64(le.Uint32(p[d.count:]))
 		}
+	case kindFuseQueue, kindFuseDone:
+		e.Req = le.Uint64(p[d.unique:])
 	case KindExec:
 		str, ok := dataLoc(p, d.fname)
 		if !ok {

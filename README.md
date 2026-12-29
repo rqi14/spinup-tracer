@@ -56,7 +56,7 @@ Spinup Tracer creates its own tracefs instance and listens to a handful of kerne
 
 ## Requirements
 
-- Unraid 7.1 or later, x86_64. Attribution of access through user shares needs the `fuse:fuse_request_send` and `fuse:fuse_request_end` tracepoints, which the 7.1 kernel provides. On older kernels the page says so; sleep/wake state and direct (`/mnt/diskN`) access are still recorded.
+- Unraid 7.1 or later, x86_64. Attribution of access through user shares needs the `fuse:fuse_request_send` and `fuse:fuse_request_end` tracepoints, which the 7.1 kernel provides. The kernels of 7.1 and 7.2 record these requests without a usable number, so there two kernel probes of the plugin's own supply it (since 2026.12.29v; earlier versions could not name the program behind such an access on 7.1 and 7.2). On older kernels the page says so; sleep/wake state and direct (`/mnt/diskN`) access are still recorded.
 - XFS array disks and pools get file-level detail. Other file systems get block-level attribution only.
 - A non-rotational pool (SSD or NVMe) for the history file is recommended; see [Settings](#settings).
 

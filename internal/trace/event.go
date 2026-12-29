@@ -15,6 +15,9 @@ const (
 	KindFork                      // sched:sched_process_fork — also fires for new threads; emitted in the parent
 	KindArgs                      // our own probe — the arguments of a program that is about to start; comes right before its KindExec
 	KindXfsLookup                 // xfs:xfs_lookup — a name looked up in a directory on a tracked device (dcache miss only)
+
+	kindFuseQueue // our own probes, see fusePair; never delivered
+	kindFuseDone
 )
 
 // Event is one parsed trace line. Fields not relevant to a Kind are zero.

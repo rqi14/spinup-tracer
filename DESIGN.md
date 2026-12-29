@@ -43,6 +43,9 @@ tracefs instance `spinuptracer`, `trace_clock=boot`. Block and xfs events are fi
 - `fuse:fuse_request_send` (emitted in the client task) and `fuse:fuse_request_end` (emitted in the FUSE
   server thread that answered, e.g. an `shfs` thread); both carry `(connection, req)`
 - `sched:sched_process_exec`
+- Kernels from 6.12 to 6.17 (Unraid 7.1, 7.2) trace `fuse_request_send` before the request gets its number, so `req` is
+  always 0 there. `fusePair` in `internal/trace` replaces it by the address of the request, taken by two kprobes in the same
+  thread: on `fuse_dev_queue_req` right after the send event and on `fuse_request_end` right before the end event.
 - `spinuptracerd:argv`, our own kprobe on `start_thread`: the first arguments of a program that starts. The exec event only
   has the file, `bash` for most scripts, and a short script is gone before the buffers are read. The kernel copies the
   arguments into the same buffer, so there is no extra wake-up. Slots after the last argument hold the environment and are

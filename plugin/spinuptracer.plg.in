@@ -22,6 +22,9 @@
 <CHANGES>
 ##&name;
 ###&version;
+- Fixed, important on Unraid 7.1 and 7.2: the program behind an access through a user share (/mnt/user) was never found, and the page did not say so. The kernel of these versions records such a request before giving it the number that the plugin matched it by. It is now matched in another way, tested with the kernels of 7.1.4, 7.2.9 and 7.4.1. Unraid 7.3 and later were not affected. Older records cannot be completed.
+
+###2026.12.29u
 - New: the timeline names what kept a disk awake. Point at an awake part to see it, click it for the full list: each program with its command, what started it, the file it used last and when it used the disk. It works with the keyboard too, and 6 hours is a new range.
 - New: short scripts keep their name. A script that runs for a few milliseconds used to show up as "bash", or as the rm, mkdir and chmod it ran. The kernel now records the command line of every program as it starts, in the buffer that is read anyway, so nothing has to wake up for it.
 - Commands without a known script are one entry in Top causes, "basic commands", which says where they came from: ssh, cron, at, the web interface or a terminal.

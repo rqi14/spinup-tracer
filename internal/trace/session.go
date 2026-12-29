@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,7 +22,8 @@ type Config struct {
 
 	Btrfs []Btrfs // btrfs file systems on Devs: their file events are generic kernel events with their own filters
 
-	uptime func() (float64, error) // test hook; default reads /proc/uptime
+	uptime  func() (float64, error) // test hook; default reads /proc/uptime
+	release string                  // test hook; default reads the kernel version
 }
 
 // Btrfs identifies a mounted btrfs file system in the events that carry its files. btrfs has no counterpart to
@@ -40,6 +42,8 @@ const (
 	bufferKB     = 4096 // kernel trace buffer per CPU
 	fillPercent  = 25
 	argvEvent    = "/argv" // see argvProbe
+	queueEvent   = "/fuse_queue"
+	doneEvent    = "/fuse_done"
 	maxArgs      = 6
 	maxArgsLen   = 1200 // bytes; more than is ever shown, so that masking sees that something was cut off
 	maxQueue     = 1024 // events; one page holds fewer
@@ -74,7 +78,8 @@ type Session struct {
 	inst     string
 	active   []string
 	on       bool
-	group    string // of argvProbe
+	group    string    // of our own probes
+	pair     *fusePair // nil unless the kernel needs it
 	uptime   func() (float64, error)
 	offset   float64 // unix seconds minus boot-clock seconds
 	offsetAt time.Time
@@ -128,12 +133,19 @@ func Open(cfg Config) (*Session, error) {
 		group:  probeGroup(cfg.Instance),
 		uptime: cfg.uptime,
 	}
+	if cfg.release == "" {
+		b, _ := os.ReadFile("/proc/sys/kernel/osrelease")
+		cfg.release = string(b)
+	}
+	if unnumbered(cfg.release) {
+		s.pair = &fusePair{sent: map[int]Event{}, done: map[int]uint64{}}
+	}
 	// An existing directory means an unclean previous exit; everything below reconfigures it from scratch.
 	if err := os.MkdirAll(s.inst, 0o755); err != nil {
 		return nil, err
 	}
 	if err := s.configure(cfg.Devs, cfg.Btrfs); err != nil {
-		_ = editProbes(cfg.Root, "-:"+s.group+argvEvent)
+		removeProbes(cfg.Root, s.group)
 		return nil, err
 	}
 	// Open the buffers before enabling so nothing is missed.
@@ -206,9 +218,16 @@ func (s *Session) configure(devs []uint32, btrfs []Btrfs) error {
 	}
 
 	root := filepath.Dir(filepath.Dir(s.inst))
-	_ = editProbes(root, "-:"+s.group+argvEvent) // left by an unclean exit; adding to it would report everything twice
-	if err := editProbes(root, argvProbe(s.group)); err == nil {
-		tps = append(tps[:len(tps):len(tps)], tpDef{s.group + argvEvent, false, false})
+	removeProbes(root, s.group) // left by an unclean exit; adding to them would report everything twice
+	probes := []string{argvProbe(s.group)}
+	if s.pair != nil {
+		probes = append(probes, "p:"+s.group+queueEvent+" fuse_dev_queue_req req=%si:u64", "p:"+s.group+doneEvent+" fuse_request_end req=%di:u64")
+	}
+	for _, p := range probes {
+		if err := editProbes(root, p); err == nil {
+			name, _, _ := strings.Cut(p[2:], " ")
+			tps = append(tps[:len(tps):len(tps)], tpDef{name, false, false})
+		}
 	}
 
 	for _, tp := range tps {
@@ -296,14 +315,64 @@ func (s *Session) closePipes() {
 // Active lists the tracepoints that were enabled ("block/block_bio_queue", ...).
 func (s *Session) Active() []string { return append([]string(nil), s.active...) }
 
-// FuseTracepoints is false on kernels before 6.12; attribution then falls back to direct/kernel only.
+// FuseTracepoints is false on kernels before 6.12, and on those that need fusePair but do not allow it; attribution then
+// falls back to direct/kernel only.
 func (s *Session) FuseTracepoints() bool {
-	var send, end bool
-	for _, a := range s.active {
-		send = send || a == "fuse/fuse_request_send"
-		end = end || a == "fuse/fuse_request_end"
+	need := []string{"fuse/fuse_request_send", "fuse/fuse_request_end"}
+	if s.pair != nil {
+		need = append(need, s.group+queueEvent, s.group+doneEvent)
 	}
-	return send && end
+	for _, n := range need {
+		if !slices.Contains(s.active, n) {
+			return false
+		}
+	}
+	return true
+}
+
+// unnumbered reports whether the kernel records fuse_request_send before it gives the request its number, so that the
+// event always says 0: from 6.12, the first with these events, up to 6.18.
+func unnumbered(release string) bool {
+	var major, minor int
+	n, _ := fmt.Sscanf(release, "%d.%d", &major, &minor)
+	return n == 2 && major == 6 && minor >= 12 && minor < 18
+}
+
+// fusePair makes up for that. Two probes of our own fire right after the send event and right before the end event, in the
+// same thread, and carry the address of the request in the kernel. It takes the place of the number: no two requests
+// under way have the same.
+type fusePair struct {
+	sent map[int]Event  // by thread: a send event that waits for its address
+	done map[int]uint64 // by thread: the address for the end event that comes next
+}
+
+// fix returns the event to deliver, if any.
+func (p *fusePair) fix(e Event) (Event, bool) {
+	switch e.Kind {
+	case KindFuseSend:
+		if len(p.sent) >= maxQueue { // normally as good as empty
+			clear(p.sent)
+		}
+		p.sent[e.TID] = e
+		return e, false
+	case kindFuseQueue:
+		s, ok := p.sent[e.TID]
+		delete(p.sent, e.TID)
+		s.Req = e.Req
+		return s, ok
+	case kindFuseDone:
+		if len(p.done) >= maxQueue {
+			clear(p.done)
+		}
+		p.done[e.TID] = e.Req
+		return e, false
+	case KindFuseEnd:
+		if a, ok := p.done[e.TID]; ok {
+			delete(p.done, e.TID)
+			e.Req = a
+		}
+	}
+	return e, true
 }
 
 func (s *Session) SetEnabled(on bool) error {
@@ -397,9 +466,15 @@ func (s *Session) Drain(fn func(Event)) (n int, err error) {
 		}
 		e := s.cpuEvs[best][s.idx[best]]
 		s.idx[best]++
+		n++
+		if s.pair != nil {
+			var ok bool
+			if e, ok = s.pair.fix(e); !ok {
+				continue
+			}
+		}
 		e.T += s.offset
 		fn(e)
-		n++
 	}
 }
 
@@ -522,10 +597,16 @@ func editProbes(root, line string) error {
 	return err
 }
 
-// Remove switches an instance off and deletes it, with its buffers and its probe. No error when there is none.
+func removeProbes(root, group string) { // an error only says that there was none
+	for _, e := range []string{argvEvent, queueEvent, doneEvent} {
+		_ = editProbes(root, "-:"+group+e)
+	}
+}
+
+// Remove switches an instance off and deletes it, with its buffers and its probes. No error when there is none.
 func Remove(dir string) error {
 	err := removeInstance(dir)
-	_ = editProbes(filepath.Dir(filepath.Dir(dir)), "-:"+probeGroup(filepath.Base(dir))+argvEvent) // fails if there is none
+	removeProbes(filepath.Dir(filepath.Dir(dir)), probeGroup(filepath.Base(dir)))
 	return err
 }
 

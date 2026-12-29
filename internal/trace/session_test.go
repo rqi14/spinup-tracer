@@ -53,7 +53,7 @@ func readf(t *testing.T, root, rel string) string {
 }
 
 func fakeCfg(root string, up float64) Config {
-	return Config{Root: root, Devs: []uint32{MkDev(9, 1), MkDev(9, 2)}, uptime: func() (float64, error) { return up, nil }}
+	return Config{Root: root, Devs: []uint32{MkDev(9, 1), MkDev(9, 2)}, uptime: func() (float64, error) { return up, nil }, release: "6.18.1-x"}
 }
 
 func TestOpenFilters(t *testing.T) {
@@ -131,7 +131,7 @@ func TestArgvProbe(t *testing.T) {
 		t.Error(s.Active())
 	}
 	b, _ := os.ReadFile(dyn)
-	if got := string(b); !strings.HasPrefix(got, other+"-:spinuptracer/argv\np:spinuptracer/argv start_thread n=+u0(%dx):u64 a0=+u0(+u8(%dx)):ustring a1=+u0(+u16(%dx)):ustring") {
+	if got := string(b); !strings.HasPrefix(got, other+"-:spinuptracer/argv\n-:spinuptracer/fuse_queue\n-:spinuptracer/fuse_done\np:spinuptracer/argv start_thread n=+u0(%dx):u64 a0=+u0(+u8(%dx)):ustring a1=+u0(+u16(%dx)):ustring") {
 		t.Errorf("%s", got) // others' probes must stay, and an old one of ours must go first
 	}
 	if got := probeGroup("spinup-tracer.2"); got != "spinup_tracer_2" {
@@ -418,5 +418,67 @@ func TestDrainBacklogMemory(t *testing.T) {
 	}
 	if got := b.TotalAlloc - a.TotalAlloc; got > 1<<20 {
 		t.Errorf("drain allocated %d KB", got>>10)
+	}
+}
+
+// Kernels before 6.18 record a request before it has a number.
+func TestFusePair(t *testing.T) {
+	for rel, want := range map[string]bool{"6.12.54-Unraid\n": true, "6.17": true, "6.18.1": false, "6.6.68": false, "7.0.1": false, "": false} {
+		if unnumbered(rel) != want {
+			t.Error(rel)
+		}
+	}
+	root := fakeTree(t, "block/block_bio_queue", "fuse/fuse_request_send", "fuse/fuse_request_end")
+	cfg := fakeCfg(root, 100)
+	cfg.release = "6.12.54-Unraid"
+	os.WriteFile(filepath.Join(root, "dynamic_events"), nil, 0o644)
+	probe := func(name, id string) {
+		dir := filepath.Join(root, "instances", "spinuptracer", "events", "spinuptracer", name)
+		os.MkdirAll(dir, 0o755)
+		os.WriteFile(filepath.Join(dir, "format"), []byte("ID: "+id+"\n\tfield:int common_pid;\toffset:4;\tsize:4;\tsigned:1;\n\tfield:u64 req;\toffset:16;\tsize:8;\tsigned:0;\n"), 0o644)
+	}
+	probe("fuse_queue", "2001")
+	s, err := Open(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.FuseTracepoints() { // it must not claim to work with half of them
+		t.Error(s.Active())
+	}
+	s.closePipes()
+	probe("fuse_done", "2002")
+	if s, err = Open(cfg); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if !s.FuseTracepoints() {
+		t.Error(s.Active())
+	}
+	raw := func(id uint16, tid uint32, req uint64) Event {
+		p := make([]byte, 24)
+		le.PutUint16(p, id)
+		le.PutUint32(p[4:], tid)
+		le.PutUint64(p[16:], req)
+		e, ok := s.l.event(p, 1)
+		if !ok {
+			t.Fatal(id)
+		}
+		return e
+	}
+	var got []Event
+	for _, e := range []Event{
+		{Kind: KindFuseSend, TID: 1, Op: 15, Conn: 5}, {Kind: KindFuseSend, TID: 2, Op: 16, Conn: 5},
+		raw(2001, 2, 0xffff888000000200), raw(2001, 1, 0xffff888000000100), raw(2001, 3, 7), // 3: the send event was lost
+		raw(2002, 9, 0xffff888000000100), {Kind: KindBlock, TID: 9}, {Kind: KindFuseEnd, TID: 9, Conn: 5, Req: 42},
+		{Kind: KindFuseEnd, TID: 9, Conn: 5, Req: 44}, // its probe was lost
+	} {
+		if e, ok := s.pair.fix(e); ok {
+			got = append(got, Event{Kind: e.Kind, TID: e.TID, Op: e.Op, Conn: e.Conn, Req: e.Req})
+		}
+	}
+	want := []Event{{Kind: KindFuseSend, TID: 2, Op: 16, Conn: 5, Req: 0xffff888000000200}, {Kind: KindFuseSend, TID: 1, Op: 15, Conn: 5, Req: 0xffff888000000100},
+		{Kind: KindBlock, TID: 9}, {Kind: KindFuseEnd, TID: 9, Conn: 5, Req: 0xffff888000000100}, {Kind: KindFuseEnd, TID: 9, Conn: 5, Req: 44}}
+	if !slices.Equal(got, want) {
+		t.Errorf("%+v", got)
 	}
 }
