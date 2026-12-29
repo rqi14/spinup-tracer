@@ -23,13 +23,14 @@
 ##&name;
 ###&version;
 - The timeline shows how busy an awake disk was: the fainter, the less it was used. Point at it to see the time and how busy the disk was then. Array disks only, recorded from this version on; earlier times are plain orange. "Shade by use" switches back to one colour.
-- The dashboard tile shows the latest wake-up below its title, and mentions tracing only when it is paused or not working. The latest wake-up of each disk uses the full width.
+- The dashboard tile shows the latest wake-up below its title, and mentions tracing only when it is paused or not working. Per disk it shows only when and who; point at it for the whole sentence.
 - A restart, for example by an update or changed settings, no longer leaves a thin line in the timeline.
 - The timeline can go back 30 days. The dashboard has its own range and shading, in the settings.
 - Sleep share per day is a chart now, below the timeline. SSD pool activity moved below the hard disk sections.
 - Headings, tables and settings follow the look of Unraid's own pages.
 - Every section can be folded away; the browser remembers it.
 - Top causes: click an entry to see the latest example in full, with complete command lines, all parent programs and files. Helpers such as timeout or nice are no longer named as the starter; the script behind them is.
+- Clearer wording when a program wrote something and the system saved it to the disk later.
 - Top causes: explanations for "Kind" when you point at it, and "Busiest hours" is now "Time of day" with clearer values.
 - Recent wake-ups takes one line per wake-up, opened and closed by a click anywhere on it, and shows the latest 15 until you ask for more; or choose all of them (up to 500) in a scrolling box or down the page. It can be filtered by disk and by program or container, and searched. A click on a wake-up in the timeline finds it in the list even when it is further down.
 - The buttons that pause tracing moved to the settings, which now have one Apply button.

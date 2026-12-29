@@ -43,7 +43,6 @@ func summarize(at *Attribution, parity bool) string {
 }
 
 func summarizeKernel(at *Attribution) string {
-	const base = "kernel write-back"
 	var users []Client
 	for _, d := range at.Dirtiers {
 		if !d.Kernel {
@@ -56,18 +55,18 @@ func summarizeKernel(at *Attribution) string {
 			window = fmt.Sprintf(" in the last %d s", at.LookbackS)
 		}
 		if len(at.Dirtiers) > 0 {
-			return fmt.Sprintf("%s; only kernel threads wrote; no user process was seen dirtying the disk%s", base, window)
+			return "the system itself wrote to the disk; no program was seen writing" + window
 		}
-		return base + "; no process that dirtied this disk was seen in the look-back window"
+		return "the system saved data to the disk; the program that wrote it was not seen"
 	}
 	d := users[0]
 	ago := "moments"
 	if secs := int(at.Trigger.T - d.T + 0.5); secs >= 1 {
 		ago = fmt.Sprintf("%d s", secs)
 	}
-	s := fmt.Sprintf("%s; the data was written %s earlier by %s", base, ago, describe(d.Proc, d.Cmd, d.Container, d.Remote, d.Parents, 0))
+	s := fmt.Sprintf("%s, wrote data that the system saved to the disk %s later", describe(d.Proc, d.Cmd, d.Container, d.Remote, d.Parents, 0), ago)
 	if n := len(users) - 1; n > 0 {
-		s += fmt.Sprintf(" (and %d other %s)", n, plural(n, "process", "processes"))
+		s += fmt.Sprintf(" (%d other %s also wrote)", n, plural(n, "process", "processes"))
 	}
 	return s
 }

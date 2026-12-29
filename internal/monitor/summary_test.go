@@ -37,14 +37,14 @@ func TestSummarize(t *testing.T) {
 		{"kernel write-back with a dirtier", &Attribution{
 			Trigger:  &attrib.Access{T: 112, Via: "kernel", Write: true, Proc: attrib.Proc{Comm: "kworker/u8:1", Kernel: true}},
 			Dirtiers: []Client{{Proc: "qbittorrent-nox", Container: "qbittorrent", T: 100}, {Proc: "x"}}},
-			false, `kernel write-back; the data was written 12 s earlier by qbittorrent-nox in container "qbittorrent" (and 1 other process)`},
+			false, `qbittorrent-nox in container "qbittorrent", wrote data that the system saved to the disk 12 s later (1 other process also wrote)`},
 		{"kernel write-back, dirtier unknown", &Attribution{
 			Trigger: &attrib.Access{Via: "kernel", Write: true, Proc: attrib.Proc{Comm: "kworker", Kernel: true}}},
-			false, "kernel write-back; no process that dirtied this disk was seen in the look-back window"},
+			false, "the system saved data to the disk; the program that wrote it was not seen"},
 		{"parity wake", &Attribution{
 			Trigger:  &attrib.Access{T: 50, Via: "kernel", Write: true, Proc: attrib.Proc{Comm: "kworker", Kernel: true}},
 			Dirtiers: []Client{{Proc: "sonarr", Container: "sonarr", T: 49.8}}},
-			true, `kernel write-back; the data was written moments earlier by sonarr in container "sonarr"; parity wakes whenever a data disk is written`},
+			true, `sonarr in container "sonarr", wrote data that the system saved to the disk moments later; parity wakes whenever a data disk is written`},
 		{"unknown client", &Attribution{
 			Trigger: &attrib.Access{Via: "direct", Path: "/mnt/disk1/x", Proc: attrib.Proc{PID: 77}}},
 			false, "an unidentified process (pid 77), read /mnt/disk1/x directly on the disk"},
@@ -306,7 +306,7 @@ func TestKernelWritebackNamesUserDirtierNotKworker(t *testing.T) {
 	if len(at.Dirtiers) != 3 || at.Dirtiers[0].Proc != "rm" || !at.Dirtiers[1].Kernel || !at.Dirtiers[2].Kernel {
 		t.Fatalf("dirtiers = %+v", at.Dirtiers)
 	}
-	want := "kernel write-back; the data was written 1 s earlier by rm (host), started by /bin/bash ./run.sh"
+	want := "rm (host), started by /bin/bash ./run.sh, wrote data that the system saved to the disk 1 s later"
 	if at.Summary != want {
 		t.Errorf("summary = %q, want %q", at.Summary, want)
 	}
@@ -316,7 +316,7 @@ func TestSummarizeKernelOnlyAndListedPath(t *testing.T) {
 	kernelOnly := &Attribution{LookbackS: 60,
 		Trigger:  &attrib.Access{T: 10, Via: "kernel", Write: true, Proc: attrib.Proc{Comm: "kworker", Kernel: true}},
 		Dirtiers: []Client{{Proc: "kworker/1:0", Kernel: true, T: 9}}}
-	if got, want := summarize(kernelOnly, false), "kernel write-back; only kernel threads wrote; no user process was seen dirtying the disk in the last 60 s"; got != want {
+	if got, want := summarize(kernelOnly, false), "the system itself wrote to the disk; no program was seen writing in the last 60 s"; got != want {
 		t.Errorf("got %q", got)
 	}
 	scan := &Attribution{Trigger: &attrib.Access{Via: "direct", Meta: true, Path: "/mnt/disk3/media", Proc: attrib.Proc{Comm: "find"}}}

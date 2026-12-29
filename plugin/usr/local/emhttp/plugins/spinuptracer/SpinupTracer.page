@@ -332,7 +332,7 @@ function who(x){
     if(cl.length>3) h+='<br>'+mut('+'+(cl.length-3)+' more');
     var first=cl[0], dirt=a.dirtiers||[];
     if((first.kernel||first.via==='kernel')&&dirt.length)
-      h+='<br>'+mut('write-back; dirtied by:')+'<br>'+dirt.slice(0,3).map(function(c){return clientHtml(c,wid)}).join('<br>');
+      h+='<br>'+mut('saved to the disk by the system; written before by:')+'<br>'+dirt.slice(0,3).map(function(c){return clientHtml(c,wid)}).join('<br>');
     return h;
   }
   var ex=a.execs||[];

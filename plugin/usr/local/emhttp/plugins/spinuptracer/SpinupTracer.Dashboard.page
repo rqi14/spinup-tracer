@@ -84,11 +84,11 @@ function build(st,tl,wk){
     var d=disks[n], dk=(tl.disks&&tl.disks[n])||{segments:[],wakes:[]}, wakes=dk.wakes||[];
     var cls=d.state==='asleep'?'green-text':d.state==='awake'?'orange-text':'', n_today=wakes.filter(function(w){return w.t>=today}).length;
     var last=wakes.length?wakes[wakes.length-1]:null;
-    var lastLine=last?T.fmt(last.t,TZ,HOURS<=24)+' \u2014 '+(last.summary||'wake-up'):'no wake-ups in the last '+(HOURS>24?HOURS/24+' days':'24 h');
+    var lastLine=last?T.fmt(last.t,TZ,HOURS<=24)+' '+(last.who||last.summary||'wake-up'):'no wake-ups in the last '+(HOURS>24?HOURS/24+' days':'24 h');
     return '<div class="st-row"><div class="st-top"><b>'+E(n)+'</b><span class="'+cls+'">'+E(d.state||'unknown')+'</span>'
       +'<span class="st-mut">'+(d.since?'since '+E(T.fmt(d.since,TZ)):'')+' \u00b7 '+n_today+' wake-up'+(n_today===1?'':'s')+' today</span></div>'
       +T.barHtml(dk,tl.from,tl.to,TZ,true,n,SHADE)
-      +'<div class="st-last st-mut" title="'+E(lastLine)+'">'+E(lastLine)+'</div></div>';
+      +'<div class="st-last st-mut" title="'+E(last?last.summary:'')+'">'+E(lastLine)+'</div></div>';
   }).join('');
   var w=(wk.wakes||[])[0];
   return {html:(rows||'<span class="st-mut">No spinning disks tracked.</span>')+T.axisHtml(tl.from,tl.to,TZ,0),

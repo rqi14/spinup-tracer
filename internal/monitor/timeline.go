@@ -11,6 +11,7 @@ type Segment struct {
 type TimelineWake struct {
 	ID      int     `json:"id"`
 	T       float64 `json:"t"`
+	Who     string  `json:"who"` // the program and where it ran
 	Summary string  `json:"summary"`
 }
 
@@ -104,7 +105,7 @@ func Timeline(trs []Transition, wakes []Wake, busy map[string]*BusyLog, names []
 		}
 		for _, w := range wakes {
 			if w.Disk == name && w.T >= from && w.T <= now {
-				dt.Wakes = append(dt.Wakes, TimelineWake{w.ID, w.T, wakeSummary(w)})
+				dt.Wakes = append(dt.Wakes, TimelineWake{w.ID, w.T, causeOf(w).short(), wakeSummary(w)})
 			}
 		}
 		res.Disks[name] = dt

@@ -51,6 +51,24 @@ func (c cause) label() string {
 	return s
 }
 
+// short names only the program and where it ran, for places with little room.
+func (c cause) short() string {
+	switch c.kind {
+	case "unattributed", "no-io/unknown":
+		return "cause unknown"
+	case "kernel":
+		return "the system itself"
+	}
+	s := c.name + " (host)"
+	if c.container != "" {
+		s = c.name + " " + where(c.container)
+	}
+	if c.kind == "no-io" {
+		s += ", probably"
+	}
+	return s
+}
+
 // wrappers only run another program: naming them as the cause hides the script behind them.
 var wrappers = map[string]bool{"timeout": true, "nice": true, "ionice": true, "env": true, "nohup": true,
 	"setsid": true, "stdbuf": true, "chrt": true, "taskset": true}
