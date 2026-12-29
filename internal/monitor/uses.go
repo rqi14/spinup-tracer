@@ -61,7 +61,7 @@ func (c cause) group() (typ, name string) {
 	switch {
 	case c.kind == "unattributed" || c.kind == "no-io/unknown":
 		return "unknown", ""
-	case c.kind == "kernel":
+	case c.kind == "kernel" || strings.HasPrefix(c.name, "kworker/"):
 		return "system", ""
 	case strings.HasPrefix(c.container, "vm:"):
 		return "vm", c.container[3:]

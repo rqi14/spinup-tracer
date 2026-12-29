@@ -115,6 +115,12 @@ func TestCausesNameWhoKeepsADiskAwake(t *testing.T) {
 	check(m2)
 }
 
+func TestKernelWorkerIsTheSystem(t *testing.T) {
+	if typ, _ := (cause{kind: "direct", name: "kworker/u16:8", origin: "(host)"}).group(); typ != "system" {
+		t.Error(typ)
+	}
+}
+
 func TestSpinDownDelayFromSettings(t *testing.T) {
 	e := newEnv(t, "")
 	p := filepath.Join(t.TempDir(), "var.ini")
