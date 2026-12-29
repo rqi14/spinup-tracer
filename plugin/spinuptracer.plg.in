@@ -27,6 +27,7 @@
 - A restart, for example by an update or changed settings, no longer leaves a thin line in the timeline.
 - The timeline can go back 30 days. The dashboard has its own range and shading, in the settings.
 - Sleep share per day is a chart now, below the timeline. SSD pool activity moved below the hard disk sections.
+- The page opens complete, instead of filling up piece by piece.
 - Headings, tables and settings follow the look of Unraid's own pages.
 - Every section can be folded away; the browser remembers it.
 - Top causes: click an entry to see the latest example in full, with complete command lines, all parent programs and files. Helpers such as timeout or nice are no longer named as the starter; the script behind them is.
