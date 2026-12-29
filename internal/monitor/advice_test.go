@@ -229,8 +229,14 @@ func TestAdviceSmallWrites(t *testing.T) {
 	}
 	for d := 1.0; d <= 6; d++ {
 		add(d, 5+d*2.3, attrib.Proc{Comm: "app", Container: "notes"})
+		add(d-1, 1, attrib.Proc{Comm: "old", Container: "gone"})
+		add(d-1, 2, attrib.Proc{Comm: "old", Container: "gone"})
+		for i := 0.0; i < 3; i++ {
+			add(d, 10+i, attrib.Proc{Comm: "cat", Cmd: "cat", Parents: []string{"bash -c cat >/mnt/disk1/x", "sshd-session: root@notty"}})
+		}
 		add(d, 3.6, attrib.Proc{Comm: "rsync", Parents: []string{"/usr/local/emhttp/plugins/ca.mover.tuning/age_mover start"}})
 	}
+	e.c.t = day0 + 9.5*86400 // "gone" was last seen on day 5
 	a := has(e.m.advise().Advice, "writes:")
 	if a == nil || !strings.Contains(a.Text, "notes (container)") || !strings.Contains(a.How, "directly") {
 		t.Errorf("%+v", a)

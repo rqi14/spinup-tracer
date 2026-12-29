@@ -433,7 +433,7 @@ func longerDelay(disk string, segs []Segment, delay, weeks float64) (a *Advice) 
 }
 
 // smallWrites: a program whose writes to a data disk keep waking the parity disk.
-func smallWrites(parity string, wakes []Wake, weeks float64) (a *Advice) {
+func smallWrites(parity string, wakes []Wake, weeks, now float64) (a *Advice) {
 	n, last := map[string]float64{}, map[string]*Wake{}
 	for i := range wakes {
 		if w := &wakes[i]; w.Disk == parity {
@@ -442,8 +442,8 @@ func smallWrites(parity string, wakes []Wake, weeks float64) (a *Advice) {
 		}
 	}
 	for k, c := range n {
-		// The mover has to write to the array.
-		if c < 4 || k == "" || k == systemKey || strings.HasPrefix(k, "unknown:") || strings.Contains(k, "mover") || a != nil && (c/weeks < a.Saves || c/weeks == a.Saves && k > a.ID) {
+		// The mover has to write to the array, a command run over ssh has no settings, and what stopped days ago is over.
+		if c < 4 || strings.HasPrefix(k, "ssh:") || now-last[k].T > 4*86400 || k == "" || k == systemKey || strings.HasPrefix(k, "unknown:") || strings.Contains(k, "mover") || a != nil && (c/weeks < a.Saves || c/weeks == a.Saves && k > a.ID) {
 			continue
 		}
 		var at Attribution
@@ -571,7 +571,7 @@ func (m *Monitor) advise() AdviceList {
 		weeks := (now - wakes[0].T) / 86400 / 7
 		for _, n := range parity { // follows the data disks
 			if !never[n] {
-				add(smallWrites(n, wakes, weeks))
+				add(smallWrites(n, wakes, weeks, now))
 			}
 		}
 		for _, n := range data {
