@@ -1,0 +1,27 @@
+name: Something does not work
+description: The plugin does not start, shows an error, or does something wrong.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: What you did, what you saw, and what you expected instead. You can add a screenshot here.
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Diagnostic report
+      description: >-
+        On the Spinup Tracer page, under Settings: Diagnostic report, Show, Copy report. When the plugin is not running,
+        the report is at the top of the page. It has the versions and the log. This issue is public, so look through the
+        report first and remove what you do not want to share. If you cannot get it, write your Unraid and plugin versions.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: "For example: since when, whether it happens every time, and what is special about your server (pools, shares, file systems)."

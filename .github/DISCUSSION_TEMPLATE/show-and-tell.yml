@@ -1,0 +1,10 @@
+body:
+  - type: textarea
+    id: found
+    attributes:
+      label: What kept your disks awake, and what helped
+      description: >-
+        Others may have the same container or plugin. This is public: check texts and pictures for names of files, users
+        and computers.
+    validations:
+      required: true
