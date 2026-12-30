@@ -56,10 +56,14 @@ func (r *ProcResolver) openedPath(dev uint32, ino uint64) string {
 	}
 	if len(got) == len(ask) {
 		for i, p := range ask {
+			best := "" // a ZFS dataset can be mounted inside another one, and each has its own inode numbers
 			for _, d := range r.diskDirs {
-				if got[i] != 0 && strings.HasPrefix(p, d+"/") {
-					r.inos[inoKey{d, got[i]}] = pathEnt{p, now.Add(pathTTL)}
+				if len(d) > len(best) && strings.HasPrefix(p, d+"/") {
+					best = d
 				}
+			}
+			if got[i] != 0 && best != "" {
+				r.inos[inoKey{best, got[i]}] = pathEnt{p, now.Add(pathTTL)}
 			}
 		}
 	}

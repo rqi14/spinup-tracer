@@ -20,6 +20,7 @@ const (
 
 	kindFuseQueue // our own probes, see fusePair; never delivered
 	kindFuseDone
+	kindZfsRead // likewise, see zfsReads
 )
 
 // Event is one parsed trace line. Fields not relevant to a Kind are zero.
@@ -32,7 +33,8 @@ type Event struct {
 	Dev   uint32 // Block/Xfs*: kernel dev_t, major<<20 | minor
 	Write bool   // Block: rwbs contains 'W'. (Xfs kinds: implied by Kind)
 	Bytes int64  // Block: nr_sectors*512. XfsRead/XfsWrite: byte count. Fuse*: message length including its headers, 0 if unknown
-	Ino   uint64 // XfsRead/XfsWrite
+	Ino   uint64 // XfsRead/XfsWrite; Block on ZFS: the file it is for, 0 if unknown
+	FS    uint32 // where Ino belongs, when that is not Dev: the device number of a ZFS dataset
 
 	Conn uint32 // Fuse*: connection id
 	Req  uint64 // Fuse*: request unique id — FuseSend and FuseEnd of the same request share (Conn, Req)

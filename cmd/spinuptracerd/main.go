@@ -82,13 +82,18 @@ func workerMain() {
 	}
 	btrfs, mounts := first.Btrfs()
 	dirs := first.Dirs()
+	openDirs := slices.Sorted(maps.Values(dirs))
+	var pools []trace.Zpool
+	if os.Getenv("ST_ZFS") != "" { // experimental
+		pools = first.ZFS(dirs, mounts)
+	}
 
 	// Tracing is optional at runtime: without it the daemon still records sleep/wake state.
 	var sess *trace.Session
 	var err error
 	if devs := first.Devs(); len(devs) == 0 {
 		log.Print("spinuptracer: no tracked device numbers; state tracking only")
-	} else if s, err := trace.Open(trace.Config{Devs: devs, Btrfs: btrfs, Dirs: slices.Sorted(maps.Values(dirs)), Instance: instance()}); err != nil {
+	} else if s, err := trace.Open(trace.Config{Devs: devs, Btrfs: btrfs, Dirs: openDirs, ZFS: pools, Instance: instance()}); err != nil {
 		log.Printf("spinuptracer: tracing unavailable, state tracking only: %v", err)
 	} else {
 		sess = s
@@ -143,6 +148,7 @@ func workerMain() {
 		DirtyLookback: time.Duration(lookback) * time.Second,
 		Remote:        attrib.NewSmbStatus(hc.SmbStatus).Remote,
 		Resolver:      res,
+		ZFS:           pools,
 		Store:         hc,
 		ProcIO:        hc.ProcIO,
 		CronLines:     hc.Cron,

@@ -75,6 +75,31 @@ than read a disk. Only done for accesses that go into a wake record (disk asleep
 the process's mount table. The files themselves are never stat'ed: a FUSE or network file system that does not answer would
 hang the daemon, and the user share could wake another disk to answer. Otherwise the inode number is shown. Never `find` on a disk.
 
+## ZFS (`internal/trace/zfs.go`, `internal/monitor/zfs.go`, experimental)
+
+Off unless `ZFS="enable"` is in the settings file (`ST_ZFS=1`). Measured with OpenZFS 2.4.1 on Linux 6.18 (a virtual machine, on a single
+disk, a mirror and a RAIDZ; not on Unraid):
+
+- The first read of an idle disk is queued by the thread that asked for the file (every `block_bio_queue` of small reads and listings, and
+  all of a 100 MB read on a mirror and RAIDZ). Only behind a busy queue do threads of ZFS (`z_rd_int`) queue the rest, and then the disk
+  is awake. So the program behind a read is known without any of this.
+- What memory (the ARC) answers has neither a `zio_read` nor a block event, also while a scrub or another program reads the disk. So the program is never named for it.
+- Writes reach the disk up to `zfs_txg_timeout` (5 s) later, always from threads of ZFS.
+
+What it adds, with three kprobes on functions of the module that are not static (static ones may be stripped from its symbols):
+
+- `zio_read`: which file. It runs in the reader's thread right before the block event, which gets the file number and the device number of
+  the dataset. Alone it proves nothing: it also runs for blocks that are stored inside their pointer.
+- `zfs_log_write` (with the file) and `dmu_tx_commit` (any change): who changed the pool, like the XFS events. They carry the device number of
+  the root dataset, which every member of the pool has in its list. The look-back is `zfs_txg_timeout` + 3 s instead of 60 s: what was written
+  before that is on the disk already.
+
+The dataset is known by its number in the pool, from `/proc/spl/kstat/zfs/<pool>/objset-*` and the mount table at start. ZFS refuses cached lookups
+(`RESOLVE_CACHED`), so a file is only named while it is open, which it is while its disk spins up. The structures are read at fixed offsets; a wrong one gives an unknown pool or
+dataset and thus no event or no file name.
+
+Not seen: writes through `mmap`, and who started a scrub (the kernel is named).
+
 ## Root cause, not just a process name
 
 A wake caused by a script usually shows up as `find`, `stat` or `cat` — names that say nothing. Three additions aim at the actual cause:

@@ -333,7 +333,8 @@ func (m *Monitor) useAccess(a *attrib.Access) {
 		return
 	default:
 		key = systemKey
-		if d, ok := u.dirt[a.Dev]; ok && a.T-d.t <= m.o.DirtyLookback.Seconds() {
+		dev, lb := m.dirtyOf(a.Dev)
+		if d, ok := u.dirt[dev]; ok && a.T-d.t <= lb {
 			key, from = d.key, d.from
 		}
 	}

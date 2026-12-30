@@ -100,6 +100,7 @@ type layout struct {
 	defs     []*evDef // indexed by event id
 	comms    map[string]string
 	btrfs    []Btrfs
+	zfs      []Zpool
 	onPrint  func(buf []byte) // set only by SelfTest
 }
 
@@ -197,6 +198,20 @@ func (l *layout) add(name, text string) error {
 		get("buf", &d.buf)
 	default: // our own probes: their group depends on the instance
 		switch "/" + path.Base(name) {
+		case zfsReadEvent:
+			d.kind = kindZfsRead
+			get("pool", &d.fname)
+			get("ds", &d.conn)
+			get("obj", &d.ino)
+		case zfsWriteEvent:
+			d.kind = KindXfsWrite
+			get("pool", &d.fname)
+			get("ds", &d.conn)
+			get("obj", &d.ino)
+			get("n", &d.count)
+		case zfsTxEvent:
+			d.kind = KindXfsMeta
+			get("pool", &d.fname)
 		case argvEvent:
 			d.kind = KindArgs
 			get("n", &d.count)
@@ -339,6 +354,9 @@ func (l *layout) event(p []byte, ts uint64) (Event, bool) {
 	e := Event{T: float64(ts) / 1e9, Kind: d.kind, TID: int(int32(le.Uint32(p[4:])))}
 	if d.last >= 0 || d.kind == KindXfsWrite && d.commLen > 0 {
 		return l.btrfsEvent(d, p, e)
+	}
+	if d.kind == kindZfsRead || d.dev < 0 && (d.kind == KindXfsWrite || d.kind == KindXfsMeta) {
+		return l.zfsEvent(d, p, e)
 	}
 	switch d.kind {
 	case KindBlock:

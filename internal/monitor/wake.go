@@ -1,6 +1,7 @@
 package monitor
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/netip"
@@ -246,6 +247,14 @@ func (m *Monitor) attribute(d *disk, flip, floor float64, used bool) *Attributio
 	at := &Attribution{Clients: []Client{}, Files: []File{}, Dirtiers: []Client{}, Execs: []ExecCount{}, BlockKB: map[string]int64{"R": 0, "W": 0}}
 	if len(in) > 0 {
 		t := in[0]
+		if t.FS != 0 && t.Path == "" { // ZFS reads objects of its own, without a name, on the way to a file
+			for _, a := range in {
+				if a.Path != "" && a.FS == t.FS && a.Proc.PID == t.Proc.PID {
+					t.Ino, t.Path = a.Ino, a.Path
+					break
+				}
+			}
+		}
 		at.Trigger = &t
 		at.Clients = groupClients(in, at.Trigger)
 		files, order := map[File]*File{}, []*File{}
@@ -262,7 +271,7 @@ func (m *Monitor) attribute(d *disk, flip, floor float64, used bool) *Attributio
 			}
 		}
 		touched := func(a attrib.Access) {
-			k := File{Dev: devString(a.Dev), RW: "R"}
+			k := File{Dev: devString(cmp.Or(a.FS, a.Dev)), RW: "R"}
 			if a.Write {
 				k.RW = "W"
 			}
@@ -295,7 +304,7 @@ func (m *Monitor) attribute(d *disk, flip, floor float64, used bool) *Attributio
 		// A kernel thread at work is only the delayed half of an earlier write(): list who dirtied the disk.
 		if t.Via == "kernel" || t.Proc.Kernel {
 			var dirt []attrib.Access
-			lb := m.o.DirtyLookback.Seconds()
+			_, lb := m.dirtyOf(t.Dev)
 			if writesOnly { // parity: only the writes to the data disk that this one was for
 				for _, x := range m.disks {
 					if x.typ == "Data" && slices.Contains(x.devs, t.Dev) {

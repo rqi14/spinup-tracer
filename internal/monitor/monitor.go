@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"spinuptracer/internal/attrib"
+	"spinuptracer/internal/trace"
 )
 
 const (
@@ -57,6 +58,7 @@ type Options struct {
 	Cron          []string             // crontabs of the host, as patterns; default Unraid's
 	SysClassBlock string               // default /sys/class/block
 	SysFsBtrfs    string               // default /sys/fs/btrfs
+	ZFS           []trace.Zpool        // from (*Monitor).ZFS; empty = off
 	DirtyLookback time.Duration        // default 60s
 	Defer         time.Duration        // default 20s; 0 or negative = finalize wake attribution synchronously (tests)
 	Clock         func() float64       // unix seconds; default time.Now
@@ -468,6 +470,9 @@ func (m *Monitor) Discover() error {
 		default:
 			d.devs = m.partitionDevs(kv["device"])
 		}
+		if p := m.zpoolOf(d.devs...).Dev; p != 0 { // what programs write, before it reaches any member
+			d.devs = append(d.devs, p)
+		}
 		next[s.name] = d
 		order = append(order, s.name)
 	}
@@ -583,7 +588,7 @@ func (m *Monitor) OnAccess(a attrib.Access) {
 	m.useAccess(&a)
 	for i := len(m.acc) - 1; i >= 0 && i >= len(m.acc)-4; i-- {
 		p := &m.acc[i]
-		if p.Proc.PID == a.Proc.PID && p.Proc.Remote == a.Proc.Remote && p.Name == a.Name && p.Dev == a.Dev && p.Ino == a.Ino && p.Disk == a.Disk && p.Write == a.Write &&
+		if p.Proc.PID == a.Proc.PID && p.Proc.Remote == a.Proc.Remote && p.Name == a.Name && p.Dev == a.Dev && p.Ino == a.Ino && p.FS == a.FS && p.Disk == a.Disk && p.Write == a.Write &&
 			p.Meta == a.Meta && p.Via == a.Via && p.Op == a.Op && a.T-p.T < 0.1 && a.T >= p.T {
 			p.Bytes += a.Bytes
 			p.N = max(p.N, 1) + max(a.N, 1)

@@ -337,7 +337,7 @@ The Tracing card shows the daemon's own cost on your hardware: CPU over the last
 - The cause of a wake-up appears about 20 seconds after it, when the disk has had time to start.
 - Unraid 7.1 and 7.2: accesses through user shares were tested with the kernels of 7.1.4 and 7.2.9 in virtual machines, not yet on a real server.
 - Developed on XFS array disks, and best tested there. On btrfs the program behind an access is found as well (in use on a btrfs array disk with Unraid 7.4) and so are file names. They need the `mm_filemap_get_pages` kernel event; if the kernel lacks it, only the process is shown.
-- ZFS array disks are untested. File names are missing, and the process may be too, because ZFS does its disk I/O in its own kernel threads.
+- ZFS is not tested on Unraid. In a virtual machine with another system, the program that reads was found, file names and the program that writes were not. `ZFS="enable"` in `/boot/config/plugins/spinuptracer/spinuptracer.cfg` and a restart of the service switch on experimental support for both.
 - SSD pool activity comes from per-process counters. Writes are counted when a program hands them over, not when they reach the SSD; I/O of a process that has just exited is shown under its parent; kernel threads are left out. Checked on a btrfs pool only.
 - No special handling for LUKS.
 - NFS clients are shown by address, SMB clients by user and machine when `smbstatus` can map the session (see How it works). If NFS is switched on while Spinup Tracer runs, the addresses appear after its next start.

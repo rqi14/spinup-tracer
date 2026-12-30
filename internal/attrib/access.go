@@ -39,6 +39,7 @@ type Access struct {
 	Meta  bool    `json:"meta"`  // metadata (no file-data event seen for it)
 	Bytes int64   `json:"bytes"`
 	Ino   uint64  `json:"ino,omitempty"`
+	FS    uint32  `json:"-"`              // ZFS: the device number of the dataset Ino belongs to
 	Path  string  `json:"path,omitempty"` // best effort, resolved from an open fd; never by walking the disk
 	Name  string  `json:"name,omitempty"` // metadata access: last file name looked up on the device during this request
 	Proc  Proc    `json:"who"`

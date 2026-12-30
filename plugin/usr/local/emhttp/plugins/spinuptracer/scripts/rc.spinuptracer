@@ -58,6 +58,7 @@ do_start() {
 	ST_API_PORT=$(api_port)
 	ST_API_KEY=$([ -n "$ST_API_PORT" ] && cfgval API_KEY)
 	export ST_API_PORT ST_API_KEY
+	[ "$(cfgval ZFS)" = enable ] && export ST_ZFS=1 # experimental: only in the settings file, not on the page
 	[ -s "$LOG" ] && mv -f "$LOG" "$LOG.1"
 	# Detached: own session, stdin/stdout/stderr off the caller. The output goes straight to a file, never to a
 	# pipe: when the reader of a pipe goes away, the next line written kills the daemon (SIGPIPE).

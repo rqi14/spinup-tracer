@@ -1,6 +1,7 @@
 package attrib
 
 import (
+	"cmp"
 	"slices"
 
 	"spinuptracer/internal/trace"
@@ -37,6 +38,7 @@ type diskEv struct {
 	kind  trace.Kind
 	dev   uint32
 	ino   uint64
+	fs    uint32
 	write bool
 	bytes int64
 	name  string // KindXfsLookup
@@ -65,6 +67,7 @@ func (th *thread) resetStall() { th.stalled, th.dirTried, th.dir = false, false,
 type lastFile struct {
 	t   float64
 	dev uint32
+	fs  uint32
 	ino uint64
 }
 
@@ -186,14 +189,14 @@ func (c *Correlator) eager(ev trace.Event) {
 	if !(fn != nil && fn(ev.Dev)) && !(c.naming != nil && c.naming(ev.Dev, ev.Kind == trace.KindXfsWrite, ev.T)) {
 		return
 	}
-	k := pathKey{ev.Dev, ev.Ino}
+	k := pathKey{cmp.Or(ev.FS, ev.Dev), ev.Ino}
 	if m, ok := c.paths[k]; ok && m.seq == c.seq {
 		return
 	}
 	if len(c.paths) >= mapCap {
 		clear(c.paths)
 	}
-	c.paths[k] = pathMemo{c.seq, c.pf.PathOf(ev.TID, ev.Dev, ev.Ino), ev.T}
+	c.paths[k] = pathMemo{c.seq, c.pf.PathOf(ev.TID, k.dev, ev.Ino), ev.T}
 }
 
 // Stats returns the number of unmatched FuseSends and buffered disk-side events (leak check).
@@ -255,7 +258,12 @@ func (c *Correlator) thread(tid int) *thread {
 }
 
 func (c *Correlator) disk(ev trace.Event) []Access {
-	d := diskEv{ev.T, ev.Kind, ev.Dev, ev.Ino, ev.Write, ev.Bytes, ev.Name}
+	if ev.Kind == trace.KindBlock && ev.Ino != 0 { // ZFS: the file and the disk come in one event
+		f := ev
+		f.Kind = trace.KindXfsRead
+		c.disk(f)
+	}
+	d := diskEv{ev.T, ev.Kind, ev.Dev, ev.Ino, ev.FS, ev.Write, ev.Bytes, ev.Name}
 	if ev.Kind == trace.KindXfsRead || ev.Kind == trace.KindXfsWrite {
 		c.eager(ev)
 	}
@@ -291,7 +299,7 @@ func (c *Correlator) disk(ev trace.Event) []Access {
 	// block event that may follow in the same task.
 	switch ev.Kind {
 	case trace.KindXfsRead:
-		c.direct[ev.TID] = lastFile{ev.T, ev.Dev, ev.Ino}
+		c.direct[ev.TID] = lastFile{ev.T, ev.Dev, ev.FS, ev.Ino}
 		return nil
 	case trace.KindXfsLookup:
 		delete(c.direct, ev.TID)
@@ -307,10 +315,10 @@ func (c *Correlator) disk(ev trace.Event) []Access {
 	case trace.KindBlock:
 		a.Meta = true
 		if lf, ok := c.direct[ev.TID]; ok && lf.dev == ev.Dev && !ev.Write && ev.T-lf.t <= lastFileWindow && ev.T >= lf.t {
-			a.Meta, a.Ino = false, lf.ino
+			a.Meta, a.Ino, a.FS = false, lf.ino, lf.fs
 		}
 	case trace.KindXfsWrite:
-		a.Disk, a.Write, a.Ino = false, true, ev.Ino
+		a.Disk, a.Write, a.Ino, a.FS = false, true, ev.Ino, ev.FS
 	case trace.KindXfsMeta:
 		a.Disk, a.Write, a.Meta = false, true, true
 	}
@@ -322,7 +330,7 @@ func (c *Correlator) disk(ev trace.Event) []Access {
 		if ll, ok := c.looks[ev.TID]; ok && ll.dev == ev.Dev && ev.T >= ll.t && ev.T-ll.t <= lastFileWindow {
 			a.Name, a.Ino = ll.name, ll.ino
 		}
-	} else if m, ok := c.paths[pathKey{a.Dev, a.Ino}]; ok {
+	} else if m, ok := c.paths[pathKey{cmp.Or(a.FS, a.Dev), a.Ino}]; ok {
 		a.Path = m.p
 	}
 	return []Access{a}
@@ -462,7 +470,7 @@ func (c *Correlator) group(evs []diskEv, s send, srv int) []Access {
 			}
 		case trace.KindXfsWrite:
 			if !seenBefore(evs, i, func(p diskEv) bool { return p.kind == e.kind && p.dev == e.dev && p.ino == e.ino }) {
-				a := Access{T: e.t, Dev: e.dev, Write: true, Ino: e.ino}
+				a := Access{T: e.t, Dev: e.dev, Write: true, Ino: e.ino, FS: e.fs}
 				for _, p := range evs[i:] {
 					if p.kind == e.kind && p.dev == e.dev && p.ino == e.ino {
 						a.Bytes += p.bytes
@@ -499,7 +507,7 @@ func (c *Correlator) group(evs []diskEv, s send, srv int) []Access {
 					a.Name, a.Ino, lastT = e.name, e.ino, e.t
 				}
 			}
-		} else if m, ok := c.paths[pathKey{a.Dev, a.Ino}]; ok {
+		} else if m, ok := c.paths[pathKey{cmp.Or(a.FS, a.Dev), a.Ino}]; ok {
 			a.Path = m.p
 		}
 		if a.Meta && a.Path == "" {
@@ -545,11 +553,11 @@ func (c *Correlator) mergeBlock(out []Access, evs []diskEv, b diskEv) []Access {
 		}
 	}
 	if len(files) == 1 {
-		return append(out, Access{T: t, Dev: b.dev, Disk: true, Bytes: bytes, Ino: files[0].ino})
+		return append(out, Access{T: t, Dev: b.dev, Disk: true, Bytes: bytes, Ino: files[0].ino, FS: files[0].fs})
 	}
 	out = append(out, Access{T: t, Dev: b.dev, Disk: true, Write: b.write, Meta: true, Bytes: bytes})
 	for _, f := range files {
-		out = append(out, Access{T: t, Dev: f.dev, Disk: true, Ino: f.ino})
+		out = append(out, Access{T: t, Dev: f.dev, Disk: true, Ino: f.ino, FS: f.fs})
 	}
 	return out
 }

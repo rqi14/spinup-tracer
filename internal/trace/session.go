@@ -21,6 +21,7 @@ type Config struct {
 	Devs     []uint32 // kernel dev_t values (MkDev); required — an empty filter would trace every disk
 
 	Dirs  []string // where Devs are mounted: files opened below are reported with their path
+	ZFS   []Zpool  // ZFS pools on Devs; experimental, see zfs.go
 	Btrfs []Btrfs  // btrfs file systems on Devs: their file events are generic kernel events with their own filters
 
 	uptime  func() (float64, error) // test hook; default reads /proc/uptime
@@ -83,6 +84,7 @@ type Session struct {
 	on       bool
 	group    string    // of our own probes
 	pair     *fusePair // nil unless the kernel needs it
+	zfs      *zfsReads // nil without ZFS pools
 	uptime   func() (float64, error)
 	offset   float64 // unix seconds minus boot-clock seconds
 	offsetAt time.Time
@@ -147,6 +149,9 @@ func Open(cfg Config) (*Session, error) {
 	if err := os.MkdirAll(s.inst, 0o755); err != nil {
 		return nil, err
 	}
+	if len(cfg.ZFS) > 0 {
+		s.zfs = newZfsReads(cfg.ZFS)
+	}
 	if err := s.start(cfg); err != nil {
 		s.closePipes()
 		_ = Remove(s.inst) // or the kernel goes on collecting events for nobody
@@ -156,7 +161,7 @@ func Open(cfg Config) (*Session, error) {
 }
 
 func (s *Session) start(cfg Config) error {
-	if err := s.configure(cfg.Devs, cfg.Btrfs, cfg.Dirs); err != nil {
+	if err := s.configure(cfg.Devs, cfg.Btrfs, cfg.Dirs, cfg.ZFS); err != nil {
 		return err
 	}
 	// Open the buffers before enabling so nothing is missed.
@@ -185,7 +190,7 @@ func (s *Session) read(rel string) (string, error) {
 	return string(b), err
 }
 
-func (s *Session) configure(devs []uint32, btrfs []Btrfs, dirs []string) error {
+func (s *Session) configure(devs []uint32, btrfs []Btrfs, dirs []string, pools []Zpool) error {
 	if err := s.write("tracing_on", "0"); err != nil {
 		return err
 	}
@@ -232,6 +237,13 @@ func (s *Session) configure(devs []uint32, btrfs []Btrfs, dirs []string) error {
 	if f := openFilter(dirs); f != "" {
 		probes = append(probes, openProbe(s.group))
 		filters[s.group+openEvent] = f
+	}
+	if len(pools) > 0 {
+		s.l.zfs = pools
+		for ev, def := range zfsProbes {
+			probes = append(probes, "p:"+s.group+ev+" "+def)
+			filters[s.group+ev] = zfsFilter(pools)
+		}
 	}
 	if s.pair != nil {
 		probes = append(probes, "p:"+s.group+queueEvent+" fuse_dev_queue_req req=%si:u64", "p:"+s.group+doneEvent+" fuse_request_end req=%di:u64")
@@ -486,6 +498,9 @@ func (s *Session) Drain(fn func(Event)) (n int, err error) {
 				continue
 			}
 		}
+		if s.zfs != nil && !s.zfs.fix(&e) {
+			continue
+		}
 		e.T += s.offset
 		fn(e)
 	}
@@ -629,7 +644,7 @@ func editProbes(root, line string) error {
 }
 
 func removeProbes(root, group string) { // an error only says that there was none
-	for _, e := range []string{argvEvent, openEvent, queueEvent, doneEvent} {
+	for _, e := range []string{argvEvent, openEvent, queueEvent, doneEvent, zfsReadEvent, zfsWriteEvent, zfsTxEvent} {
 		_ = editProbes(root, "-:"+group+e)
 	}
 }
