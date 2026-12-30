@@ -65,7 +65,7 @@ func TestFuseReadWithSpinUp(t *testing.T) {
 		t.Fatalf("want 1 access, got %+v", acc)
 	}
 	a := acc[0]
-	if a.Proc.Comm != "jellyfin" || a.Via != "fuse" || a.Op != 15 || a.Ino != 0x77 || a.Bytes != 262144 || !a.Disk || a.Meta || a.T != 100.001 {
+	if a.Proc.Comm != "jellyfin" || a.Via != "fuse" || a.Op != 15 || a.Ino != 0x77 || a.Bytes != 262144 || !a.Disk || a.Meta || a.T != 100.002 {
 		t.Fatalf("bad access %+v", a)
 	}
 	if s, p := c.Stats(); s != 0 || p != 0 {
@@ -176,7 +176,7 @@ func TestOutOfOrder(t *testing.T) {
 	c := warm(New(f), 10, 11)
 	// block printed before the xfs read that was stamped earlier (seen in the real capture)
 	acc := feed(c, send_(1, 500, 1, 15), blk(1.3, 10, "shfs", 512), xread(1.2, 10, 4), end_(1.4, 10, 1))
-	if len(acc) != 1 || acc[0].Ino != 4 || acc[0].T != 1.2 {
+	if len(acc) != 1 || acc[0].Ino != 4 || acc[0].T != 1.3 {
 		t.Fatalf("%+v", acc)
 	}
 	// a disk event stamped before the end but printed after it still belongs to that request

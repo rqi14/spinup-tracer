@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"spinuptracer/internal/attrib"
+	"spinuptracer/internal/trace"
 )
 
 func TestReviewMigration(t *testing.T) {
@@ -143,5 +144,52 @@ func TestStatsRestartAsTimeline(t *testing.T) {
 	trs := []Transition{{T: 1000, Disk: "d", To: "asleep"}, {T: 1510, Disk: "d", To: "asleep", Base: true, GapFrom: 1500}}
 	if s := ComputeStats(trs, 2000, 1, time.UTC)["d"]["1970-01-01"]; s.AsleepMin*60 < 999 {
 		t.Errorf("%+v", s)
+	}
+}
+
+func reviewWake(t *testing.T, events ...trace.Event) *Attribution {
+	t.Helper()
+	c := attrib.New(attrib.NewProcResolver(t.TempDir(), ""))
+	m := New(Options{})
+	for _, ev := range events {
+		acc, _ := c.Feed(ev)
+		for _, a := range acc {
+			m.OnAccess(a)
+		}
+	}
+	return m.attribute(&disk{devs: []uint32{1}}, 112, 90, true)
+}
+
+func TestReviewTrigger(t *testing.T) {
+	at := reviewWake(t,
+		trace.Event{T: 98, Kind: trace.KindFuseEnd, TID: 10, Conn: 1, Req: 6}, trace.Event{T: 99, Kind: trace.KindExec, TID: 20, Exe: "/bin/cat"},
+		trace.Event{T: 99.99, Kind: trace.KindFuseSend, TID: 20, Conn: 1, Req: 7, Op: 15},
+		trace.Event{T: 100, Kind: trace.KindXfsRead, TID: 10, Dev: 1, Ino: 87},
+		trace.Event{T: 100.001, Kind: trace.KindBlock, TID: 30, Dev: 1, Bytes: 4096, Comm: "rsync"},
+		trace.Event{T: 100.002, Kind: trace.KindBlock, TID: 10, Dev: 1, Bytes: 4096, Comm: "shfs"},
+		trace.Event{T: 111, Kind: trace.KindFuseEnd, TID: 10, Conn: 1, Req: 7})
+	if at.Trigger.Proc.PID != 30 {
+		t.Errorf("first bio rsync at 100.001, trigger %s at %f", at.Trigger.Proc.Comm, at.Trigger.T)
+	}
+}
+
+func TestReviewLookup(t *testing.T) {
+	at := reviewWake(t,
+		trace.Event{T: 100, Kind: trace.KindXfsRead, TID: 30, Dev: 1, Ino: 87},
+		trace.Event{T: 100.05, Kind: trace.KindXfsLookup, TID: 30, Dev: 1, Ino: 91, Name: "next.jpg"},
+		trace.Event{T: 100.051, Kind: trace.KindBlock, TID: 30, Dev: 1, Bytes: 4096, Comm: "rsync"})
+	if at.Trigger.Ino == 87 {
+		t.Errorf("cached read then lookup of next.jpg: %s", summarize(at, false))
+	}
+}
+
+func TestReviewClients(t *testing.T) {
+	at := reviewWake(t,
+		trace.Event{T: 100, Kind: trace.KindNFS, TID: 30, Name: "192.0.2.1"},
+		trace.Event{T: 100.01, Kind: trace.KindBlock, TID: 30, Dev: 1, Bytes: 4096, Comm: "nfsd"},
+		trace.Event{T: 100.05, Kind: trace.KindNFS, TID: 30, Name: "192.0.2.2"},
+		trace.Event{T: 100.06, Kind: trace.KindBlock, TID: 30, Dev: 1, Bytes: 16384, Comm: "nfsd"})
+	if len(at.Clients) != 2 {
+		t.Errorf("two clients 4+16 KiB: %+v", at.Clients)
 	}
 }

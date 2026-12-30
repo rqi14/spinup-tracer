@@ -56,6 +56,7 @@ type thread struct {
 	// directory (found at Flush) is the best answer. Reset when the request ends.
 	stalled  bool // a block event arrived while the device was asleep
 	dirTried bool
+	dirTID   int
 	dir      string
 }
 
@@ -76,8 +77,9 @@ type lastLook struct {
 }
 
 type pathMemo struct {
-	p string
-	t float64
+	seq uint64
+	p   string
+	t   float64
 }
 
 type dirFinder interface {
@@ -98,8 +100,9 @@ type Correlator struct {
 	on      openNoter  // likewise
 	sends   map[key]send
 	servers map[int]*thread
-	direct  map[int]lastFile     // direct readers: the file their next block event belongs to
-	looks   map[int]lastLook     // direct readers: last name looked up
+	direct  map[int]lastFile // direct readers: the file their next block event belongs to
+	looks   map[int]lastLook // direct readers: last name looked up
+	seq     uint64
 	paths   map[pathKey]pathMemo // eagerly resolved paths, see SetAsleep
 	asleep  func(dev uint32) bool
 	writes  func(dev uint32) bool // a write to dev wakes a disk
@@ -184,13 +187,13 @@ func (c *Correlator) eager(ev trace.Event) {
 		return
 	}
 	k := pathKey{ev.Dev, ev.Ino}
-	if _, ok := c.paths[k]; ok {
+	if m, ok := c.paths[k]; ok && m.seq == c.seq {
 		return
 	}
 	if len(c.paths) >= mapCap {
 		clear(c.paths)
 	}
-	c.paths[k] = pathMemo{c.pf.PathOf(ev.TID, ev.Dev, ev.Ino), ev.T}
+	c.paths[k] = pathMemo{c.seq, c.pf.PathOf(ev.TID, ev.Dev, ev.Ino), ev.T}
 }
 
 // Stats returns the number of unmatched FuseSends and buffered disk-side events (leak check).
@@ -222,6 +225,7 @@ func (c *Correlator) Feed(ev trace.Event) (acc []Access, exec *ExecRec) {
 		c.nfs[ev.TID] = ev.Name
 	case trace.KindOpen:
 		if c.on != nil {
+			c.seq++
 			c.on.NoteOpen(ev.Name)
 		}
 	case trace.KindFork:
@@ -287,6 +291,7 @@ func (c *Correlator) disk(ev trace.Event) []Access {
 		c.direct[ev.TID] = lastFile{ev.T, ev.Dev, ev.Ino}
 		return nil
 	case trace.KindXfsLookup:
+		delete(c.direct, ev.TID)
 		c.looks[ev.TID] = lastLook{ev.T, ev.Dev, ev.Ino, ev.Name}
 		return nil
 	}
@@ -431,6 +436,7 @@ func (c *Correlator) findClientDir(th *thread, now float64) {
 		tid = s.tid
 	}
 	if tid != 0 {
+		th.dirTID = tid
 		th.dir = c.df.DirOf(tid, 0)
 	}
 }
@@ -493,7 +499,7 @@ func (c *Correlator) group(evs []diskEv, s send, srv int) []Access {
 			a.Path = m.p
 		}
 		if a.Meta && a.Path == "" {
-			if th := c.servers[srv]; th != nil {
+			if th := c.servers[srv]; th != nil && s.tid != 0 && th.dirTID == s.tid {
 				a.Path = th.dir
 			}
 		}
@@ -535,11 +541,11 @@ func (c *Correlator) mergeBlock(out []Access, evs []diskEv, b diskEv) []Access {
 		}
 	}
 	if len(files) == 1 {
-		return append(out, Access{T: min(t, files[0].t), Dev: b.dev, Disk: true, Bytes: bytes, Ino: files[0].ino})
+		return append(out, Access{T: t, Dev: b.dev, Disk: true, Bytes: bytes, Ino: files[0].ino})
 	}
 	out = append(out, Access{T: t, Dev: b.dev, Disk: true, Write: b.write, Meta: true, Bytes: bytes})
 	for _, f := range files {
-		out = append(out, Access{T: f.t, Dev: f.dev, Disk: true, Ino: f.ino})
+		out = append(out, Access{T: t, Dev: f.dev, Disk: true, Ino: f.ino})
 	}
 	return out
 }

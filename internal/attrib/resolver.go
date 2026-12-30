@@ -186,12 +186,17 @@ func (r *ProcResolver) NoteExec(pid int, exe string) {
 	r.nodes[pid] = n
 	delete(r.cache, pid) // a cached "gone" answer for this pid is now stale
 	delete(r.ancs, pid)
+	delete(r.chains, ancKey{pid, true})
+	delete(r.chains, ancKey{pid, false})
 }
 
 func (r *ProcResolver) NoteArgs(pid int, args string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	n := r.nodes[pid]
+	if _, ok := r.nodes[pid]; !ok {
+		r.roomForNode()
+	}
 	n.next, n.seen = args, r.now()
 	r.nodes[pid] = n // NoteExec, which follows, keeps the size of the map
 }
@@ -216,6 +221,9 @@ func (r *ProcResolver) NoteFork(parent, child int, childComm string) {
 	r.nodes[child] = node{ppid: parent, comm: childComm, cont: r.nodes[parent].cont, seen: now}
 	delete(r.cache, child) // pid reuse: drop what we knew about the previous owner
 	delete(r.ancs, child)
+	delete(r.chains, ancKey{child, true})
+	delete(r.chains, ancKey{child, false})
+	delete(r.ssh, child)
 }
 
 // Parent returns who forked pid (for a thread: the thread that created it) if the fork was seen recently, else 0.
@@ -246,6 +254,10 @@ func (r *ProcResolver) Lookup(tid int, comm string) Proc {
 	now := r.now()
 	r.mu.Lock()
 	if e, ok := r.cache[tid]; ok && now.Before(e.exp) && (e.p.Comm != "" || comm == "") { // now it has a name
+		if comm != "" && comm != unknownComm && comm != e.p.Comm && filepath.Base(r.nodes[tid].exe) == comm {
+			r.mu.Unlock()
+			return r.readGone(tid, comm)
+		}
 		r.mu.Unlock()
 		return e.p
 	}
@@ -850,13 +862,15 @@ func onDev(d, dev uint32, target, mount string) bool {
 func (r *ProcResolver) PathOf(serverTID int, dev uint32, ino uint64) string {
 	now := r.now()
 	k := pathKey{dev, ino}
-	r.mu.Lock()
-	if e, ok := r.paths[k]; ok && now.Before(e.exp) {
-		r.mu.Unlock()
-		return e.path
-	}
-	r.mu.Unlock()
 	p := r.openedPath(dev, ino)
+	if p == "" {
+		r.mu.Lock()
+		if e, ok := r.paths[k]; ok && now.Before(e.exp) {
+			r.mu.Unlock()
+			return e.path
+		}
+		r.mu.Unlock()
+	}
 	if p == "" {
 		r.mu.Lock()
 		ok := r.scans.take(now, maxScansPerSec)
@@ -917,7 +931,13 @@ func (r *ProcResolver) scanFDs(tid int, dev uint32, ino uint64, mount string) st
 		if mnts.byID == nil {
 			mnts = r.mountsOf(tid)
 		}
+		if mount != "" && mnts.dirs[mount] != 0 && mnts.byID[fi.mnt] != mnts.dirs[mount] {
+			continue
+		}
 		if onDev(mnts.byID[fi.mnt], dev, target, mount) {
+			if again, err := readLink(filepath.Join(base, "fd", n)); err != nil || again != target {
+				continue
+			}
 			return target
 		}
 	}

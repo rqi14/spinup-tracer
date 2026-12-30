@@ -56,7 +56,7 @@ var maskRules = []maskRule{
 }
 
 // Every rule needs one of these; checking first keeps the usual command line away from the regexps.
-var maskHints = []string{"://", "pass", "pwd", "secret", "token", "key", "auth", "cookie", "bearer", "curl", "mysql", "mariadb", "7z", "rar ", "redis-cli", "%",
+var maskHints = []string{"://", "pass", "pwd", "secret", "token", "key", "auth", "cookie", "bearer", "curl", "mysql", "mariadb", "7z", "rar ", "rar\x00", "redis-cli", "%",
 	"credential", "mongo", "zip", "ipmitool", "mosquitto", "openssl", "/bot", "webhook", "hooks.slack",
 	"signature", "/announce", "lftp", "yt-dlp", "youtube-dl", "veracrypt", "login", "transmission-remote"}
 
@@ -87,7 +87,7 @@ func MaskSecrets(s string) string {
 var remotes = map[string]bool{"ssh": true, "autossh": true, "tmux": true, "screen": true}
 
 // MaskVersion goes up whenever the rules change: a history written with fewer rules is masked again.
-const MaskVersion = 2
+const MaskVersion = 3
 
 // maskArgs joins NUL-separated arguments with spaces, masked. Spaces inside an argument are hidden from the rules
 // (as \x01), so a password with spaces is masked whole; a script after -c is masked like a command line of its own.
