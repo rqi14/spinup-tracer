@@ -10,8 +10,11 @@ import (
 // ponytail: best effort by well-known option, variable and header names; a bare positional password is not recognizable.
 
 const (
-	secretName = `(?:[\w.-]*[_.-])?(?:\w*passw(?:or)?d|\w*passphrase|pass(?:in|out)?|\w+pwd|pwd|secret|\w*token|\w*api[_-]?key|(?:access|private|secret|encryption|auth|account|application|b2)[_-]?key|passkey|signature|credentials?)`
-	quotedOr   = `(?:"[^"]*"|'[^']*'|`
+	secretWord = `(?:\w*passw(?:or)?d|\w*passphrase|pass(?:in|out)?|\w+pwd|pwd|secret|\w*token|\w*api[_-]?key|(?:access|private|secret|encryption|auth|account|application|b2)[_-]?key|passkey|signature|credentials?)`
+	secretName = `(?:[\w.-]*[_.-])?` + secretWord
+	// --no-password, --ask-vault-pass: a switch, what follows is not its value
+	switches = `--?(?:(?:no|skip|prompt|without|disable|show)-|ask-(?:\w+-)?)`
+	quotedOr = `(?:"[^"]*"|'[^']*'|`
 )
 
 type maskRule struct {
@@ -20,6 +23,8 @@ type maskRule struct {
 }
 
 var maskRules = []maskRule{
+	// \x02 keeps the rule for "--password x" away from switches; the last rule takes it out again
+	{regexp.MustCompile(`(?i)((?:^|[\s"'])` + switches + `)(` + secretWord + `(?:[\s"'=]|$))`), "${1}\x02${2}"},
 	// scheme://user:password@host
 	{regexp.MustCompile(`(://[^/\s:@"']*:)[^/\s"']+@`), "${1}***@"},
 	// a token instead of the user name; the key in the address of a torrent tracker
@@ -35,8 +40,8 @@ var maskRules = []maskRule{
 	// --password=x, DB_PASSWORD=x, ?token=x
 	{regexp.MustCompile(`(?i)((?:^|[^\w])` + secretName + `["']?=)` + quotedOr + `[^\s"']+)`), "${1}***"},
 	{regexp.MustCompile(`((?:^|[\s"'])[A-Z][A-Z0-9_]*_KEY=)` + quotedOr + `[^\s"']+)`), "${1}***"},
-	// --password x
-	{regexp.MustCompile(`(?i)((?:^|[\s"'])--?` + secretName + `\s+)` + quotedOr + `-?[^\s"'-][^\s"']*)`), "${1}***"},
+	// --password x; two characters like -h are the next option
+	{regexp.MustCompile(`(?i)((?:^|[\s"'])--?` + secretName + `\s+)` + quotedOr + `[^\s"'-][^\s"']*|-[^\s"'-][^\s"']+)`), "${1}***"},
 	// Short options of common programs
 	{regexp.MustCompile(`(\bcurl\s(?:.*?\s)?(?:-\w*[uU]|--user|--proxy-user)[\s=]*"[^\s:"']*:)[^"]+`), "${1}***"},
 	{regexp.MustCompile(`(\bcurl\s(?:.*?\s)?(?:-\w*[uU]|--user|--proxy-user)[\s=]*["']?[^\s:"']+:)[^\s"']+`), "${1}***"},
@@ -54,6 +59,7 @@ var maskRules = []maskRule{
 	{regexp.MustCompile(`(/webhooks/\d+/|/api/push/|hooks\.slack\.com/services/)[\w/-]+`), "${1}***"},
 	{regexp.MustCompile(`(\bredis-cli\s(?:.*?\s)?-a\s+)` + quotedOr + `[^\s"']+)`), "${1}***"},
 	{regexp.MustCompile(`((?:^|\s)(?:-U|--user)[\s=]*["']?[^\s%"']+%)[^\s"']+`), "${1}***"},
+	{regexp.MustCompile(`\x02`), ""},
 }
 
 // Every rule needs one of these; checking first keeps the usual command line away from the regexps.
@@ -68,10 +74,12 @@ func needsMask(s string) bool {
 
 // In a list of arguments the end of a value is known, whatever quotes are in it.
 var (
-	argValue = regexp.MustCompile(`(?i)^((?:--?)?` + secretName + `=|(?:--header=|-H)?` + secretName + `\s*:|(?:--header=|-H)?(?:[\w-]*-)?(?:authorization|cookie):).`)
-	argName  = regexp.MustCompile(`(?i)^--?` + secretName + `$`)
-	curlUser = regexp.MustCompile(`^(?:-\w*[uU]|--(?:proxy-)?user)$`)
-	curlAuth = regexp.MustCompile(`^((?:-\w*[uU]|--(?:proxy-)?user=)[^:]+:).`)
+	argValue  = regexp.MustCompile(`(?i)^((?:--?)?` + secretName + `=|(?:--header=|-H)?` + secretName + `\s*:|(?:--header=|-H)?(?:[\w-]*-)?(?:authorization|cookie):).`)
+	argOther  = regexp.MustCompile(`(?i)^(?:$|--|-[a-z]$)`) // not a value: empty, or the next option
+	argSwitch = regexp.MustCompile(`(?i)^` + switches + secretWord + `$`)
+	argName   = regexp.MustCompile(`(?i)^--?` + secretName + `$`)
+	curlUser  = regexp.MustCompile(`^(?:-\w*[uU]|--(?:proxy-)?user)$`)
+	curlAuth  = regexp.MustCompile(`^((?:-\w*[uU]|--(?:proxy-)?user=)[^:]+:).`)
 )
 
 // MaskSecrets replaces what looks like a password, token or key in a command line with ***.
@@ -113,7 +121,7 @@ func maskArgs(raw string) string {
 				continue
 			}
 		}
-		if i > 0 && a != "" && !strings.HasPrefix(a, "--") && argName.MatchString(args[i-1]) {
+		if i > 0 && !argOther.MatchString(a) && argName.MatchString(args[i-1]) && !argSwitch.MatchString(args[i-1]) {
 			args[i] = "***"
 			continue
 		}
