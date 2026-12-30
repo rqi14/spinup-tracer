@@ -1,15 +1,15 @@
 # Downloads
 
-Last change: 2026-12-30 11:16 UTC
+Last change: 2026-12-30 12:57 UTC
 
 - **At least 192 servers**: a server downloads each version once, and 2026.12.27c has the most downloads.
-- **793 package downloads** in total, new installs and updates. GitHub does not tell them apart.
+- **803 package downloads** in total, new installs and updates. GitHub does not tell them apart.
 
 ## Per day
 
 | Day (UTC) | Package downloads | |
 |---|--:|:--|
-| 30 Dec | 88 | █████████ |
+| 30 Dec | 98 | ██████████ |
 | 29 Dec | 246 | ████████████████████████ |
 | 28 Dec | 0 |  |
 
@@ -19,7 +19,7 @@ Counted since 2026-12-28 14:39 UTC. A download counts for the day on which the n
 
 | Version | Package downloads | | Per day while newest | Was the newest for | Published (UTC) | .plg downloads |
 |---|--:|:--|--:|--:|---|--:|
-| 12.29y | 132 | ████████████████ | – | 19.2 h | 12-29 16:04 | 252 |
+| 12.29y | 142 | ██████████████████ | – | 20.9 h | 12-29 16:04 | 278 |
 | 12.29x | 14 | ██ | – | 1.6 h | 12-29 14:26 | 20 |
 | 12.29w | 3 | ▏ | – | 0.2 h | 12-29 14:14 | 3 |
 | 12.29v | 10 | █ | – | 0.7 h | 12-29 13:30 | 11 |
