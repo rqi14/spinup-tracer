@@ -91,9 +91,21 @@ func TestWidgetAndMetrics(t *testing.T) {
 	if slept != 40 || seen != 70 {
 		t.Errorf("slept %v of %v s, want 40 of 70", slept, seen)
 	}
+	e.m.mu.Lock()
+	c, before := d.ctr, d.usedSecs
+	e.m.mu.Unlock()
+	for range 3 {
+		c.Reads++
+		e.m.Observe(map[string]Counters{"disk1": c}, nil)
+	}
+	// and one sample without new reads
+	e.m.Observe(map[string]Counters{"disk1": c}, nil)
+	if used := d.usedSecs - before; used != 3*sampleSecs {
+		t.Errorf("used %v s, want %v", used, 3*sampleSecs)
+	}
 	rr = do(e.m, "GET", "/api/metrics")
 	for _, want := range []string{"# TYPE spinuptracer_disk_asleep gauge\n", "\nspinuptracer_disk_asleep{disk=\"disk1\"} 0\n",
-		"spinuptracer_disk_asleep_seconds_total{disk=\"disk1\"} 40\n", "spinuptracer_disk_wakeups_total{disk=\"disk1\"} 1\n", "\nspinuptracer_lost_events_total 3\n"} {
+		"spinuptracer_disk_asleep_seconds_total{disk=\"disk1\"} 40\n", "spinuptracer_disk_wakeups_total{disk=\"disk1\"} 1\n", "spinuptracer_disk_used_seconds_total{disk=\"disk1\"} ", "\nspinuptracer_lost_events_total 3\n"} {
 		if !strings.Contains(rr.Body.String(), want) {
 			t.Errorf("no %q in\n%s", want, rr.Body)
 		}

@@ -192,6 +192,12 @@ func (m *Monitor) Metrics() []byte {
 	perDisk("disk_asleep", "gauge", "1 = the disk is spun down, 0 = it is spinning.", func(d *disk) any { return bit(d.state == "asleep") })
 	perDisk("disk_asleep_seconds_total", "counter", "Time the disk was seen asleep.", func(d *disk) any { return int64(d.sleptSecs) })
 	perDisk("disk_observed_seconds_total", "counter", "Time the disk was seen asleep or awake.", func(d *disk) any { return int64(d.seenSecs) })
+	head("disk_used_seconds_total", "counter", "Time with reads or writes. Array disks only.")
+	for _, n := range m.order {
+		if d := m.disks[n]; d.hasCtr {
+			fmt.Fprintf(&b, "spinuptracer_disk_used_seconds_total{disk=\"%s\"} %d\n", label.Replace(n), int64(d.usedSecs))
+		}
+	}
 	perDisk("disk_wakeups_total", "counter", "Wake-ups of the disk.", func(d *disk) any { return d.woke })
 	head("tracing_ok", "gauge", "1 = the causes of wake-ups are being recorded.")
 	fmt.Fprintf(&b, "spinuptracer_tracing_ok %d\n", bit(m.traceOK && m.clock() >= m.pausedUntil))

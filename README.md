@@ -231,7 +231,7 @@ For [Homepage](https://gethomepage.dev), in `services.yaml` (the settings page h
 |---|---|
 | `key` | The API key. |
 | `hours` | How far back, 1 to 720. Default 24. |
-| `style` | `quiet` (default): a faint line, with colour only where the disk was awake. `wave`: the busier the disk, the higher. `tiles`: one tile per hour (or per day for a month), stronger the longer the disk was awake. `unraid`: like the tile on Unraid's dashboard. |
+| `style` | `quiet` (default): a faint line, with colour only where the disk was awake, stronger the more it was used. `wave`: the busier the disk, the higher. `tiles`: one tile per hour (or per day for a month), stronger the longer the disk was awake and the more it was used. `unraid`: like the tile on Unraid's dashboard. |
 | `show` | What to show, separated by commas: `summary` (the numbers at the top), `disk` (state and sleep of each disk), `last` (its latest wake-up), `axis` (the times). Default: all but `last`; with `style=unraid` all. Empty (`show=`): names and bars only. |
 | `disks` | Only these, for example `disks=disk1,disk2`. |
 | `bar` | Height of the bars in pixels, 2 to 200. Default: what fits. |
@@ -239,7 +239,7 @@ For [Homepage](https://gethomepage.dev), in `services.yaml` (the settings page h
 | `theme` | `dark` (default) or `light`: the colour of the text. |
 | `color` | The colour of awake time: a name as for `color` in Homepage's `settings.yaml` (`slate`, `teal`, `violet`, ...). Without it, awake time has the colour of the text, which fits every theme. |
 | `text`, `background`, `asleep`, `awake`, `wake` | Own colours, as hex without `#`: `awake=38bdf8`. The background is transparent by default; `wake` is the mark of a wake-up in `style=unraid`. |
-| `shade` | `0`: do not show how much the disk was used (`wave` and `unraid`). |
+| `shade` | `0`: do not show how much the disk was used, only whether it was awake. |
 
 The browser loads this page from the server directly. Use the IP address of the server: for some names, such as all that end in `.dev` or `.app`, browsers insist on https, which the port does not speak. If you open Homepage itself over https, the browser refuses a page over http: then put the port behind your reverse proxy too. Whoever can open your Homepage can read the key in its page.
 
@@ -298,7 +298,7 @@ scrape_configs:
       - targets: ["<server>:8479"]
 ```
 
-Per disk: `spinuptracer_disk_asleep` (1 or 0), `spinuptracer_disk_asleep_seconds_total`, `spinuptracer_disk_observed_seconds_total` and `spinuptracer_disk_wakeups_total`; also `spinuptracer_tracing_ok` and `spinuptracer_lost_events_total`. The counters start at 0 when the plugin restarts. In Grafana, import [docs/grafana.json](docs/grafana.json) for a dashboard with the timeline of the disks, their sleep and their wake-ups.
+Per disk: `spinuptracer_disk_asleep` (1 or 0), `spinuptracer_disk_asleep_seconds_total`, `spinuptracer_disk_observed_seconds_total`, `spinuptracer_disk_used_seconds_total` (time with reads or writes, array disks only) and `spinuptracer_disk_wakeups_total`; also `spinuptracer_tracing_ok` and `spinuptracer_lost_events_total`. The counters start at 0 when the plugin restarts. In Grafana, import [docs/grafana.json](docs/grafana.json) for a dashboard with the timeline of the disks, shaded by use like the one on Unraid (it can be switched off at the top), their sleep per day and their wake-ups.
 
 ## Security
 

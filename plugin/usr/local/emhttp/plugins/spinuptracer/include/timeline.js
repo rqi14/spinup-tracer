@@ -436,5 +436,5 @@ function attach(root,tl,tz,opts){
 }
 
 window.SpinupTimeline={shade:shade,esc:esc,about:about,count:count,names:names,stateHtml:stateHtml,call:call,durLong:durLong,fmt:fmt,parts:parts,tzOff:tzOff,dayStart:dayStart,rangeText:rangeText,segLines:segLines,tickLines:tickLines,
-  hit:hit,hitLines:hitLines,holdLine:holdLine,close:closePanel,barHtml:barHtml,axisHtml:axisHtml,rowsHtml:rowsHtml,attach:attach};
+  busyMask:busyMask,hit:hit,hitLines:hitLines,holdLine:holdLine,close:closePanel,barHtml:barHtml,axisHtml:axisHtml,rowsHtml:rowsHtml,attach:attach};
 })();

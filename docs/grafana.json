@@ -99,27 +99,30 @@
         "sort": 1
       },
       {
-        "name": "bucket",
-        "label": "Interval",
-        "type": "query",
-        "datasource": {
-          "type": "prometheus",
-          "uid": "${DS_PROMETHEUS}"
+        "name": "shade",
+        "label": "Shade by use",
+        "type": "custom",
+        "query": "on : 1,off : 0",
+        "options": [
+          {
+            "text": "on",
+            "value": "1",
+            "selected": true
+          },
+          {
+            "text": "off",
+            "value": "0",
+            "selected": false
+          }
+        ],
+        "current": {
+          "text": "on",
+          "value": "1",
+          "selected": true
         },
-        "definition": "query_result(label_replace((vector($__range_s) <= 172800), \"bucket\", \"1h\", \"\", \"\") or label_replace((vector($__range_s) > 172800), \"bucket\", \"1d\", \"\", \"\"))",
-        "query": {
-          "query": "query_result(label_replace((vector($__range_s) <= 172800), \"bucket\", \"1h\", \"\", \"\") or label_replace((vector($__range_s) > 172800), \"bucket\", \"1d\", \"\", \"\"))",
-          "refId": "StandardVariableQuery"
-        },
-        "refresh": 2,
-        "hide": 2,
+        "hide": 0,
         "multi": false,
-        "includeAll": false,
-        "current": {},
-        "options": [],
-        "regex": "/bucket=\"([^\"]+)\"/",
-        "sort": 1,
-        "skipUrlSync": true
+        "includeAll": false
       }
     ]
   },
@@ -465,7 +468,7 @@
       "id": 6,
       "type": "state-timeline",
       "title": "Disk state",
-      "description": "Green means asleep and orange means awake. Hover for state and duration. Gaps indicate missing state data. Numbered disk names are padded for sorting only.",
+      "description": "Green: asleep. Orange: awake, the stronger the more the disk was used.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
@@ -484,7 +487,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "label_replace(\n  label_replace(spinuptracer_disk_asleep{instance=\"$instance\"}, \"axis\", \"$1\", \"disk\", \"(.+)\"),\n  \"axis\", \"disk0$1\", \"disk\", \"disk([0-9])\"\n)",
+          "expr": "label_replace(\n  label_replace(\n(spinuptracer_disk_asleep{instance=\"$instance\"} == 1) * -1\nor\nceil(5 * sqrt(clamp_max(rate(spinuptracer_disk_used_seconds_total{instance=\"$instance\"}[$__rate_interval]), 1))) and on() (vector($shade) == 1)\nor\nspinuptracer_disk_asleep{instance=\"$instance\"} + 6\n, \"axis\", \"$1\", \"disk\", \"(.+)\"),\n  \"axis\", \"disk0$1\", \"disk\", \"disk([0-9])\"\n)",
           "legendFormat": "{{disk}}",
           "format": "time_series",
           "instant": false,
@@ -496,7 +499,7 @@
         "defaults": {
           "custom": {
             "lineWidth": 0,
-            "fillOpacity": 90,
+            "fillOpacity": 100,
             "spanNulls": false,
             "insertNulls": false
           },
@@ -508,15 +511,45 @@
             {
               "type": "value",
               "options": {
-                "0": {
-                  "text": "awake",
-                  "color": "orange",
+                "-1": {
+                  "text": "asleep",
+                  "color": "#3f7d20",
                   "index": 0
                 },
-                "1": {
-                  "text": "asleep",
-                  "color": "green",
+                "0": {
+                  "text": "awake, not used",
+                  "color": "rgba(245, 146, 20, 0.28)",
                   "index": 1
+                },
+                "1": {
+                  "text": "awake, used up to 4%",
+                  "color": "rgba(245, 146, 20, 0.44)",
+                  "index": 2
+                },
+                "2": {
+                  "text": "up to 16%",
+                  "color": "rgba(245, 146, 20, 0.58)",
+                  "index": 3
+                },
+                "3": {
+                  "text": "up to 36%",
+                  "color": "rgba(245, 146, 20, 0.72)",
+                  "index": 4
+                },
+                "4": {
+                  "text": "up to 64%",
+                  "color": "rgba(245, 146, 20, 0.86)",
+                  "index": 5
+                },
+                "5": {
+                  "text": "up to 100%",
+                  "color": "rgba(245, 146, 20, 1)",
+                  "index": 6
+                },
+                "6": {
+                  "text": "awake",
+                  "color": "rgba(245, 146, 20, 1)",
+                  "index": 7
                 }
               }
             }
@@ -530,12 +563,11 @@
         "mergeValues": true,
         "showValue": "never",
         "alignValue": "center",
-        "rowHeight": 0.85,
+        "rowHeight": 0.8,
         "legend": {
+          "showLegend": false,
           "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true,
-          "calcs": []
+          "placement": "bottom"
         },
         "tooltip": {
           "mode": "single",
@@ -608,8 +640,8 @@
     {
       "id": 8,
       "type": "timeseries",
-      "title": "Wake-ups by disk ($bucket)",
-      "description": "Bars end at the displayed time, hourly for ranges up to two days and daily for longer ranges. Aligned buckets can differ from the selected range at either edge. Counts use the same reset and first-sample rules as Wake-ups.",
+      "title": "Time asleep per day",
+      "description": "All disks together, the last 14 days whatever the time range is. Days start at midnight UTC.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
@@ -628,32 +660,29 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "round(sum by (disk) (increase(spinuptracer_disk_wakeups_total{instance=\"$instance\"}[$bucket])))",
-          "legendFormat": "{{disk}}",
+          "expr": "avg(clamp_max(increase(spinuptracer_disk_asleep_seconds_total{instance=\"$instance\"}[1d] offset -1d) / (increase(spinuptracer_disk_observed_seconds_total{instance=\"$instance\"}[1d] offset -1d) > 0), 1))",
+          "legendFormat": "asleep",
           "format": "time_series",
           "instant": false,
           "range": true,
-          "interval": "$bucket"
+          "interval": "1d"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "none",
+          "unit": "percentunit",
           "decimals": 0,
           "min": 0,
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "#3f7d20"
           },
           "custom": {
             "drawStyle": "bars",
-            "barAlignment": -1,
+            "barAlignment": 1,
             "fillOpacity": 92,
             "lineWidth": 0,
             "showPoints": "never",
-            "stacking": {
-              "mode": "normal",
-              "group": "A"
-            },
             "axisCenteredZero": false,
             "axisPlacement": "auto",
             "scaleDistribution": {
@@ -664,24 +693,27 @@
               "legend": false,
               "tooltip": false,
               "viz": false
-            }
-          }
+            },
+            "barWidthFactor": 0.8
+          },
+          "max": 1
         },
         "overrides": []
       },
       "options": {
         "legend": {
+          "showLegend": false,
           "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true,
-          "calcs": []
+          "placement": "bottom"
         },
         "tooltip": {
           "mode": "multi",
           "sort": "desc"
         }
       },
-      "maxDataPoints": 2000
+      "timeFrom": "14d",
+      "hideTimeOverride": true,
+      "interval": "1d"
     }
   ]
 }

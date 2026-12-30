@@ -37,22 +37,25 @@ function awake(d,t0,t1){
   (d.segments||[]).forEach(function(g){var l=Math.min(g.t1,t1)-Math.max(g.t0,t0); if(l>0&&g.state!=='unknown'){seen+=l; if(g.state==='awake') on+=l}});
   return seen?on/seen:-1;
 }
+// The same, fainter the less the disk was used in that time. When the use is not known, as for pools, or with shade=0: only
+// whether it was awake.
+function level(d,t0,t1){
+  var a=awake(d,t0,t1), b=d.busy, sum=0, c=0;
+  if(a>0&&b&&o.shade) for(var j=Math.max(0,Math.floor((t0-b.from)/b.step));j<b.pct.length&&b.from+j*b.step<t1;j++) if(b.pct[j]>=0){sum+=b.pct[j];c++}
+  return a>0&&c?a*(.3+.7*Math.sqrt(sum/c/100)):a;
+}
 // What is inside a bar, per style. Everything in percent of the time shown, from tl.from to tl.to.
 var BAR={
   // Asleep is a faint line, only awake time has a colour.
   quiet:function(d,tl){
     var span=tl.to-tl.from;
     return (d.segments||[]).map(function(g){
-      return g.state==='asleep'?'':'<i class="'+(g.state==='awake'?'a':'stl-seg-unknown')+'" style="left:'+((g.t0-tl.from)/span*100).toFixed(3)+'%;width:'+((g.t1-g.t0)/span*100).toFixed(3)+'%"></i>'}).join('');
+      return g.state==='asleep'?'':'<i class="'+(g.state==='awake'?'a':'stl-seg-unknown')+'" style="left:'+((g.t0-tl.from)/span*100).toFixed(3)+'%;width:'+((g.t1-g.t0)/span*100).toFixed(3)+'%'+(o.shade&&g.state==='awake'?T.busyMask(d.busy,g,span):'')+'"></i>'}).join('');
   },
-  // The busier the disk, the higher. When that is not known, as for pools, or with shade=0: only whether it was awake.
+  // The busier the disk, the higher.
   wave:function(d,tl){
-    var n=120, w=(tl.to-tl.from)/n, v=[], b=d.busy;
-    for(var i=0;i<n;i++){
-      var t0=tl.from+i*w, a=Math.max(0,awake(d,t0,t0+w)), sum=0, c=0;
-      if(a&&b&&o.shade) for(var j=Math.max(0,Math.floor((t0-b.from)/b.step));j<b.pct.length&&b.from+j*b.step<t0+w;j++) if(b.pct[j]>=0){sum+=b.pct[j];c++}
-      v.push(a*(c?.3+.7*Math.sqrt(sum/c/100):1));
-    }
+    var n=120, w=(tl.to-tl.from)/n, v=[];
+    for(var i=0;i<n;i++) v.push(Math.max(0,level(d,tl.from+i*w,tl.from+(i+1)*w)));
     // Smoothed a little; the curve is flat at each point, so it never leaves the range of its points.
     var y=v.map(function(x,i){return (21-19*((v[i-1]||0)/4+x/2+(v[i+1]||0)/4)).toFixed(2)}), p='M0,'+y[0];
     for(i=1;i<n;i++){var x0=(i-1)/(n-1)*100, x1=i/(n-1)*100, m=((x0+x1)/2).toFixed(2); p+='C'+m+','+y[i-1]+' '+m+','+y[i]+' '+x1.toFixed(2)+','+y[i]}
@@ -61,7 +64,7 @@ var BAR={
   // One tile per hour, or per as many as make at most 32.
   tiles:function(d,tl){
     var span=tl.to-tl.from, step=[300,900,1800,3600,7200,10800,21600,43200,86400].filter(function(s){return span/s<=32})[0], h='';
-    for(var t=tl.from;t<tl.to-1;t+=step){var a=awake(d,t,t+step); h+=a<0?'<i class="c" style="background:none;box-shadow:inset 0 0 0 1px var(--track)"></i>':'<i class="c" style="--v:'+(a?Math.round(15+85*a):0)+'"></i>'}
+    for(var t=tl.from;t<tl.to-1;t+=step){var a=level(d,t,t+step); h+=a<0?'<i class="c" style="background:none;box-shadow:inset 0 0 0 1px var(--track)"></i>':'<i class="c" style="--v:'+(a?Math.round(15+85*a):0)+'"></i>'}
     return h;
   }
 };

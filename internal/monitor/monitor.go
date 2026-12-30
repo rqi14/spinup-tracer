@@ -174,8 +174,8 @@ type disk struct {
 	last       lastUse
 
 	// For Prometheus, see Metrics: since this process started, because the history is pruned and counters must only grow.
-	sleptSecs, seenSecs float64
-	woke                int
+	sleptSecs, seenSecs, usedSecs float64
+	woke                          int
 }
 
 type Monitor struct {
@@ -780,6 +780,7 @@ func (m *Monitor) Observe(counters map[string]Counters, states map[string]string
 				d.lastAct, d.lastIO = now, now
 				m.touchedLocked(d)
 				d.busySecs += sampleSecs
+				d.usedSecs += sampleSecs
 				d.pendR += max(0, c.Reads-d.ctr.Reads)
 				d.pendW += max(0, c.Writes-d.ctr.Writes)
 			}
