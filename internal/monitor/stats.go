@@ -46,15 +46,7 @@ func ComputeStats(trs []Transition, now float64, days int, loc *time.Location) m
 		for i, tr := range list {
 			end := now
 			if i+1 < len(list) {
-				nx := list[i+1]
-				end = nx.T
-				if nx.Base {
-					gf := nx.GapFrom
-					if gf == 0 {
-						gf = tr.T
-					}
-					end = math.Min(math.Max(gf, tr.T), nx.T)
-				}
+				end = tr.until(list[i+1])
 			}
 			if !tr.Base && tr.T >= hz {
 				if tr.To == "awake" {

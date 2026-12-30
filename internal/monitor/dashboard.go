@@ -149,11 +149,13 @@ func (m *Monitor) Widget(hours int) Widget {
 	return w
 }
 
-// countLocked adds the time since the last call to the counters. A longer gap was not observed: the server was suspended.
+const maxGap = 60 // seconds without a tick; more were not observed: the server was suspended
+
+// countLocked adds the time since the last call to the counters.
 func (m *Monitor) countLocked(now float64) {
 	dt := now - m.countAt
 	m.countAt = now
-	if dt <= 0 || dt > 60 {
+	if dt <= 0 || dt > maxGap {
 		return
 	}
 	for _, d := range m.disks {

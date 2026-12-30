@@ -275,7 +275,10 @@ func TestAdviceFiles(t *testing.T) {
 	}
 	files("one container", "app (container) uses files of the share appdata on disk1. It kept disk1 awake for about ", normal, nil)
 	files("no pool", "", normal, func(e *env) { e.m.pool.devs = nil })
-	files("disk that never sleeps", "on disk1", normal, func(e *env) { e.m.transitions = e.m.transitions[:1] })
+	files("disk that never sleeps", "on disk1", normal, func(e *env) {
+		i := slices.IndexFunc(e.m.transitions, func(t Transition) bool { return t.Disk == "disk1" })
+		e.m.transitions = e.m.transitions[i : i+1]
+	})
 	files("films from the same disk", "", normal, func(e *env) {
 		for s := range e.m.moved["disk1"].Pct {
 			e.m.moved["disk1"].Pct[s] = 70

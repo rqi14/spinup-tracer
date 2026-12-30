@@ -55,6 +55,9 @@ func workerMain() {
 			log.Printf("spinuptracer: running with less isolation: %v", err)
 		}
 	}
+	if s := os.Getenv("ST_SHARED"); s != "" {
+		keeps(errors.New("it shares the network and the process ids of the server: " + s))
+	}
 	mountErr := ownMounts()
 	_ = os.WriteFile("/proc/self/comm", []byte("spinuptracerd"), 0) // it would show up as "exe"
 

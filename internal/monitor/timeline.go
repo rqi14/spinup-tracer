@@ -41,6 +41,22 @@ type TimelineResult struct {
 // after such a short gap was in it all along: it cannot stop and start again, or be started and stopped, that fast.
 const restartSecs = 15
 
+// until tells how long the state that tr began was seen, nx being the next record of the same disk.
+func (tr Transition) until(nx Transition) float64 {
+	if !nx.Base {
+		return nx.T
+	}
+	gf := nx.GapFrom
+	if gf == 0 {
+		gf = tr.T
+	}
+	end := min(max(gf, tr.T), nx.T)
+	if nx.To == tr.To && nx.T-end <= restartSecs {
+		return nx.T
+	}
+	return end
+}
+
 // segments lists when one disk was awake, asleep or not observed between from and now, see Timeline.
 func segments(trs []Transition, name string, from, now float64) []Segment {
 	var list []Transition
@@ -70,18 +86,7 @@ func segments(trs []Transition, name string, from, now float64) []Segment {
 	for i, tr := range list {
 		end := now
 		if i+1 < len(list) {
-			nx := list[i+1]
-			end = nx.T
-			if nx.Base {
-				gf := nx.GapFrom
-				if gf == 0 {
-					gf = tr.T
-				}
-				end = min(max(gf, tr.T), nx.T)
-				if nx.To == tr.To && nx.T-end <= restartSecs {
-					end = nx.T
-				}
-			}
+			end = tr.until(list[i+1])
 		}
 		put(tr.T, end, tr.To)
 		if i+1 < len(list) && end < list[i+1].T {

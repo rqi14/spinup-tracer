@@ -1,7 +1,6 @@
 package monitor
 
 import (
-	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -65,72 +64,40 @@ func sharePool(cfg string) string {
 
 // MoveDataDir moves the history from old to dir and removes old, and the appdata folder above it, if that leaves them
 // empty. When both hold a history the newer one is used and the other kept as state.json.old. It returns the directory
-// to use: old, if its history could not be moved.
+// to use: old, if its history could not be moved. Both are only used through DirStore, which follows no links.
 func MoveDataDir(old, dir string) string {
 	if fi, err := os.Lstat(dir); err == nil && !fi.IsDir() {
 		return dir // a link
 	}
-	src, dst := filepath.Join(old, "state.json"), filepath.Join(dir, "state.json")
-	from, err := os.Lstat(src)
-	if err == nil && from.Mode().IsRegular() {
-		use := old
-		if to, err := os.Lstat(dst); err == nil && to.ModTime().After(from.ModTime()) {
-			dst += ".old"
-			use = dir
+	r, err := DirStore(old).open()
+	if err != nil {
+		if !os.IsNotExist(err) {
+			log.Printf("spinuptracer: not looking for an older history: %v", err)
 		}
-		if err := moveFile(src, dst); err != nil {
+		return dir
+	}
+	defer r.Close()
+	if from, err := r.Lstat(stateName); err == nil && from.Mode().IsRegular() {
+		use, name := old, stateName
+		if to, err := os.Lstat(filepath.Join(dir, stateName)); err == nil && to.ModTime().After(from.ModTime()) {
+			use, name = dir, stateName+".old"
+		}
+		b, err := DirStore(old).Load()
+		if err == nil {
+			err = DirStore(dir).write(name, b, true)
+		}
+		if err != nil {
 			log.Printf("spinuptracer: moving the history: %v", err)
 			return use
 		}
+		if err := r.Remove(stateName); err != nil { // the new one is complete: use it
+			log.Printf("spinuptracer: removing the moved history: %v", err)
+		}
 		log.Printf("spinuptracer: moved the history from %s to %s, where the appdata share is", old, dir)
 	}
+	r.Close()                  // Windows removes no open folder
 	if os.Remove(old) == nil { // fails unless empty
 		_ = os.Remove(filepath.Dir(old))
 	}
 	return dir
-}
-
-// moveFile copies src to dst (another file system, so no rename) and removes src once the copy is on disk. A dst that is
-// there becomes dst.old, but only when the copy is complete.
-func moveFile(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
-		return err
-	}
-	tmp := dst + ".tmp"
-	if err := os.Remove(tmp); err != nil && !os.IsNotExist(err) { // never write through a link that is already there
-		return err
-	}
-	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(out, in)
-	if err == nil {
-		err = out.Sync()
-	}
-	if cerr := out.Close(); err == nil {
-		err = cerr
-	}
-	if _, e := os.Lstat(dst); err == nil && e == nil {
-		err = os.Rename(dst, dst+".old")
-	}
-	if err == nil {
-		if err = os.Rename(tmp, dst); err != nil {
-			_ = os.Rename(dst+".old", dst)
-		}
-	}
-	if err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	in.Close()
-	if err := os.Remove(src); err != nil { // the new one is complete: use it
-		log.Printf("spinuptracer: removing the moved history: %v", err)
-	}
-	return nil
 }

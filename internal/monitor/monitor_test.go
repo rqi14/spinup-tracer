@@ -367,7 +367,7 @@ func TestDeferredAttributionFinalizedByHousekeeping(t *testing.T) {
 	if len(e.m.wakes[0].Attribution) != 0 {
 		t.Fatal("attribution must wait for the defer time")
 	}
-	e.m.OnAccess(attrib.Access{T: e.c.t + 3, Dev: dev(9, 1), Disk: true, Via: "direct", Proc: attrib.Proc{Comm: "late"}}) // arrives during the defer
+	e.m.OnAccess(attrib.Access{T: e.c.t + 1, Dev: dev(9, 1), Disk: true, Via: "direct", Proc: attrib.Proc{Comm: "late"}}) // arrives during the defer
 	e.c.t += 21
 	e.m.housekeep()
 	if !strings.Contains(string(e.m.wakes[0].Attribution), `"late"`) {

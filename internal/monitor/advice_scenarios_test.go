@@ -652,6 +652,7 @@ func (s *scnServer) record(t *testing.T, sys string, files bool) (scnList, []byt
 		}
 		put(md, []byte(b.String()))
 		put(ini, s.ini(state))
+		m.countAt = now // as if it had looked every 2 seconds
 		m.Tick()
 	}
 	look()

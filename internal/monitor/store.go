@@ -95,8 +95,10 @@ func (d DirStore) Corrupt() error {
 	return r.Rename(stateName, stateName+".corrupt")
 }
 
-// Save writes a new file and renames it.
-func (d DirStore) Save(b []byte) error {
+func (d DirStore) Save(b []byte) error { return d.write(stateName, b, false) }
+
+// write makes a new file and renames it. keep: a file that has the name already becomes name.old.
+func (d DirStore) write(name string, b []byte, keep bool) error {
 	if err := poolMounted(string(d)); err != nil {
 		return err
 	}
@@ -108,7 +110,7 @@ func (d DirStore) Save(b []byte) error {
 		return err
 	}
 	defer r.Close()
-	const tmp = stateName + ".tmp"
+	tmp := name + ".tmp"
 	// Never open a file or link that is already there.
 	if err := r.Remove(tmp); err != nil && !os.IsNotExist(err) {
 		return err
@@ -124,8 +126,13 @@ func (d DirStore) Save(b []byte) error {
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
+	if err == nil && keep {
+		if err = r.Rename(name, name+".old"); os.IsNotExist(err) {
+			err = nil
+		}
+	}
 	if err == nil {
-		err = r.Rename(tmp, stateName)
+		err = r.Rename(tmp, name)
 	}
 	if err != nil {
 		_ = r.Remove(tmp)

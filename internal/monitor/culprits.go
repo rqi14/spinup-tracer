@@ -179,9 +179,11 @@ func culprits(wakes []Wake, now float64, days int, disk string, includeExpected 
 		if w.T < since || w.T > now || (disk != "" && w.Disk != disk) || (w.Expected && !includeExpected) {
 			continue
 		}
-		at := w.decoded()
-		c := causeFrom(at)
-		in := groupKey(c.group()) // two scripts run by the same interpreter are two causes
+		c, in := w.why, w.group // two scripts run by the same interpreter are two causes
+		if in == "" {
+			c = causeOf(w)
+			in = groupKey(c.group())
+		}
 		k := c.key() + "\x00" + in
 		g := groups[k]
 		if g == nil {
@@ -196,7 +198,8 @@ func culprits(wakes []Wake, now float64, days int, disk string, includeExpected 
 			g.visits = addVisit(g.visits, r, int64(w.T))
 		}
 		if w.T >= g.Last {
-			g.Example.ID, g.Example.Summary = w.ID, summaryOf(&w, at)
+			_, said := w.words()
+			g.Example.ID, g.Example.Summary = w.ID, said
 		}
 	}
 	out := make([]*Culprit, 0, len(groups))

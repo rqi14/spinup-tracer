@@ -241,7 +241,8 @@ func (w *Wake) groupLocked() string {
 	c := causeOf(*w)
 	k := groupKey(c.group())
 	if len(w.Attribution) > 0 { // else it may still be filled in
-		w.group, w.chain = k, c.chain
+		w.group, w.chain, w.why = k, c.chain, c
+		w.who, w.said = w.words()
 	}
 	return k
 }

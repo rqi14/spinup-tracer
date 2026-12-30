@@ -357,7 +357,7 @@ func TestReplayPlayback(t *testing.T) {
 				if n.Kind == trace.KindFuseEnd && n.TID == e.TID {
 					// the send is before the end in file order; check the whole prefix
 					for _, s := range evs[:j] {
-						if s.Kind == trace.KindFuseSend && s.Conn == n.Conn && s.Req == n.Req {
+						if s.Kind == trace.KindFuseSend && s.Conn == n.Conn && s.Req == n.Req && s.T <= e.T+.001 {
 							ok = true
 							break
 						}

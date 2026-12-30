@@ -109,7 +109,7 @@ applied() {
 }
 
 # One start or stop at a time: two overlapping starts would leave two daemons on one socket.
-case "$1" in start|stop|restart|apply) exec 9>"/var/run/$PLUGIN.lock"; flock -w 30 9 ;; esac
+case "$1" in start|stop|restart|apply) exec 9>"/var/run/$PLUGIN.lock"; flock -w 30 9 || { say "spinuptracer: another start or stop is still running, nothing done" >&2; exit 1; } ;; esac
 
 case "$1" in
 	start)   do_start ;;

@@ -109,7 +109,9 @@ type Wake struct {
 	Pending     bool            `json:"pending,omitempty"` // the cause is worked out when the disk has had time to start
 	extra       map[string]json.RawMessage
 	group       string   // key of what caused it, see groupLocked
-	chain       []string // command lines of its parents; set together
+	chain       []string // command lines of its parents
+	why         cause
+	who, said   string // see words; all set together
 }
 
 func (w *Wake) UnmarshalJSON(b []byte) error {
@@ -585,9 +587,52 @@ func (m *Monitor) OnAccess(a attrib.Access) {
 		}
 	}
 	if len(m.acc) >= maxAccesses {
-		m.acc = dropFront(m.acc, maxAccesses/2)
+		m.trimAccLocked()
 	}
 	m.acc = append(m.acc, a)
+}
+
+// trimAccLocked makes room in a full ring by dropping the older half. A backup of one disk fills it in seconds, so the
+// first accesses to every disk that sleeps, or whose wake-up is still to be explained, stay: one of them is the cause.
+func (m *Monitor) trimAccLocked() {
+	from := map[uint32]float64{} // what happened before belongs to the time before the disk went to sleep
+	want := func(d *disk, t float64) {
+		if d == nil {
+			return
+		}
+		devs, _ := m.devSet(d)
+		for dv := range devs {
+			if old, ok := from[dv]; !ok || t < old {
+				from[dv] = t
+			}
+		}
+	}
+	for _, d := range m.disks {
+		if d.state == "asleep" {
+			want(d, d.asleepAt)
+		}
+	}
+	for i := len(m.wakes) - 1; i >= 0 && len(m.wakes)-i <= 1000; i-- {
+		if w := &m.wakes[i]; w.Pending {
+			want(m.disks[w.Disk], m.floors[w.ID])
+		}
+	}
+	type kind struct {
+		dev         uint32
+		disk, write bool
+	}
+	n, half, kept := map[kind]int{}, len(m.acc)/2, 0
+	for _, a := range m.acc[:half] {
+		k := kind{a.Dev, a.Disk, a.Write}
+		if t, ok := from[a.Dev]; ok && (a.T >= t || !a.Disk) && n[k] < 500 && kept < maxAccesses/4 {
+			n[k]++
+			m.acc[kept] = a
+			kept++
+		}
+	}
+	kept += copy(m.acc[kept:], m.acc[half:])
+	clear(m.acc[kept:])
+	m.acc = m.acc[:kept]
 }
 
 // OnExec drops noise right here (df/bash/sleep run dozens of times a second).
@@ -614,6 +659,9 @@ func (m *Monitor) SetTraceStatus(ok bool, lagSeconds float64, fuseTracepoints bo
 
 // housekeep is the periodic work besides sampling: finalize wakes whose defer time has passed and prune the rings.
 func (m *Monitor) housekeep() {
+	if m.o.Remote != nil && m.smbSoon() {
+		m.o.Remote(0) // asks Samba now, without the lock; the names for the records then come from its cache
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.clock()
@@ -637,6 +685,19 @@ func (m *Monitor) housekeep() {
 		i++
 	}
 	m.execs = dropFront(m.execs, i)
+}
+
+// smbSoon: a record is due and a Samba process was among those that used a disk.
+func (m *Monitor) smbSoon() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.clock()
+	for _, due := range m.pend {
+		if now >= due {
+			return slices.ContainsFunc(m.acc, func(a attrib.Access) bool { return isSmbd(a.Proc.Comm) })
+		}
+	}
+	return false
 }
 
 // maxPostpone is how much longer a record stays open while a request that used the disk is not finished: the accesses
@@ -807,11 +868,14 @@ func (m *Monitor) Observe(counters map[string]Counters, states map[string]string
 			// Just started: keep "since" from history if this is still the state the disk last changed into,
 			// and mark the record as a baseline so the downtime gap is not counted in stats.
 			for i := len(m.transitions) - 1; i >= 0; i-- {
-				if x := m.transitions[i]; x.Disk == name && !x.Base {
-					if x.To == st {
-						d.since = x.T
+				if x := m.transitions[i]; x.Disk == name {
+					if x.To != st {
+						break
 					}
-					break
+					if !x.Base {
+						d.since = x.T
+						break
+					}
 				}
 			}
 			tr.Base, tr.GapFrom = true, m.lastSeen
@@ -819,13 +883,29 @@ func (m *Monitor) Observe(counters map[string]Counters, states map[string]string
 		m.transitions = append(m.transitions, tr)
 		m.dirty = true
 		if len(m.transitions) > maxTransitions {
-			m.transitions = append([]Transition(nil), m.transitions[1000:]...)
+			m.transitions = dropOldest(m.transitions, 1000)
 		}
 		if prev == "asleep" && st == "awake" {
 			d.lastIO = now
 			m.recordWake(d, now)
 		}
 	}
+}
+
+// dropOldest drops the first n records, but not the last one of a disk: a disk that has slept ever since would have no
+// state at all.
+func dropOldest(trs []Transition, n int) []Transition {
+	last := map[string]int{}
+	for i, t := range trs {
+		last[t.Disk] = i
+	}
+	var out []Transition
+	for i, t := range trs {
+		if i >= n || last[t.Disk] == i {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 func (m *Monitor) recordWake(d *disk, now float64) {
@@ -1152,7 +1232,7 @@ func (m *Monitor) dataDirAsleepLocked() bool {
 }
 
 func (m *Monitor) dataPool() string {
-	rest, _ := strings.CutPrefix(filepath.ToSlash(m.o.DataDir), "/mnt/")
+	rest, _ := strings.CutPrefix(filepath.ToSlash(filepath.Clean(m.o.DataDir)), "/mnt/")
 	pool, _, _ := strings.Cut(rest, "/")
 	return pool
 }
@@ -1165,9 +1245,24 @@ func (m *Monitor) touchedLocked(d *disk) {
 	}
 }
 
+// noticeGap starts over when nothing was observed for a while, because the server was suspended: as after a restart of the
+// daemon, that time is not known, and a disk that is awake now has not just been woken by a program.
+func (m *Monitor) noticeGap() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.countAt == 0 || m.clock()-m.countAt <= maxGap {
+		return
+	}
+	m.lastSeen, m.lastIni = m.countAt, nil // nil: the states are read again even if they are the same
+	for _, d := range m.disks {
+		d.state = ""
+	}
+}
+
 // Tick is one periodic pass. Exported so the daemon can drive it from the same ticker that drains the
 // trace buffer: one wakeup for everything.
 func (m *Monitor) Tick() {
+	m.noticeGap()
 	if err := m.Sample(); err != nil {
 		if s := err.Error(); s != m.lastSampErr { // log changes only, not every 2 seconds
 			m.lastSampErr = s

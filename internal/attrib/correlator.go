@@ -1,6 +1,10 @@
 package attrib
 
-import "spinuptracer/internal/trace"
+import (
+	"slices"
+
+	"spinuptracer/internal/trace"
+)
 
 const (
 	pendingTimeout = 120.0 // one request can wake several disks in turn, each 8-15 s, before its FuseEnd arrives
@@ -341,7 +345,19 @@ func (c *Correlator) end(ev trace.Event) []Access {
 		th.resetStall()
 		return nil
 	}
-	acc := c.group(c.scratch, s, ev.TID)
+	// What the thread did before this request was even sent belongs to an earlier one, whose end was lost.
+	var acc []Access
+	if s.tid != 0 {
+		n := slices.IndexFunc(c.scratch, func(d diskEv) bool { return d.t >= s.t-0.001 })
+		if n < 0 {
+			n = len(c.scratch)
+		}
+		if n > 0 {
+			acc = c.group(c.scratch[:n], send{}, ev.TID)
+		}
+		c.scratch = c.scratch[n:]
+	}
+	acc = append(acc, c.group(c.scratch, s, ev.TID)...)
 	th.resetStall()
 	return acc
 }

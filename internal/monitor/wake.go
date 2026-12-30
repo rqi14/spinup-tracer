@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/netip"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -59,7 +60,7 @@ type ExecCount struct {
 // Windows around the moment the state flip was observed (disks.ini lags the real spin-up by up to ~15 s).
 const (
 	winBefore     = 45.0 // accesses: before the flip
-	winAfter      = 5.0
+	winAfter      = 1.0  // the disk was up by then, so what comes later did not wake it
 	execWinBefore = 30.0
 )
 
@@ -291,6 +292,13 @@ func (m *Monitor) attribute(d *disk, flip, floor float64, used bool) *Attributio
 		if t.Via == "kernel" || t.Proc.Kernel {
 			var dirt []attrib.Access
 			lb := m.o.DirtyLookback.Seconds()
+			if writesOnly { // parity: only the writes to the data disk that this one was for
+				for _, x := range m.disks {
+					if x.typ == "Data" && slices.Contains(x.devs, t.Dev) {
+						devs, _ = m.devSet(x)
+					}
+				}
+			}
 			for _, a := range m.acc {
 				if !a.Disk && devs[a.Dev] && a.T >= t.T-lb && a.T <= t.T {
 					dirt = append(dirt, a)

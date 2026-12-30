@@ -69,6 +69,8 @@ func needsMask(s string) bool {
 var (
 	argValue = regexp.MustCompile(`(?i)^((?:--?)?` + secretName + `=|(?:--header=|-H)?(?:[\w-]*-)?(?:authorization|cookie):).`)
 	argName  = regexp.MustCompile(`(?i)^--?` + secretName + `$`)
+	curlUser = regexp.MustCompile(`^(?:-\w*[uU]|--(?:proxy-)?user)$`)
+	curlAuth = regexp.MustCompile(`^((?:-\w*[uU]|--(?:proxy-)?user=)[^:]+:).`)
 )
 
 // MaskSecrets replaces what looks like a password, token or key in a command line with ***.
@@ -98,7 +100,22 @@ func maskArgs(raw string) string {
 	}
 	args := strings.Split(raw, "\x00")
 	runs := slices.ContainsFunc(args[:min(4, len(args))], func(a string) bool { return remotes[a[strings.LastIndexByte(a, '/')+1:]] })
+	curl := slices.ContainsFunc(args[:min(4, len(args))], func(a string) bool { return a[strings.LastIndexByte(a, '/')+1:] == "curl" })
 	for i, a := range args {
+		if curl { // -u name:password
+			if name, pw, ok := strings.Cut(a, ":"); ok && pw != "" && i > 0 && curlUser.MatchString(args[i-1]) {
+				args[i] = strings.ReplaceAll(name, " ", "\x01") + ":***"
+				continue
+			}
+			if m := curlAuth.FindStringSubmatch(a); m != nil {
+				args[i] = m[1] + "***"
+				continue
+			}
+		}
+		if i > 0 && a != "" && !strings.HasPrefix(a, "--") && argName.MatchString(args[i-1]) {
+			args[i] = "***"
+			continue
+		}
 		if i > 0 && shellFlag(args[i-1]) {
 			continue
 		}
@@ -109,10 +126,6 @@ func maskArgs(raw string) string {
 		if strings.ContainsAny(a, `"'`) {
 			if m := argValue.FindStringSubmatch(a); m != nil {
 				args[i] = m[1] + "***"
-				continue
-			}
-			if i > 0 && a[0] != '-' && argName.MatchString(args[i-1]) {
-				args[i] = "***"
 				continue
 			}
 		}

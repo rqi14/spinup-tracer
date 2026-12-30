@@ -151,6 +151,7 @@ func TestHourlySaveOnlyWhenChanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.c.t += saveEvery + 10
+	e.m.countAt = e.c.t // as if it had looked all the time
 	e.m.Tick()
 	if _, err := os.Stat(statePath); err == nil {
 		t.Fatal("nothing changed: the hourly save must be skipped")

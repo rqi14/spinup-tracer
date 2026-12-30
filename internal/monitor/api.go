@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -266,7 +267,7 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, string, []byte) {
 			return fail(400, "%v", err)
 		}
 		m.mu.Lock()
-		trs := append([]Transition(nil), m.transitions...)
+		trs := slices.DeleteFunc(slices.Clone(m.transitions), func(t Transition) bool { return m.disks[t.Disk] == nil }) // removed since
 		m.mu.Unlock()
 		st := ComputeStats(trs, m.clock(), days, m.loc)
 		return out(map[string]any{"stats": st}, func() string { return textStats(st) })

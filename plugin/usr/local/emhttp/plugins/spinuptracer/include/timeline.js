@@ -93,8 +93,11 @@ function tzOff(sec,tz){
   var p=parts(sec,tz), d=p.date.split('-'), h=p.time.split(':');
   return Date.UTC(+d[0],+d[1]-1,+d[2],+h[0],+h[1],+h[2])/1000-Math.floor(sec);
 }
+// The moment when the clocks of tz show this local time, given as if it were UTC; near = a moment close to it. The clocks may
+// change in between.
+function atLocal(local,near,tz){return local-tzOff(local-tzOff(near,tz),tz)}
 // Unix seconds of the most recent midnight in tz.
-function dayStart(now,tz){var off=tzOff(now,tz);return Math.floor((now+off)/86400)*86400-off}
+function dayStart(now,tz){return atLocal(Math.floor((now+tzOff(now,tz))/86400)*86400,now,tz)}
 
 var LABEL={asleep:'Asleep',awake:'Awake',unknown:'Not observed'};
 // "2026-12-19 14:05:12 \u2192 16:40:03": the end carries its date only when it is on another day than the start.
@@ -141,7 +144,7 @@ function busyMask(b,g,span){
 }
 
 // The bar of one disk: segments and wake ticks positioned in percent of [from,to].
-// Children keep a native title as a fallback for when attach() was not called.
+// What is under the pointer is told by attach(): a title on each part would make long ranges slow.
 // shaded = shade awake parts by use; default: what shade() says.
 function barHtml(dk,from,to,tz,thin,name,shaded){
   if(shaded===undefined) shaded=shade();
@@ -157,10 +160,10 @@ function barHtml(dk,from,to,tz,thin,name,shaded){
   });
   var segs=list.map(function(g){
     var cls=STATE[g.state]?STATE[g.state][0]+(g.nouse?' stl-nouse':''):'stl-seg-unknown';
-    return '<i class="stl-seg '+cls+'" style="left:'+((g.t0-from)/span*100).toFixed(4)+'%;width:'+((g.t1-g.t0)/span*100).toFixed(4)+'%'+(shaded&&g.state==='awake'&&!g.nouse?busyMask(dk.busy,g,span):'')+'" title="'+esc(segLines(g,tz,from,to).join('\n'))+'"></i>';
+    return '<i class="stl-seg '+cls+'" style="left:'+((g.t0-from)/span*100).toFixed(4)+'%;width:'+((g.t1-g.t0)/span*100).toFixed(4)+'%'+(shaded&&g.state==='awake'&&!g.nouse?busyMask(dk.busy,g,span):'')+'"></i>';
   }).join('');
   var ticks=(dk.wakes||[]).map(function(w){
-    return '<a class="stl-tick red-text" style="left:'+((w.t-from)/span*100).toFixed(4)+'%" title="'+esc(tickLines(w,tz).join('\n'))+'"></a>';
+    return '<a class="stl-tick red-text" style="left:'+((w.t-from)/span*100).toFixed(4)+'%"></a>';
   }).join('');
   // The empty title keeps the browser from showing the title of the dashboard tile on top of the pop-up.
   return '<div class="stl-wrap" title=""><div class="stl-bar'+(thin?' stl-thin':'')+(span>172800?' stl-long':'')+'" data-disk="'+esc(name||'')+'">'+segs+ticks+'</div></div>';
@@ -170,9 +173,10 @@ function axisHtml(from,to,tz,indent){
   var span=to-from, steps=[3600,7200,10800,21600,43200,86400,172800,345600], step=steps[steps.length-1];
   if(!(span>0)) return '';
   for(var i=0;i<steps.length;i++) if(span/steps[i]<=8){step=steps[i];break}
-  var off=tzOff(from,tz), h='';
-  for(var t=Math.ceil((from+off)/step)*step-off;t<=to;t+=step){
-    var d=new Date((t+off)*1000), hh=d.getUTCHours(), mm=pad(d.getUTCMonth()+1)+'-'+pad(d.getUTCDate());
+  var h='';
+  for(var l=Math.ceil((from+tzOff(from,tz))/step)*step, t;(t=atLocal(l,from,tz))<=to;l+=step){
+    if(t<from||t+tzOff(t,tz)!==l) continue;   // an hour that the clocks skip
+    var d=new Date(l*1000), hh=d.getUTCHours(), mm=pad(d.getUTCMonth()+1)+'-'+pad(d.getUTCDate());
     var lab=(step>=86400||hh===0)?mm:pad(hh)+':00';
     var x=(t-from)/span*100, edge=x<4?';transform:none':x>96?';transform:translateX(-100%)':'';   // not cut off at the ends
     h+='<span style="left:'+x.toFixed(4)+'%'+edge+'">'+esc(lab)+'</span>';

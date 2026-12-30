@@ -52,6 +52,9 @@ func startWorker(api *os.File) (*exec.Cmd, *os.File, error) {
 			cmd.ExtraFiles = append(cmd.ExtraFiles, api)
 		}
 		cmd.Env, cmd.Dir = env, "/"
+		if err != nil {
+			cmd.Env = append(env, "ST_SHARED="+err.Error())
+		}
 		cmd.SysProcAttr = &syscall.SysProcAttr{Cloneflags: flags}
 		if err = cmd.Start(); err == nil {
 			return cmd, ours, nil

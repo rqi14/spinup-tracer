@@ -23,6 +23,9 @@ type ShownFile struct {
 
 // words returns who woke the disk, "" when that is not known, and the sentence about it.
 func (w *Wake) words() (who, summary string) {
+	if w.said != "" {
+		return w.who, w.said
+	}
 	at := w.decoded()
 	if c := causeFrom(at); !strings.HasPrefix(groupKey(c.group()), "unknown:") {
 		who = c.short()
