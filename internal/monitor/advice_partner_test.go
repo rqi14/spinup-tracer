@@ -30,7 +30,7 @@ func TestTogetherCountsDaysWithoutThePartner(t *testing.T) {
 		}
 		return
 	}
-	a := together(us, []job{mk("container:a"), mk("container:b")}, delay, map[string]float64{}, 7)
+	a := together(us, []job{mk("container:a"), mk("container:b")}, nil, delay, map[string]float64{}, 7)
 	if a != nil && a.ID == "together:container:a:b (container)" {
 		t.Error("advises a change that costs wake-ups")
 	}

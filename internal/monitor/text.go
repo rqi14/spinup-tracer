@@ -244,7 +244,11 @@ func textStats(st map[string]map[string]DayStats) string {
 			if s.AsleepPct != nil {
 				pct = fmt.Sprintf("%d%%", *s.AsleepPct)
 			}
-			putf(&b, "%s  %s  asleep %s  wakes %d  sleeps %d  longest sleep %s\n", d, day, pct, s.Wakes, s.Sleeps, duration(s.LongestSleepMin*60))
+			long := "-"
+			if s.LongestSleepMin > 0 {
+				long = duration(s.LongestSleepMin * 60)
+			}
+			putf(&b, "%s  %s  asleep %s  wakes %d  sleeps %d  longest sleep begun that day %s\n", d, day, pct, s.Wakes, s.Sleeps, long)
 		}
 	}
 	if b.Len() == 0 {

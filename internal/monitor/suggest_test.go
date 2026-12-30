@@ -105,7 +105,7 @@ func TestIdleNeedsEverything(t *testing.T) {
 			e.m.uses.spans["disk1"][app] = s
 			e.m.transitions = append(e.m.transitions, Transition{T: float64(s[len(s)-1][1]) + 1800, Disk: "disk1", To: "asleep"})
 		}},
-		{"delay just changed", "", nil, func(e *env) { e.m.delays["disk1"] = [2]int64{1800, int64(e.c.t) - 2*86400} }},
+		{"delay just changed", "", nil, func(e *env) { e.m.delays["disk1"] = [3]int64{1800, int64(e.c.t) - 2*86400} }},
 		{"pause", "", nil, func(e *env) {
 			e.m.notes = append(e.m.notes, Note{T0: day0, T1: e.c.t - 2*86400, Kind: "pause"})
 		}},
@@ -516,7 +516,7 @@ func TestSampleMoved(t *testing.T) {
 func TestDelaysSince(t *testing.T) {
 	e := newEnv(t, t.TempDir())
 	e.m.o.VarIni = filepath.Join(e.dir, "var.ini")
-	step := func(disk string, want [2]int64) {
+	step := func(disk string, want [3]int64) {
 		t.Helper()
 		e.c.t += 100
 		e.m.mu.Lock()
@@ -526,23 +526,23 @@ func TestDelaysSince(t *testing.T) {
 			t.Errorf("%v, want %v", got, want)
 		}
 	}
-	step("disk1", [2]int64{}) // no setting can be read
+	step("disk1", [3]int64{}) // no setting can be read
 	e.vars(t, "30", "auto")
-	step("disk1", [2]int64{1800, 0})
+	step("disk1", [3]int64{1800, 0})
 	must(t, os.Remove(e.m.o.VarIni))
-	step("disk1", [2]int64{1800, 0})
+	step("disk1", [3]int64{1800, 0})
 	e.vars(t, "30", "auto")
-	step("disk1", [2]int64{1800, 0})
+	step("disk1", [3]int64{1800, 0})
 	e.vars(t, "45", "auto")
-	step("disk1", [2]int64{2700, int64(e.c.t) + 100})
+	step("disk1", [3]int64{2700, int64(e.c.t) + 100, 1800})
 	at := int64(e.c.t)
 	e.replaceIni(t, "[\"disk1\"]", "[\"disk1\"]\nspindownDelay=\"45\"") // the same, now its own
-	step("disk1", [2]int64{2700, at})
+	step("disk1", [3]int64{2700, at, 1800})
 	must(t, e.m.Save())
 	// The clock was wrong then.
 	e.c.t = float64(at) - 5000
 	m := New(Options{DataDir: e.m.o.DataDir, DisksIni: e.ini, VarIni: e.m.o.VarIni, Mdstat: e.mdst, SysClassBlock: e.sysfs, Defer: -1, Clock: e.c.now})
-	if m.delays["disk1"] != [2]int64{2700, at - 5000} {
+	if m.delays["disk1"] != [3]int64{2700, at - 5000, 1800} {
 		t.Errorf("%v", m.delays)
 	}
 	// Seen by the look at the files every 2 seconds, not only when somebody asks.
@@ -550,7 +550,7 @@ func TestDelaysSince(t *testing.T) {
 	e.vars(t, "60", "auto")
 	e.replaceIni(t, "spindownDelay=\"45\"", "")
 	must(t, e.m.Sample())
-	if e.m.delays["disk1"] != [2]int64{3600, at + 200} {
+	if e.m.delays["disk1"] != [3]int64{3600, at + 200, 2700} {
 		t.Errorf("%v", e.m.delays)
 	}
 }
@@ -580,7 +580,7 @@ func TestStateBothWays(t *testing.T) {
 		t.Fatal("an old history was not read")
 	}
 	e.m.moved["disk1"] = &BusyLog{From: 3000, Pct: []byte{1, 2}}
-	e.m.delays["disk1"] = [2]int64{1800, 5}
+	e.m.delays["disk1"] = [3]int64{1800, 5}
 	e.m.uses.about["container:a"].noteApp("disk1", "/mnt/disk1/appdata/x", 990000)
 	must(t, e.m.Save())
 	b, err := os.ReadFile(filepath.Join(dir, "state.json"))

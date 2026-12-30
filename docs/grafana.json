@@ -349,7 +349,7 @@
               "type": "value",
               "options": {
                 "0": {
-                  "text": "Down",
+                  "text": "Paused or unavailable",
                   "color": "red",
                   "index": 0
                 },

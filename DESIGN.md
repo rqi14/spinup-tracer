@@ -137,7 +137,7 @@ kernel write-back) the process that dirtied the disk.
 
 With turbo write (`md_write_method` = 1) every write reads all data disks, so the uses of parity are added to those of each data disk. If the setting is not known, or parity has the longer delay (its uses are joined over that), data disks are left out.
 
-**`files`**: containers and VMs that have such files on a disk (seen over 2 days or more, last within a week) and use it day and night are taken as one program and go through steps 1 to 3 and 6. The card names them all and promises no hours, because they may use other files there too.
+**`files`**: containers and VMs that have such files on a disk (seen over 2 days or more, last within 3 days) and use it day and night are taken as one program and go through steps 1 to 3 and 6. The card names them all and promises no hours, because they may use other files there too.
 
 **`never`**: array disks with their own setting "never", while the default is not and another array disk slept. The hours come from `moved` alone: every stretch without a single byte, minus one delay.
 

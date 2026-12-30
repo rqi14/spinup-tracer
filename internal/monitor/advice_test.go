@@ -85,8 +85,8 @@ func TestAdviceJobsOneAfterTheOther(t *testing.T) {
 	}
 	settle()
 	a := has(e.m.advise().Advice, "together")
-	if a == nil || !strings.Contains(a.Text, "media (container) starts at about 03:0") || !strings.Contains(a.Text, "uses disk1 and disk2") ||
-		!strings.Contains(a.Text, "photos (container) starts at about 04:30 and uses disk1") || a.Saves < 6 || a.Saves > 7 {
+	if a == nil || !strings.Contains(a.Text, "media (container) first uses disk1 and disk2 at about 03:0") ||
+		!strings.Contains(a.Text, "photos (container) first uses disk1 at about 04:30") || a.Saves < 6 || a.Saves > 7 {
 		t.Fatalf("%+v", a)
 	}
 }

@@ -539,7 +539,7 @@ func (h *history) files() []Advice {
 		}
 		var set, on []string
 		for k, a := range d.apps {
-			if typ, _, _ := strings.Cut(k, ":"); (typ == "container" || typ == "vm") && a.Last-a.First >= 2*86400 && h.now-float64(a.Last) < 7*86400 && dayAndNight(uses[k], d.delay, d.from, h.now) {
+			if typ, _, _ := strings.Cut(k, ":"); (typ == "container" || typ == "vm") && a.Last-a.First >= 2*86400 && h.now-float64(a.Last) < 3*86400 && dayAndNight(uses[k], d.delay, d.from, h.now) {
 				set, on = append(set, k), append(on, a.Share)
 			}
 		}

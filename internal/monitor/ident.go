@@ -30,6 +30,28 @@ type visit struct {
 	T    int64  `json:"t"`
 }
 
+// user is who works there, "" when only the machine is known.
+func user(remote string) string {
+	if s, ok := strings.CutPrefix(remote, "ssh "); ok {
+		u, _, _ := strings.Cut(" "+s, " from ")
+		return strings.TrimSpace(u)
+	}
+	u, _, ok := strings.Cut(remote, "@")
+	if !ok {
+		return ""
+	}
+	return u
+}
+
+// better: of two names of one machine, the one with a user says more, and of two users the newer one is right.
+func better(name, old string, newer bool) bool {
+	a, b := user(name), user(old)
+	if a == b {
+		return len(name) > len(old)
+	}
+	return b == "" || a != "" && newer
+}
+
 // addVisit notes one, the latest first and every machine once: "alice@laptop (192.0.2.7)" replaces "192.0.2.7".
 // It changes l.
 func addVisit(l []visit, from string, t int64) []visit {
@@ -50,7 +72,7 @@ func addVisit(l []visit, from string, t int64) []visit {
 			l = append(l, visit{from, t})
 		}
 	}
-	if len(from) > len(l[i].From) {
+	if better(from, l[i].From, t > l[i].T) {
 		l[i].From = from
 	}
 	l[i].T = max(l[i].T, t)
@@ -75,7 +97,7 @@ func (b *about) visit(disk, from string, t int64) {
 	if from == "" {
 		return
 	}
-	if l := b.From[disk]; len(l) > 0 && (l[0].From == from || len(l[0].From) > len(from) && machine(l[0].From) == machine(from)) {
+	if l := b.From[disk]; len(l) > 0 && (l[0].From == from || machine(l[0].From) == machine(from) && !better(from, l[0].From, true)) {
 		l[0].T = max(l[0].T, t)
 		return
 	}
@@ -86,26 +108,28 @@ func (b *about) visit(disk, from string, t int64) {
 	b.From[disk] = addVisit(b.From[disk], from, t)
 	for d, l := range b.From { // the user name is learned at a wake-up, for one disk
 		for i := range l {
-			if d != disk && len(l[i].From) < len(from) && machine(l[i].From) == machine(from) {
+			if d != disk && better(from, l[i].From, false) && machine(l[i].From) == machine(from) {
 				l[i].From = from
 			}
 		}
 	}
 }
 
-// fullName returns the longest name known for the machine, nil for none.
+// fullName adds the user who was last seen on the machine, if only that is known. nil for none.
 func (b *about) fullName(from string) []string {
 	if from == "" {
 		return nil
 	}
-	if b != nil {
+	if b != nil && user(from) == "" {
+		last := visit{From: from}
 		for _, l := range b.From {
 			for _, v := range l {
-				if len(v.From) > len(from) && machine(v.From) == machine(from) {
-					from = v.From
+				if machine(v.From) == machine(from) && better(v.From, last.From, v.T > last.T) {
+					last = v
 				}
 			}
 		}
+		from = last.From
 	}
 	return []string{from}
 }

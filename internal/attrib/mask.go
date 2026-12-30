@@ -36,8 +36,9 @@ var maskRules = []maskRule{
 	{regexp.MustCompile(`(?i)((?:^|[^\w])` + secretName + `["']?=)` + quotedOr + `[^\s"']+)`), "${1}***"},
 	{regexp.MustCompile(`((?:^|[\s"'])[A-Z][A-Z0-9_]*_KEY=)` + quotedOr + `[^\s"']+)`), "${1}***"},
 	// --password x
-	{regexp.MustCompile(`(?i)((?:^|[\s"'])--?` + secretName + `\s+)` + quotedOr + `[^\s"'-][^\s"']*)`), "${1}***"},
+	{regexp.MustCompile(`(?i)((?:^|[\s"'])--?` + secretName + `\s+)` + quotedOr + `-?[^\s"'-][^\s"']*)`), "${1}***"},
 	// Short options of common programs
+	{regexp.MustCompile(`(\bcurl\s(?:.*?\s)?(?:-\w*[uU]|--user|--proxy-user)[\s=]*"[^\s:"']*:)[^"]+`), "${1}***"},
 	{regexp.MustCompile(`(\bcurl\s(?:.*?\s)?(?:-\w*[uU]|--user|--proxy-user)[\s=]*["']?[^\s:"']+:)[^\s"']+`), "${1}***"},
 	{regexp.MustCompile(`(\bcurl\s(?:.*?\s)?(?:-\w*b\s*|--cookie[\s=]+))` + quotedOr + `[^\s"']+)`), "${1}***"},
 	{regexp.MustCompile(`(\bsshpass\s+-p\s*)` + quotedOr + `[^\s"']+)`), "${1}***"},
@@ -67,7 +68,7 @@ func needsMask(s string) bool {
 
 // In a list of arguments the end of a value is known, whatever quotes are in it.
 var (
-	argValue = regexp.MustCompile(`(?i)^((?:--?)?` + secretName + `=|(?:--header=|-H)?(?:[\w-]*-)?(?:authorization|cookie):).`)
+	argValue = regexp.MustCompile(`(?i)^((?:--?)?` + secretName + `=|(?:--header=|-H)?` + secretName + `\s*:|(?:--header=|-H)?(?:[\w-]*-)?(?:authorization|cookie):).`)
 	argName  = regexp.MustCompile(`(?i)^--?` + secretName + `$`)
 	curlUser = regexp.MustCompile(`^(?:-\w*[uU]|--(?:proxy-)?user)$`)
 	curlAuth = regexp.MustCompile(`^((?:-\w*[uU]|--(?:proxy-)?user=)[^:]+:).`)
@@ -87,7 +88,7 @@ func MaskSecrets(s string) string {
 var remotes = map[string]bool{"ssh": true, "autossh": true, "tmux": true, "screen": true}
 
 // MaskVersion goes up whenever the rules change: a history written with fewer rules is masked again.
-const MaskVersion = 3
+const MaskVersion = 4
 
 // maskArgs joins NUL-separated arguments with spaces, masked. Spaces inside an argument are hidden from the rules
 // (as \x01), so a password with spaces is masked whole; a script after -c is masked like a command line of its own.

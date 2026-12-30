@@ -73,6 +73,9 @@ func (h *history) longerDelays(skip []string) (out []Advice) {
 		if len(segs) == 0 || h.days(segs[0].T0) < 7 {
 			continue
 		}
+		if _, seen := slept(segs); seen < 0.8*7*86400 { // mostly not running: too little to go by
+			continue
+		}
 		mins, saved, hours := tradeDelay(segs, d.delay, h.noted)
 		if mins == 0 {
 			continue

@@ -75,9 +75,12 @@ do_start() {
 	fi
 }
 
+# A daemon that crashed or was killed leaves the kernel's tracing switched on.
+cleanup() { [ -x "$BIN" ] && "$BIN" cleanup >/dev/null 2>&1; }
+
 do_stop() {
 	local pid i
-	pid=$(running_pid) || { rm -f "$PIDFILE"; echo "spinuptracer not running"; return 0; }
+	pid=$(running_pid) || { rm -f "$PIDFILE"; cleanup; echo "spinuptracer not running"; return 0; }
 	kill -TERM "$pid"
 	for ((i = 0; i < 50; i++)); do   # up to 10 s; the daemon saves state on SIGTERM
 		kill -0 "$pid" 2>/dev/null || break
@@ -92,6 +95,7 @@ do_stop() {
 			say "spinuptracer (pid $pid) cannot be killed" >&2
 			return 1
 		fi
+		cleanup
 	fi
 	rm -f "$PIDFILE"
 	say "spinuptracer stopped"

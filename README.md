@@ -37,7 +37,7 @@ The page lists recent wake-ups, newest first. The examples below are made up, bu
 2026-12-19 03:12:07   disk2
 
   rsync in container "backup", started by /bin/sh /scripts/nightly.sh <- crond,
-  read /mnt/user/photos/2024/trip/IMG_0412.jpg (5.0 MB) through the user share
+  read /mnt/user/photos/2024/trip/IMG_0412.jpg (5.0 MB in all) through the user share
 
   Who      rsync  [container: backup]   FUSE_LOOKUP x3  FUSE_READ x41  [R 5120 KB]
   Parents  /bin/sh /scripts/nightly.sh <- crond
@@ -47,7 +47,7 @@ The page lists recent wake-ups, newest first. The examples below are made up, bu
 
 The first line is a one-sentence summary; the chain of parent processes is what tells you which script or scheduled job ran the command. The record keeps up to 8 ancestors (the summary names the nearest 4; the Tools page shows 3 and expands the rest on click; `spinuptracer wake <id> -v` prints them all).
 
-A write that a kernel thread flushed later is attributed to the program that had written most to that disk shortly before:
+A write that a kernel thread flushed later is attributed to the program with the most recorded writes to that disk shortly before, which is likely but not certain:
 
 ```
 2026-12-19 03:20:44   parity
@@ -78,7 +78,7 @@ Spinup Tracer creates its own tracefs instance and listens to a handful of kerne
 ## Requirements
 
 - Unraid 7.1 or later, x86_64. Attribution of access through user shares needs the `fuse:fuse_request_send` and `fuse:fuse_request_end` tracepoints, which the 7.1 kernel provides. The kernels of 7.1 and 7.2 record these requests without a usable number, so there two kernel probes of the plugin's own supply it (since 2026.12.29v; earlier versions could not name the program behind such an access on 7.1 and 7.2). On older kernels the page says so; sleep/wake state and direct (`/mnt/diskN`) access are still recorded.
-- XFS or btrfs for file names. Other file systems get the program behind an access, but not the file; see [Limitations](#limitations).
+- XFS or btrfs for file names. On a btrfs pool of several disks a wake-up can lack the file, and on ZFS the program too; see [Limitations](#limitations).
 - A non-rotational pool (SSD or NVMe) for the history file is recommended; see [Settings](#settings).
 
 ## Install
@@ -99,10 +99,10 @@ The page shows:
 
 - one card per spinning disk (array disks and HDD pools): asleep or awake, since when, and for an awake disk how long nothing has used it, when it should spin down and which program used it last (point at it for the file);
 - a **Tracing** card: whether tracing is working, the tracing lag, and what the daemon itself costs: events per second, CPU use over the last 60 seconds (percent of one core), resident memory and events the kernel buffer dropped;
-- **SSD pool activity**: read and write speed of each device of the non-rotational pools, and which containers and processes are behind it, refreshed every 4 seconds. **Pause** freezes the list. It is measured only while the page is open and visible and the section is neither paused nor folded away;
+- **SSD pool activity**: read and write speed of each device of the non-rotational pools, and which containers and processes read and write most, refreshed every 4 seconds. Their rates are estimates over all SSD pools together. **Pause** freezes the list. It is measured only while the page is open and visible and the section is neither paused nor folded away;
 - a **Timeline**: one bar per disk for the last 6 or 24 hours, 3, 7 or 30 days, showing when it was awake, asleep or not observed (while the daemon was not running), with a tick for each wake-up. The fainter the awake part, the less the disk was used, so a disk that is only kept awake by a read now and then stands out from a busy one. Hover a segment (or tap it on a touch screen) to see its start, end and duration and how busy the disk was at that moment, for example `Asleep · 2h 34m 51s`, `2026-12-19 14:05:12 → 16:40:03`; hover or tap a tick to see the wake-up. For an awake part it also names what kept the disk awake at that moment; click it to list all of them below the bars, with the command, what started it, the file used last and the times of use;
-- **Top causes**: the containers, VMs, plugins, scripts and programs behind the awake time of the last 24 hours, 3, 7 or 30 days, most hours first. Waking a disk is only half of it: every later read or write starts the spin-down delay again, so a program that looks at a file every 20 minutes keeps a disk awake without ever waking it, and is listed too. Click an entry to see how much of that time nothing else used the disks (hours are the time a disk stayed awake, with the spin-down delay after each use, not the time spent reading and writing; a disk set to never spin down is left out, as the setting keeps it awake), the ways it woke them, and the latest example in full: command lines, all parent programs and files. **Ask an AI what to change** puts these records and a question into one text that you can paste into an AI chat;
-- recent wake-ups with the responsible process, container or VM, and the files involved, one line each, under the same name as in Top causes; the arrow opens a row with the exact command and what started it. Filter them by disk, by program or container, or search the latest 300;
+- **Top causes**: the containers, VMs, plugins, scripts and programs behind the awake time of the last 24 hours, 3, 7 or 30 days, most hours first. Waking a disk is only half of it: every later read or write starts the spin-down delay again, so a program that looks at a file every 20 minutes keeps a disk awake without ever waking it, and is listed too. Click an entry to see how much of that time no other program used the disks (hours are the time a disk stayed awake, with the spin-down delay after each use, not the time spent reading and writing; a disk set to never spin down is left out, as the setting keeps it awake), the ways it woke them, and the latest example in full: command lines, all parent programs and files. **Ask an AI what to change** puts these records and a question into one text that you can paste into an AI chat;
+- recent wake-ups with the responsible process, container or VM, and the files involved, one line each, under the same name as in Top causes; the arrow opens a row with the exact command and what started it. Filter them by disk, by program or container, or search the latest 500;
 - **Suggestions** (experimental): what would have let the disks sleep more, or woken them less often, in the last 14 days. Each says what was seen, what to change and the downside. The plugin only points them out and changes nothing. There are six kinds:
   - a program, or two to four together, that kept a disk awake for next to nothing: less than 2 MB in 5 minutes, day and night or by a schedule of the server, or small writes to the array that keep parity awake;
   - files of Docker or VMs (`appdata`, `system`, `domains`) on an array disk that keep it awake, although there is an SSD pool;
@@ -113,7 +113,7 @@ The page shows:
   The hours are a lower bound: what one visit a day instead would have left, and only time in which nothing else used the disk and hardly anything was read or written. Nothing is said about a disk that was awake for more than an hour, and more than a tenth of the time, without a recorded reason. For the jobs it replays the recorded uses of all disks with the change made, so waking another disk more often counts against a suggestion; it says nothing about a disk whose recorded wake-ups the replay does not match. Most kinds need 3 to 5 days of records, the delay a week. A followed suggestion disappears within 3 days. **Hide** removes one in this browser, and the next one takes its place. Not found: scans that read more than 2 MB in 5 minutes, programs that come back only every 3 hours or more without a schedule of the server, containers and plugins when the spin-down delay is 4 hours or more, appdata on the same array disk as docker.img, and anything a computer on the network does. "Nothing to suggest" does not mean that all is well: look at Top causes too.
 
   Below them is a list of the jobs that woke disks: wake-ups matched with the schedules of the server (`/etc/cron.d` and the crontab of root, where Unraid also puts those of plugins and User Scripts), and what woke a disk at the same time of day on 3 or more days, such as a job scheduled inside a container. One wake-up is enough for a match, so weekly and monthly jobs show up too. Nothing runs in the background for it, and folded away it is not worked out at all;
-- **Sleep share per day**: for each disk, a bar per day for the part of the day it was asleep, with the number of wake-ups. Hover for the longest sleep.
+- **Sleep share per day**: for each disk, a bar per day for the part of the observed time it was asleep, with the number of wake-ups. Hover for the longest sleep that began that day.
 
 Click a heading to fold a section away; the browser remembers it.
 
@@ -121,7 +121,7 @@ The plugin also adds a **dashboard tile** (Unraid 6.12 and later): how much of t
 
 Terms:
 
-- **Tracing lag** is how old the oldest unread trace event is. If events stop arriving promptly, the card says tracing is not working instead of showing empty records. The daemon also runs a self-test at start-up by writing a marker into the trace buffer and waiting to read it back.
+- **Tracing lag** is how old the newest trace event was when it was read. The card says tracing is not working when the kernel's buffers cannot be read, or when the self-test at start-up fails, which writes a marker into the trace buffer and waits to read it back.
 - **Fuse tracepoints** are the kernel events that identify which process made a request through a user share. If the kernel lacks them, a banner appears and attribution through user shares is unavailable.
 
 **Pause** (30 minutes or 2 hours) switches tracing off, for example while you deliberately scan a share. It always expires on its own (at most 12 hours). Sleep/wake state keeps being recorded while paused; wake-ups during a pause are marked as not attributed.
@@ -133,7 +133,7 @@ Settings are on the page and saved to `/boot/config/plugins/spinuptracer/spinupt
 | Key | Meaning |
 |---|---|
 | `SERVICE` | `enable` or `disable`. |
-| `DATA_DIR` | Where the history (`state.json`) is kept. Empty means `appdata/spinuptracer` on the SSD pool that holds the `appdata` share (on the first SSD pool if the share is on the array). Paths under `/mnt/user` or `/mnt/disk<N>` are refused, so the array disks are never touched. If the share is on a hard disk pool or there is no SSD pool, history is kept in memory only. Only root can read the file, because command lines can contain passwords. Recognizable passwords, tokens and keys are replaced with `***` before anything is stored or shown (for example `--password x`, `DB_PASSWORD=x`, `curl -u user:x`, `https://user:x@host`, `Authorization:` headers). This is best effort: a password in an unusual place is not recognized, so look before you post a record publicly. |
+| `DATA_DIR` | Where the history (`state.json`) is kept. Empty means `appdata/spinuptracer` on the SSD pool that holds the `appdata` share (on the first SSD pool if the share is on the array). Paths under `/mnt/user` or `/mnt/disk<N>` are refused, so the array disks are never touched. If the share is on a hard disk pool or there is no SSD pool, history is kept in memory only, and is lost when the plugin restarts: at an update, when the array stops, and when this setting or the API settings change. If you name a folder on a hard disk pool yourself, starting and stopping the plugin can wake that pool. Only root can read the file, because command lines can contain passwords. Recognizable passwords, tokens and keys are replaced with `***` before anything is stored or shown (for example `--password x`, `DB_PASSWORD=x`, `curl -u user:x`, `https://user:x@host`, `Authorization:` headers). This is best effort: a password in an unusual place is not recognized, so look before you post a record publicly. |
 | `DASHBOARD` | `enable` or `disable`: show the dashboard tile. Takes effect when the dashboard is reloaded. |
 | `DASHBOARD_HOURS` | How far back the timeline on the dashboard goes: `24` (default), `72`, `168` or `720`. |
 | `DASHBOARD_SHADE` | `enable` (default) or `disable`: on the dashboard, make awake time fainter the less the disk was used. The page has its own switch above the timeline. |
@@ -164,7 +164,7 @@ spinuptracer help
 
 Exit status: 0 success, 1 the daemon rejected the request (its error is printed to stderr), 2 the daemon is not reachable, 64 usage error.
 
-`wait` is meant for the start of a script that is not urgent, as its second line below `#!/bin/bash`, for example `spinuptracer wait disk2 --max 20h`. It returns when something else has woken the disk, so that the script does not have to. Name every disk the script uses: it waits until all of them are awake at the same time (with `--any`, until one is). After `--max` (`90m`, `20h`, `2d`; 20 hours if not given) it returns anyway, and at once, with a warning, if the daemon is not running or does not know the disk. It always reports success, so the script goes on in every case: also when the array was stopped in the meantime, so a script that must not run then has to check that itself. Keep the script on the flash drive (as User Scripts does) or an SSD: reading it from a hard disk would wake that disk. It looks at the state once a minute, which does not touch a disk. A script in a container cannot use it.
+`wait` is meant for the start of a script that is not urgent, as its second line below `#!/bin/bash`, for example `spinuptracer wait disk2 --max 20h`. It returns when something else has woken the disk, so that the script does not have to. Name every disk the script uses: it waits until all of them are awake at the same time (with `--any`, until one is). After `--max` (`90m`, `20h`, `2d`; 20 hours if not given) it returns anyway, and at once, with a warning, if the daemon is not running or does not know the disk. It always reports success, so the script goes on in every case. If the array is stopped while it waits, it goes on waiting until the disks are awake after the next start or the time is up, so the script has to check afterwards that its folders are there. Keep the script on the flash drive (as User Scripts does) or an SSD: reading it from a hard disk would wake that disk. It looks at the state once a minute, which does not touch a disk. A script in a container cannot use it.
 
 Example (names invented):
 
@@ -186,7 +186,7 @@ $ spinuptracer wake 418 -v
     process: find in backup via fuse, 311 requests, 0 KB read, 0 KB written
 ```
 
-The same data is available from the daemon's unix socket (`/var/run/spinuptracer.sock`, root only) with plain HTTP, for example `curl --unix-socket /var/run/spinuptracer.sock 'http://x/api/culprits?format=text'`. Every read endpoint answers JSON by default and a compact one-line-per-record text form with `format=text`; errors are always JSON. Query parameters only, no request bodies.
+The same data is available from the daemon's unix socket (`/var/run/spinuptracer.sock`, root only) with plain HTTP, for example `curl --unix-socket /var/run/spinuptracer.sock 'http://x/api/culprits?format=text'`. The endpoints answer JSON, and those that list `format` also a compact text with one line per record (`format=text`); errors are always JSON. Query parameters only, no request bodies.
 
 | Endpoint | Parameters | Returns |
 |---|---|---|
@@ -200,7 +200,7 @@ The same data is available from the daemon's unix socket (`/var/run/spinuptracer
 | `GET /api/widget` | `hours` 1..720 (24) | Experimental. State and timeline without any names of programs, for the widget. |
 | `GET /api/metrics` | | Experimental. For [Prometheus](#prometheus-and-grafana); `/metrics` on the port. |
 | `GET /api/holders` | `disk`, `hours` 1..720 (24) | Who kept one disk awake and when: `users` (`who`, `type`, `cmd` = command line of the process seen last, or of the script it belongs to; `runs` = what that script ran; `by` = what started it; `file` = file it used last, `spans` = first and last access of each period of use), the one that held it longest first. An access keeps the disk awake for `hold` seconds. Nothing is known before `from`; `never` = the disk is set to never spin down. |
-| `GET /api/stats` | `days` 1..90 (7), `format` | Per disk and day: minutes asleep and awake, asleep share, wake-ups, longest sleep. |
+| `GET /api/stats` | `days` 1..90 (7), `format` | Per disk and day: minutes asleep and awake, asleep share of the observed time, wake-ups, longest sleep that began that day. |
 | `GET /api/pool-io` | | SSD pool activity: bytes per second per device and per container or process. The first request starts the measurement (`ready` is false for a few seconds); it stops 10 seconds after the last request. |
 | `GET /api/notes` | | Notes and pauses. |
 | `POST /api/pause`, `/api/resume`, `/api/note` | `minutes` 1..720; `text` 1..200 characters | Pause tracing, resume, or mark the next minutes as expected activity. |
@@ -231,7 +231,7 @@ For [Homepage](https://gethomepage.dev), in `services.yaml` (the settings page h
 |---|---|
 | `key` | The API key. |
 | `hours` | How far back, 1 to 720. Default 24. |
-| `style` | `quiet` (default): a faint line, with colour only where the disk was awake, stronger the more it was used. `wave`: the busier the disk, the higher. `tiles`: one tile per hour (or per day for a month), stronger the longer the disk was awake and the more it was used. `unraid`: like the tile on Unraid's dashboard. |
+| `style` | `quiet` (default): a faint line, with colour only where the disk was awake, stronger the more it was used. `wave`: the busier the disk, the higher. `tiles`: up to 32 tiles for equal parts of the time, stronger the longer the disk was awake and the more it was used. `unraid`: like the tile on Unraid's dashboard. |
 | `show` | What to show, separated by commas: `summary` (the numbers at the top), `disk` (state and sleep of each disk), `last` (its latest wake-up), `axis` (the times). Default: all but `last`; with `style=unraid` all. Empty (`show=`): names and bars only. |
 | `disks` | Only these, for example `disks=disk1,disk2`. |
 | `bar` | Height of the bars in pixels, 2 to 200. Default: what fits. |
@@ -281,7 +281,7 @@ For one line per disk (`awake, slept 75%`), use this instead of `mappings` above
 
 | Field | Meaning |
 |---|---|
-| `asleep_pct`, `usual_pct`, `change_pp` | Share of the last `hours` (24, or `?hours=` 1..720) that the disks slept, the same for the 7 days before, and the difference in percentage points. `null` when it is not known. |
+| `asleep_pct`, `usual_pct`, `change_pp` | Share of the last `hours` (24, or `?hours=` 1..720) that the disks slept, the same for the 7 days before (or as long as `hours`, if that is more), and the difference in percentage points. `null` when it is not known. |
 | `wakes`, `last_wake` | Wake-ups in that time, and when the latest was. |
 | `disks_asleep`, `disks_awake`, `disks_total` | Now. |
 | `disks` | Per disk: `name`, `state`, `asleep_pct`, `slept_h`, `wakes`, `text`. |
@@ -315,7 +315,7 @@ The point of the tool is to let disks sleep, so it is built to cost very little.
 
 - One timer. A single 2-second ticker drives sampling, draining the trace buffer, finishing wake records, pruning and saving. There are no per-event wake-ups and no blocking reads. Only when a CPU's trace buffer is a quarter full does the kernel wake the daemon earlier, so that a burst is read before it is overwritten.
 - Binary trace buffers. Events are decoded from the per-CPU binary buffers rather than the text pipe; field offsets are read from the kernel's `format` files at start.
-- It never reads from or writes to array disks.
+- It never reads from or writes to array disks. A hard disk pool is only used if you put the history there yourself.
 - SSD pools are not traced. While the page is open, the I/O counters in `/proc/<pid>/io` are read every 4 seconds; on the server below, with about 500 processes, that added about 0.6 % of one core.
 
 Measured on a 4-core Intel i3-9300T in normal use (disks awake, load average about 6), next to the previous release under the same load:
@@ -376,7 +376,7 @@ VERSION=2026.12.19 ./build.sh
 SKIP_GO=1 ./build.sh            # package without the daemon binary (packaging tests only)
 ```
 
-`PLUGIN_URL` is the base URL from which the `.plg` downloads the package; it defaults to this repository's latest GitHub release. Set it if you host the two files elsewhere.
+`PLUGIN_URL` is the base URL from which the `.plg` downloads the package; it defaults to the GitHub release of that version in this repository. Set it if you host the two files elsewhere.
 
 Tests:
 
@@ -386,6 +386,7 @@ php plugin/test_api.php         # endpoint whitelist and parameter validation
 php plugin/test_e2e.php         # relay and 502 behaviour against a fake daemon
 bash plugin/test_wait.sh        # the "spinuptracer wait" command
 bash plugin/test_rc.sh          # which settings restart the daemon (Linux)
+bash plugin/test_plg.sh         # an update that fails, a daemon that does not stop (Linux)
 ```
 
 The tracing tests run against recorded trace fixtures in `internal/trace/testdata/`, so they do not need Unraid or root.

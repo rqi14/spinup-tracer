@@ -147,27 +147,33 @@ func Open(cfg Config) (*Session, error) {
 	if err := os.MkdirAll(s.inst, 0o755); err != nil {
 		return nil, err
 	}
-	if err := s.configure(cfg.Devs, cfg.Btrfs, cfg.Dirs); err != nil {
-		removeProbes(cfg.Root, s.group)
+	if err := s.start(cfg); err != nil {
+		s.closePipes()
+		_ = Remove(s.inst) // or the kernel goes on collecting events for nobody
 		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Session) start(cfg Config) error {
+	if err := s.configure(cfg.Devs, cfg.Btrfs, cfg.Dirs); err != nil {
+		return err
 	}
 	// Open the buffers before enabling so nothing is missed.
 	if err := s.openPipes(); err != nil {
-		return nil, err
+		return err
 	}
 	if err := s.refreshOffset(); err != nil {
-		s.closePipes()
-		return nil, err
+		return err
 	}
 	if err := s.SetEnabled(true); err != nil {
-		s.closePipes()
-		return nil, err
+		return err
 	}
 	rearm := make(chan struct{}, 1)
 	if s.filling = watchPipes(s.pipes, rearm); s.filling != nil {
 		s.rearm = rearm
 	}
-	return s, nil
+	return nil
 }
 
 func (s *Session) write(rel, val string) error {

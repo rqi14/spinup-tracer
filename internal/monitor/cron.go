@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -229,24 +230,29 @@ func (j *cronJob) words() (when, clock string) {
 func (j *cronJob) once() bool { _, clock := j.words(); return clock != "" }
 
 // cronOf finds the schedule that started what woke the disk: cron runs "/bin/sh -c <command>", which is among the
-// parents. When that is not on record, the script or plugin and the time have to match, and only one schedule may.
+// parents. Of several with the same command, the time tells which. When the command that is not on record, the script or plugin and the time have to match, and only one schedule may.
 func cronOf(w *Wake, jobs []cronJob, loc *time.Location) *cronJob {
 	for _, p := range w.chain {
 		cmd, ok := strings.CutPrefix(p, "/bin/sh -c ")
 		if !ok {
 			continue
 		}
-		var cut []*cronJob
+		var same, cut []*cronJob
 		for i := range jobs {
 			if jobs[i].cmd == cmd {
-				return &jobs[i]
+				same = append(same, &jobs[i])
 			}
 			// A long command line is cut when it is recorded; a character on the edge is dropped whole.
 			if len(p) > attrib.ParentLen-4 && strings.HasPrefix(jobs[i].cmd, cmd) {
 				cut = append(cut, &jobs[i])
 			}
 		}
-		if len(cut) == 1 {
+		if len(same) > 1 {
+			same = slices.DeleteFunc(same, func(j *cronJob) bool { return !j.started(w.T, runLen, loc) })
+		}
+		if len(same) == 1 {
+			return same[0]
+		} else if len(same) == 0 && len(cut) == 1 {
 			return cut[0]
 		}
 	}

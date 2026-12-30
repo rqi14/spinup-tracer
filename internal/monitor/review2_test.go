@@ -1,0 +1,314 @@
+package monitor
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"spinuptracer/internal/attrib"
+)
+
+// After a suspend, disks.ini can still say for a moment what was true before it.
+func TestResumeWithOldStates(t *testing.T) {
+	e := newEnv(t, "")
+	set := func(v string) {
+		b, err := os.ReadFile(e.ini)
+		must(t, err)
+		ls, cur := strings.Split(string(b), "\n"), ""
+		for i, l := range ls {
+			if strings.HasPrefix(l, "[") {
+				cur = l
+			}
+			if strings.HasPrefix(l, "spundown") && cur == `["disk1"]` {
+				ls[i] = `spundown="` + v + `"`
+			}
+		}
+		must(t, os.WriteFile(e.ini, []byte(strings.Join(ls, "\n")), 0o644))
+	}
+	ticks := func(n int) {
+		for range n {
+			e.c.t += 2
+			e.m.Tick()
+		}
+	}
+	set("0")
+	ticks(1)
+	e.m.disks["disk1"].lastIO = e.c.t
+	set("1")
+	ticks(5)
+	n := len(e.m.wakes)
+	e.c.t += 8 * 3600
+	ticks(4)
+	set("0")
+	ticks(1)
+	if len(e.m.wakes) != n || e.m.disks["disk1"].woke != 0 || e.m.disks["disk1"].lastIO != 0 {
+		t.Errorf("a wake-up that nobody saw: %+v", e.m.wakes)
+	}
+	set("1")
+	ticks(20)
+	set("0")
+	ticks(1)
+	if len(e.m.wakes) != n+1 {
+		t.Error("a later wake-up is missing")
+	}
+}
+
+// A backup that fills the ring must not push out what tells the cause of a wake-up.
+func TestFullRingKeepsTheCause(t *testing.T) {
+	for _, mode := range []string{"late", "dirty", "parity"} {
+		t.Run(mode, func(t *testing.T) {
+			e := newEnv(t, "")
+			e.m.o.Defer = 20 * time.Second
+			e.m.Tick() // disk1 awake, parity & disk2 asleep
+			start := e.c.t
+			put := func(tm float64, minor uint32, who string, block, write bool, n int) {
+				for i := range n {
+					a := attrib.Access{T: start + tm + float64(i)*.00001, Ino: uint64(i + 1), Dev: dev(9, minor), Disk: block, Write: write, Bytes: 4096, Via: "direct", Proc: attrib.Proc{PID: int(who[0]), Comm: who}}
+					if who == "kernel" {
+						a.Via = "kernel"
+						a.Proc.Kernel = true
+					}
+					if who == "finder" {
+						a.Via = "fuse"
+					}
+					e.m.OnAccess(a)
+				}
+			}
+			if mode == "dirty" {
+				put(1, 2, "old", false, true, 500)
+			}
+			if mode == "parity" {
+				put(1, 1, "old", false, true, 500)
+			}
+			e.c.t += 80
+			if mode == "late" {
+				put(74, 2, "later", true, false, 500)
+				put(65, 2, "finder", true, false, 1) // emitted on FuseEnd
+			} else {
+				minor := uint32(2)
+				if mode == "parity" {
+					minor = 1
+				}
+				put(69, minor, "finder", false, true, 1)
+				put(70, minor, "kernel", true, true, 1)
+			}
+			p, d := "asleep", "awake"
+			if mode == "parity" {
+				p, d = "awake", "asleep"
+			}
+			e.m.Observe(nil, st("awake", p, d))
+			put(81, 1, "backup", true, false, 150000)
+			e.c.t += 21
+			e.m.housekeep()
+			w := e.m.wakes[0]
+			if got := causeOf(w).name; got != "finder" {
+				t.Errorf("got %q: %s", got, w.decoded().Summary)
+			}
+			if len(e.m.acc) > maxAccesses {
+				t.Error(len(e.m.acc))
+			}
+		})
+	}
+}
+
+// Nor may the first disks take all the room.
+func TestFullRingKeepsEveryDisk(t *testing.T) {
+	m := New(Options{})
+	m.acc = make([]attrib.Access, 0, maxAccesses)
+	for i := 1; i <= 30; i++ {
+		name := string(rune('A' + i))
+		m.disks[name] = &disk{state: "asleep", devs: []uint32{uint32(i)}}
+		for _, write := range []bool{true, false} {
+			for range 500 {
+				m.acc = append(m.acc, attrib.Access{Dev: uint32(i), T: 1, Disk: true, Write: write})
+			}
+		}
+	}
+	m.acc = m.acc[:maxAccesses]
+	m.trimAccLocked()
+	if len(m.acc) > 75000 {
+		t.Fatal("unbounded trim")
+	}
+	for _, a := range m.acc {
+		if a.Dev == 30 {
+			return
+		}
+	}
+	t.Error("all evidence lost for last device")
+}
+
+// Only a suspended server is a gap, not a daemon that had to wait for something.
+func TestHeldUpIsNoGap(t *testing.T) {
+	for _, pause := range []bool{false, true} {
+		e := newEnv(t, "")
+		e.m.Tick()
+		if pause {
+			e.m.Pause(10)
+		}
+		e.c.t += 65
+		e.m.running = func() time.Duration { return 65 * time.Second } // the clock went on, and so did the server
+		if !pause {
+			e.m.OnAccess(attrib.Access{Disk: true, Dev: dev(9, 2), T: e.c.t - 10, Proc: attrib.Proc{Comm: "reader"}})
+		}
+		must(t, os.WriteFile(e.ini, []byte(strings.Replace(iniFixture, "device=\"sde\"\nrotational=\"1\"\nspundown=\"1\"", "device=\"sde\"\nrotational=\"1\"\nspundown=\"0\"", 1)), 0600))
+		e.m.Tick()
+		if len(e.m.wakes) != 1 {
+			t.Errorf("pause=%v: missed asleep->awake after busy tick: %v", pause, e.m.wakes)
+		}
+	}
+}
+
+func TestNoteCoversTheCause(t *testing.T) {
+	e := newEnv(t, "")
+	e.asleepAll()
+	e.m.Note("expected", 1)
+	e.c.t += 55
+	e.m.OnAccess(attrib.Access{Disk: true, T: e.c.t, Dev: dev(9, 1), Proc: attrib.Proc{Comm: "reader"}})
+	e.c.t += 10
+	e.m.Observe(allCtr, st("awake", "asleep", "asleep"))
+	w := e.m.wakes[0]
+	if !w.Expected {
+		t.Errorf("wake %v inside note %+v shown in Top causes", w.T, e.m.notes)
+	}
+}
+
+func TestMoveToItself(t *testing.T) {
+	d := t.TempDir()
+	must(t, os.WriteFile(filepath.Join(d, stateName), []byte("{}"), 0600))
+	use := MoveDataDir(d, d)
+	b, err := os.ReadFile(filepath.Join(use, stateName))
+	if string(b) != "{}" || err != nil {
+		t.Errorf("active history %q err %v", b, err)
+	}
+}
+
+func TestClockSetBack(t *testing.T) {
+	e := newEnv(t, "")
+	e.m.Tick()
+	e.c.t += 30
+	e.m.Tick()
+	e.c.t -= 120
+	must(t, os.WriteFile(e.ini, []byte(strings.Replace(iniFixture, "device=\"sde\"\nrotational=\"1\"\nspundown=\"1\"", "device=\"sde\"\nrotational=\"1\"\nspundown=\"0\"", 1)), 0600))
+	e.m.Tick()
+	for range 65 {
+		e.c.t += 2
+		e.m.Tick()
+	}
+	d := e.m.Widget(1).Timeline.Disks["disk2"]
+	if d.Segments[len(d.Segments)-1].State != e.m.disks["disk2"].state {
+		t.Errorf("current %s, segments %+v", e.m.disks["disk2"].state, d.Segments)
+	}
+}
+
+// A day that begins at 01:00.
+func TestNoMidnight(t *testing.T) {
+	z, err := time.LoadLocation("America/Santiago")
+	must(t, err)
+	from := float64(time.Date(2026, 9, 5, 12, 0, 0, 0, z).Unix())
+	now := float64(time.Date(2026, 9, 6, 12, 0, 0, 0, z).Unix())
+	days := ComputeStats([]Transition{{T: from, Disk: "d", To: "asleep"}}, now, 1, z)["d"]
+	if len(days) != 1 || days["2026-09-06"].AsleepMin != 660 {
+		t.Errorf("one day returned %+v", days)
+	}
+}
+
+func TestLongestSleepOverARestart(t *testing.T) {
+	trs := []Transition{{T: 1000, Disk: "d", To: "asleep"}, {T: 40010, Disk: "d", To: "asleep", Base: true, GapFrom: 40000}, {T: 80000, Disk: "d", To: "awake"}}
+	if s := ComputeStats(trs, 81000, 1, time.UTC)["d"]["1970-01-01"]; s.LongestSleepMin != 1316.7 {
+		t.Errorf("%+v", s)
+	}
+	trs[1].GapFrom = 30000 // a real gap
+	if s := ComputeStats(trs, 81000, 1, time.UTC)["d"]["1970-01-01"]; s.LongestSleepMin != 666.5 {
+		t.Errorf("%+v", s)
+	}
+}
+
+func TestMidnightTwice(t *testing.T) {
+	loc, err := time.LoadLocation("Atlantic/Azores")
+	if err != nil {
+		t.Skip(err)
+	}
+	from := time.Date(2026, 10, 25, 12, 0, 0, 0, loc)
+	if d := from.Sub(dayStart(float64(from.Unix()), loc)); d != 13*time.Hour {
+		t.Errorf("the day began %v before noon", d)
+	}
+	now := time.Date(2026, 10, 26, 12, 0, 0, 0, loc)
+	s := ComputeStats([]Transition{{T: float64(from.Unix()) - 3*86400, Disk: "d", To: "asleep"}}, float64(now.Unix()), 3, loc)["d"]
+	if s["2026-10-24"].AsleepMin != 1440 || s["2026-10-25"].AsleepMin != 1500 {
+		t.Errorf("%+v", s)
+	}
+}
+
+func TestUserFile(t *testing.T) {
+	disks := []*diskHistory{{name: "disk1"}, {name: "tank"}}
+	for cmd, want := range map[string]bool{
+		"/boot/config/copy.sh -v":         true,
+		"/bin/bash /mnt/cache/copy.sh":    true,
+		"/bin/bash -x /mnt/cache/copy.sh": true,
+		"/usr/local/emhttp/plugins/user.scripts/startCustom.php /boot/config/plugins/user.scripts/scripts/a b/script": true,
+		"/bin/bash /mnt/disk1/copy.sh":        false,
+		"/mnt/user/scripts/copy.sh":           false,
+		"/mnt/tank/copy.sh":                   false,
+		"/usr/local/sbin/copy.sh /mnt/cache/": false,
+		"/bin/bash /mnt/cache":                false,
+		"":                                    false,
+	} {
+		if got := userFile(cmd, disks); got != want {
+			t.Errorf("%q: %v", cmd, got)
+		}
+	}
+}
+
+// The newest user of a machine is the one that is named, not the one with the longest name.
+func TestNewestUserOfAMachine(t *testing.T) {
+	b := &about{}
+	b.visit("disk1", "alice@laptop (192.0.2.7)", 10)
+	b.visit("disk2", "192.0.2.7", 11)
+	b.visit("disk1", "bob@laptop (192.0.2.7)", 20)
+	b.visit("disk2", "192.0.2.7", 21)
+	b.visit("disk1", "192.0.2.7", 22)
+	if a, c := b.From["disk1"], b.From["disk2"]; len(a) != 1 || a[0].From != "bob@laptop (192.0.2.7)" || a[0].T != 22 || len(c) != 1 || c[0].From != "alice@laptop (192.0.2.7)" {
+		t.Errorf("%v %v", a, c)
+	}
+	if n := b.fullName("192.0.2.7"); n[0] != "bob@laptop (192.0.2.7)" {
+		t.Error(n)
+	}
+	for r, want := range map[string]string{"ssh from 192.0.2.7": "", "ssh root from 192.0.2.7": "root", "laptop (192.0.2.7)": "", "bob@x": "bob"} {
+		if got := user(r); got != want {
+			t.Errorf("%q: %q", r, got)
+		}
+	}
+}
+
+func TestCronSameCommandTwice(t *testing.T) {
+	jobs := parseCrontab([]string{"0 2 * * * /boot/copy.sh", "0 18 * * * /boot/copy.sh"})
+	at := func(h int) *cronJob {
+		return cronOf(&Wake{T: float64(time.Date(2026, 1, 5, h, 1, 0, 0, time.UTC).Unix()), chain: []string{"/bin/sh -c /boot/copy.sh"}}, jobs, time.UTC)
+	}
+	if a, b, c := at(2), at(18), at(12); a != &jobs[0] || b != &jobs[1] || c != nil {
+		t.Error(a, b, c)
+	}
+}
+
+// Hours from before the delay was changed stay as they were.
+func TestDelayChangeKeepsOldHours(t *testing.T) {
+	hours := func(x [3]int64, delay float64) float64 {
+		s := map[string][]span{"a": {{1000, 1100}, {50000, 50100}}}
+		return holdTimes(oldDelay(s, x), delay, []cut{{0, 100000}})["a"].total
+	}
+	if a, b, c := hours([3]int64{1800, 0, 0}, 1800), hours([3]int64{7200, 40000, 1800}, 7200), hours([3]int64{600, 40000, 1800}, 600); a != 3800 || b != 1900+7300 || c != 1900+700 {
+		t.Error(a, b, c)
+	}
+}
+
+func TestBytesOfTheFirstFile(t *testing.T) {
+	a := &attrib.Access{Path: "/mnt/disk1/cover.jpg", Bytes: 4096, Disk: true}
+	if s := action(a, &Client{ReadKB: 16384}); s != "read /mnt/disk1/cover.jpg (16.0 MB in all)" {
+		t.Error(s)
+	}
+	if s := action(a, &Client{ReadKB: 4}); s != "read /mnt/disk1/cover.jpg (4 KB)" {
+		t.Error(s)
+	}
+}

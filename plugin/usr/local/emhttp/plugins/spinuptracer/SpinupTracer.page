@@ -194,7 +194,7 @@ Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoin
 <span id="dw-pool-state" class="dw-mut"></span></h3></summary>
 <div id="dw-pool-devs" class="dw-cards"></div>
 <div class="dw-procs" id="dw-pool-box"><table class="dw-t" id="dw-pool-procs"></table></div>
-<p class="dw-mut">Measured only while this page is open. Writes count when a program hands them to the system; the SSD gets them a little later, and a mirrored pool writes them to each device. Reads through a user share may come from memory instead of the SSD.
+<p class="dw-mut">Measured only while this page is open. The rates of the programs are estimates over all SSD pools together. Writes count when a program hands them to the system; the SSD gets them a little later, and a mirrored pool writes them to each device. Reads through a user share may come from memory instead of the SSD.
 <span id="dw-pool-untraced" class="orange-text" hidden>Tracing is off, so reads and writes on array disks are included.</span></p>
 </details>
 
@@ -228,7 +228,7 @@ Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoin
 <dd><input type="text" name="DATA_DIR" class="wide" maxlength="255" value="<?=htmlspecialchars($st_data, ENT_QUOTES)?>" placeholder="/mnt/&lt;ssd pool&gt;/appdata/spinuptracer"></dd>
 </dl>
 <blockquote class="inline_help">
-Where history is stored. Leave empty to use appdata/spinuptracer on the SSD pool that holds your appdata share. /mnt/user/* and /mnt/disk* are refused so the array disks are never touched. If the share is on a hard disk pool or there is no SSD pool, history is kept in memory only.
+Where history is stored. Leave empty to use appdata/spinuptracer on the SSD pool that holds your appdata share. /mnt/user/* and /mnt/disk* are refused so the array disks are never touched. If the share is on a hard disk pool or there is no SSD pool, history is kept in memory only, and is lost when the plugin restarts, the array stops, or this setting or the API settings change. A folder on a hard disk pool works, but starting and stopping the plugin can wake that pool.
 </blockquote>
 <dl>
 <dt>Show the dashboard tile:</dt>
@@ -520,7 +520,7 @@ function causeDetail(x){
   var one=x.uses===1, out='It used the disks in '+(one?'one period':T.count(+(x.uses||x.count),'separate period'))+'. A disk stays awake for the spin-down delay after its last use, so that makes '+(x.estimated?'at least ':'')+hours(x.awake_h)+' awake, not '+hours(x.awake_h)+' of reading and writing.';
   if(x.type==='system') out='The system looked up or saved data, and the program behind it was not seen. Only the time in which no program had used the disk is counted here.';
   if(x.name==='basic commands') out='rm, mkdir, mv, cp and the like, from a script or session whose name is not known.<br>'+out;
-  if(x.type!=='system'&&!x.estimated) out+=' For '+hours(x.alone_h)+' of it nothing else had used the disk.';
+  if(x.type!=='system'&&!x.estimated) out+=' For '+hours(x.alone_h)+' of it no other program had used the disk.';
   out=T.about(x)+out;
   if(!x.count) return out+' It did not wake a disk in this period, it only kept them from sleeping.';
   var parts=x.parts||[];
@@ -739,7 +739,7 @@ function render(s,w,t,c,tl){
       var r=st[k][day];
       if(!r||r.asleep_pct==null) return '<td class="dw-mut" title="'+E(k+' '+day)+': not observed">-</td>';
       var w=T.count(r.wakes,'wake-up');
-      return '<td title="'+E(k+' '+day+': asleep '+r.asleep_pct+'%, '+w+', longest sleep '+(r.longest_sleep_min/60).toFixed(1)+' h')+'"><span class="dw-day green-text"><i style="height:'+Number(r.asleep_pct)+'%"></i></span><span>'
+      return '<td title="'+E(k+' '+day+': asleep '+r.asleep_pct+'%, '+w+(r.longest_sleep_min>0?', longest sleep that began that day '+(r.longest_sleep_min/60).toFixed(1)+' h':''))+'"><span class="dw-day green-text"><i style="height:'+Number(r.asleep_pct)+'%"></i></span><span>'
         +E(r.asleep_pct)+'%<br>'+mut(E(r.wakes)+'\u00d7')+'</span></td>'}).join('')+'</tr>'}).join('');
 }
 

@@ -5,7 +5,7 @@
 <!ENTITY version   "@VERSION@">
 <!ENTITY launch    "Tools/SpinupTracer">
 <!ENTITY baseURL   "@PLUGIN_URL@">
-<!ENTITY pluginURL "&baseURL;/spinuptracer.plg">
+<!ENTITY pluginURL "@UPDATE_URL@/spinuptracer.plg">
 <!ENTITY pkg       "spinuptracer-&version;-x86_64-1.txz">
 <!ENTITY pkgPath   "/boot/config/plugins/&name;/&pkg;">
 <!ENTITY MD5       "@MD5@">
@@ -114,16 +114,14 @@ so a copy placed in /boot/config/plugins/spinuptracer/ beforehand installs offli
 <MD5>&MD5;</MD5>
 </FILE>
 
-<!-- Pre-install: stop the running daemon, drop old packages. -->
+<!-- Pre-install: stop the running daemon. -->
 <FILE Run="/bin/bash">
 <INLINE>
-if [ -x /usr/local/emhttp/plugins/&name;/scripts/rc.&name; ]; then
-	/usr/local/emhttp/plugins/&name;/scripts/rc.&name; stop
+RC=/usr/local/emhttp/plugins/&name;/scripts/rc.&name;
+if [ -x "$RC" ] && ! "$RC" stop; then
+	echo "ERROR: &name; does not stop. Nothing was changed."
+	exit 1
 fi
-for old in /boot/config/plugins/&name;/&name;-*.txz; do
-	[ -f "$old" ] || continue
-	[ "$old" = "&pkgPath;" ] || rm -f -- "$old"
-done
 </INLINE>
 </FILE>
 
@@ -131,23 +129,24 @@ done
 <FILE Run="/bin/bash">
 <INLINE>
 set -e
+D=/usr/local/emhttp/plugins/&name;
 # Without a terminal type installpkg cannot tell the line width and prints "expr: syntax error".
 if ! TERM=${TERM:-dumb} upgradepkg --install-new --reinstall "&pkgPath;"; then
 	echo "ERROR: could not install &pkg;. Installation aborted."
+	# The version before it, as far as it is still there. Its package is kept for the next boot.
+	[ ! -x "$D/scripts/rc.&name;" ] || "$D/scripts/rc.&name;" start || true
 	exit 1
 fi
-D=/usr/local/emhttp/plugins/&name;
+for old in /boot/config/plugins/&name;/&name;-*.txz; do
+	[ ! -f "$old" ] || [ "$old" = "&pkgPath;" ] || rm -f -- "$old"
+done
 # The package may have been built on Windows: set modes explicitly.
 chmod 755 "$D/spinuptracerd" "$D/scripts/rc.&name;" "$D/scripts/&name;" "$D"/event/*
 # Command-line client: `spinuptracer help`.
 ln -sf "$D/scripts/&name;" /usr/local/sbin/&name;
 mkdir -p /boot/config/plugins/&name;
-# Start now if the array is already up; otherwise the disks_mounted event does it.
-# Read the one value; sourcing var.ini would execute whatever is in it.
-mdState=$(sed -n 's/^mdState="\(.*\)"/\1/p' /var/local/emhttp/var.ini 2>/dev/null)
-if [ "$mdState" = "STARTED" ]; then
-	"$D/scripts/rc.&name;" start || echo "WARNING: &name; did not start, see /var/log/&name;.log."
-fi
+# Without the array it does nothing; the disks_mounted event starts it then.
+"$D/scripts/rc.&name;" start || echo "WARNING: &name; did not start, see /var/log/&name;.log."
 echo ""
 echo "-----------------------------------------------------------"
 echo " &name; &version; is installed. Open Tools - Spinup Tracer."
@@ -159,8 +158,10 @@ echo ""
 <!-- Remove: settings (spinuptracer.cfg) and the data directory are left alone. -->
 <FILE Run="/bin/bash" Method="remove">
 <INLINE>
-if [ -x /usr/local/emhttp/plugins/&name;/scripts/rc.&name; ]; then
-	/usr/local/emhttp/plugins/&name;/scripts/rc.&name; stop
+RC=/usr/local/emhttp/plugins/&name;/scripts/rc.&name;
+if [ -x "$RC" ] && ! "$RC" stop; then
+	echo "ERROR: &name; does not stop. It was not removed."
+	exit 1
 fi
 removepkg &name;
 rm -f /usr/local/sbin/&name;

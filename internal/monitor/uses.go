@@ -410,6 +410,25 @@ func (d *disk) hold() int64 {
 	return defaultDelay
 }
 
+// oldDelay makes the uses from before the spin-down delay was changed end so much later or earlier that, with the delay of
+// now, they hold the disk for as long as they did then. x is an entry of Monitor.delays.
+func oldDelay(uses map[string][]span, x [3]int64) map[string][]span {
+	if x[2] == 0 {
+		return uses
+	}
+	out := make(map[string][]span, len(uses))
+	for k, s := range uses {
+		s = slices.Clone(s)
+		for i := range s {
+			if s[i][1] < x[1] {
+				s[i][1] += x[2] - x[0]
+			}
+		}
+		out[k] = s
+	}
+	return out
+}
+
 // parseDelay reads Unraid's setting: 0 = never, 1..9 = hours, else minutes. ok is false for "use the default".
 func parseDelay(s string) (secs int64, ok bool) {
 	n, err := strconv.ParseInt(s, 10, 32)
@@ -460,7 +479,7 @@ func (m *Monitor) readDelaysLocked(now float64) {
 			if !ok { // it may have been like this for years
 				since = 0
 			}
-			m.delays[s.name] = [2]int64{d.delay, since}
+			m.delays[s.name] = [3]int64{d.delay, since, old[0]}
 			m.dirty = true
 		}
 	}
@@ -632,9 +651,11 @@ func awakePieces(trs []Transition, notes []Note, name string, from, now float64,
 
 // Holders says who kept one disk awake and when, for the pop-up of the timeline.
 type Holders struct {
-	From  float64  `json:"from"`  // nothing is known before this
-	Hold  int64    `json:"hold"`  // seconds an access keeps the disk awake
-	Never bool     `json:"never"` // set to never spin down: the setting keeps it awake, no program
+	From  float64  `json:"from"`               // nothing is known before this
+	Hold  int64    `json:"hold"`               // seconds an access keeps the disk awake
+	Never bool     `json:"never"`              // set to never spin down: the setting keeps it awake, no program
+	Was   int64    `json:"hold_was,omitempty"` // the same before hold_since, when the delay was changed
+	Since int64    `json:"hold_since,omitempty"`
 	Users []Holder `json:"users"` // the one that held it longest first
 }
 
@@ -663,6 +684,9 @@ func (m *Monitor) Holders(disk string, hours int) Holders {
 	if res.Never {
 		return res
 	}
+	if x := m.delays[disk]; x[2] > 0 {
+		res.Since, res.Was = x[1], x[2]
+	}
 	for key, spans := range m.uses.spans[disk] {
 		typ, _, _ := strings.Cut(key, ":")
 		h := Holder{Type: typ}
@@ -671,9 +695,13 @@ func (m *Monitor) Holders(disk string, hours int) Holders {
 		}
 		h.Who = whoLabel(key, h.From)
 		for _, s := range spans {
-			if s[1]+res.Hold > from {
+			hold := res.Hold
+			if s[1] < res.Since {
+				hold = res.Was
+			}
+			if s[1]+hold > from {
 				h.Spans = append(h.Spans, s)
-				h.total += s[1] + res.Hold - max(s[0], from)
+				h.total += s[1] + hold - max(s[0], from)
 			}
 		}
 		if h.Spans != nil {
@@ -705,7 +733,7 @@ func (m *Monitor) Causes(days int, disk string, limit int, expected bool) CauseL
 	trs := append([]Transition(nil), m.transitions...)
 	notes := append([]Note(nil), m.notes...)
 	res := CauseList{Days: days, AwakeH: map[string]float64{}, From: m.uses.from}
-	spans, delay := map[string]map[string][]span{}, map[string]float64{}
+	spans, delay, change := map[string]map[string][]span{}, map[string]float64{}, map[string][3]int64{}
 	for _, n := range m.order {
 		if disk != "" && disk != n {
 			continue
@@ -714,7 +742,7 @@ func (m *Monitor) Causes(days int, disk string, limit int, expected bool) CauseL
 			res.Never = append(res.Never, n)
 			continue
 		}
-		spans[n], delay[n] = map[string][]span{}, float64(m.disks[n].hold())
+		spans[n], delay[n], change[n] = map[string][]span{}, float64(m.disks[n].hold()), m.delays[n]
 		for k, s := range m.uses.spans[n] {
 			spans[n][k] = append([]span(nil), s...)
 		}
@@ -780,7 +808,7 @@ func (m *Monitor) Causes(days int, disk string, limit int, expected bool) CauseL
 			sum += c.b - c.a
 		}
 		res.AwakeH[n] = sum / 3600
-		for k, h := range holdTimes(s, delay[n], awake) {
+		for k, h := range holdTimes(oldDelay(s, change[n]), delay[n], awake) {
 			if k == systemKey { // it works for the programs that use the disk: only what none of them explains is its own
 				h.total = h.alone
 			}

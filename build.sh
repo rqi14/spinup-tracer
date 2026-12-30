@@ -1,15 +1,16 @@
 #!/bin/bash
 # Build dist/spinuptracer-<version>-x86_64-1.txz and dist/spinuptracer.plg.
 #   VERSION=2026.12.19   default: today (YYYY.MM.DD)
-#   PLUGIN_URL=...       base URL the plg downloads the txz from (default: the latest GitHub release)
+#   PLUGIN_URL=...       base URL of both files (default: the txz from the GitHub release of this version, updates of the
+#                        plg from the latest one)
 #   SKIP_GO=1            package without the daemon binary (packaging tests only)
 # Works in Git Bash on Windows and on Linux; needs go (unless SKIP_GO), GNU tar, xz, md5sum.
 set -euo pipefail
 cd "$(dirname "$0")"
 
 VERSION=${VERSION:-$(date +%Y.%m.%d)}
-PLUGIN_URL=${PLUGIN_URL:-https://github.com/rqi14/spinup-tracer/releases/latest/download}
-PLUGIN_URL=${PLUGIN_URL%/}
+UPDATE_URL=${PLUGIN_URL:-https://github.com/rqi14/spinup-tracer/releases/latest/download}
+PLUGIN_URL=${PLUGIN_URL:-https://github.com/rqi14/spinup-tracer/releases/download/$VERSION}
 NAME=spinuptracer
 PKG=$NAME-$VERSION-x86_64-1.txz
 PLUGIN_DIR=usr/local/emhttp/plugins/$NAME
@@ -17,7 +18,7 @@ STAGE=dist/stage
 
 rm -rf dist; mkdir -p "$STAGE"
 # Only what is committed: no stray local file can end up in a package.
-[ -z "$(git status --porcelain)" ] || [ "${DIRTY:-}" = 1 ] || { echo "ERROR: uncommitted changes (DIRTY=1 builds the last commit anyway)" >&2; exit 1; }
+[ -z "$(git status --porcelain)" ] || { echo "ERROR: uncommitted changes" >&2; exit 1; }
 git archive HEAD plugin/usr | tar -x -C "$STAGE" --strip-components=1
 
 if [ "${SKIP_GO:-}" = 1 ]; then
@@ -50,5 +51,5 @@ xz -9e -c dist/pkg.tar > "dist/$PKG"
 rm -rf dist/pkg.tar "$STAGE"
 
 MD5=$(md5sum "dist/$PKG" | cut -d' ' -f1)
-sed -e "s|@VERSION@|$VERSION|g" -e "s|@MD5@|$MD5|g" -e "s|@PLUGIN_URL@|$PLUGIN_URL|g" plugin/spinuptracer.plg.in > dist/spinuptracer.plg
+sed -e "s|@VERSION@|$VERSION|g" -e "s|@MD5@|$MD5|g" -e "s|@PLUGIN_URL@|${PLUGIN_URL%/}|g" -e "s|@UPDATE_URL@|${UPDATE_URL%/}|g" plugin/spinuptracer.plg.in > dist/spinuptracer.plg
 echo "built dist/$PKG (md5 $MD5) and dist/spinuptracer.plg"

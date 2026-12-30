@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"math"
+	"path"
 	"regexp"
 	"slices"
 	"sort"
@@ -330,12 +331,22 @@ func sure(saved int, disks []string, off map[string]float64) bool {
 }
 
 // together: jobs with disks in common that would wake them less often if they started at the same time.
-func together(us []use, jobs []job, delay, off map[string]float64, days float64) (a *Advice) {
+func together(us []use, jobs []job, cron []cronJob, delay, off map[string]float64, days float64) (a *Advice) {
+	same := func(a, b string) bool { // they start together already, and one only gets to the disks later
+		for i := range cron {
+			for k := range cron {
+				if cron[i].key == a && cron[k].key == b && cron[i].expr == cron[k].expr {
+					return true
+				}
+			}
+		}
+		return false
+	}
 	base := total(us, delay)
 	for _, to := range jobs {
 		cur, n, moved := us, base, []job{}
 		for _, j := range jobs {
-			if d := math.Abs(apart(to.at, j.at)); j.key == to.key || slices.ContainsFunc(moved, func(x job) bool { return x.key == j.key }) || d < sameTime || d > 180 {
+			if d := math.Abs(apart(to.at, j.at)); j.key == to.key || slices.ContainsFunc(moved, func(x job) bool { return x.key == j.key }) || d < sameTime || d > 180 || same(j.key, to.key) {
 				continue
 			}
 			next := cur
@@ -366,11 +377,11 @@ func together(us []use, jobs []job, delay, off map[string]float64, days float64)
 		var parts, names []string
 		for _, j := range moved {
 			names = append(names, groupLabel(j.key))
-			parts = append(parts, fmt.Sprintf("%s starts at about %s and uses %s", groupLabel(j.key), clock(j.at), list(j.disks)))
+			parts = append(parts, fmt.Sprintf("%s first uses %s at about %s", groupLabel(j.key), list(j.disks), clock(j.at)))
 		}
-		parts = append(parts, fmt.Sprintf("%s starts at about %s and uses %s", groupLabel(to.key), clock(to.at), list(to.disks)))
+		parts = append(parts, fmt.Sprintf("%s first uses %s at about %s", groupLabel(to.key), list(to.disks), clock(to.at)))
 		a = &Advice{ID: "together:" + to.key + ":" + strings.Join(names, ","), Kind: "together", Saves: saves, Days: days, score: saves, keys: keys, disks: disks,
-			Text: fmt.Sprintf("%s. All started at about %s, there would have been about %d fewer wake-ups in the last %s.", list(parts), clock(to.at), base-n, count(days, "day")),
+			Text: fmt.Sprintf("%s. Had all begun at about %s, there would have been about %d fewer wake-ups in the last %s.", list(parts), clock(to.at), base-n, count(days, "day")),
 			How:  fmt.Sprintf("Change the time of %s to that of %s, where it is set.", list(names), groupLabel(to.key)),
 			Lose: "They then run at the same time. Check first that none needs another to be finished, and that none stops another, as a backup that stops containers does."}
 	}
@@ -380,7 +391,6 @@ func together(us []use, jobs []job, delay, off map[string]float64, days float64)
 // onlyRuns: the script does not also run at other times. A line in it would hold up those runs too, and could let two
 // of them go on at the same moment.
 func onlyRuns(us []use, j job) bool {
-	other, last := 0, -1e18
 	for _, u := range us {
 		if u.key != j.key {
 			continue
@@ -390,13 +400,10 @@ func onlyRuns(us []use, j job) bool {
 			in = in || u.b >= r.at && u.a <= r.at+runLen
 		}
 		if !in {
-			if u.a-last > runLen {
-				other++
-			}
-			last = u.a
+			return false
 		}
 	}
-	return 5*other <= len(j.runs)
+	return true
 }
 
 // awakeWithout is the first moment from t on, before end, at which other programs hold all the disks awake; -1 if none.
@@ -438,13 +445,33 @@ func awakeWithout(us []use, r run, key string, disks []string, delay map[string]
 	return best
 }
 
-// ownScripts returns the shell scripts that belong to the user: they are kept on the flash drive or a pool, while those
-// of the system are in memory. Only the user's own can take another line.
-func ownScripts(wakes []Wake, cron []cronJob) map[string]bool {
+// userFile: the script that a command line runs is the user's own, and in a place where reading it wakes no disk: the flash
+// drive or an SSD pool. Those of the system are in memory.
+func userFile(cmd string, disks []*diskHistory) bool {
+	if strings.Contains(cmd, "/boot/config/plugins/user.scripts/scripts/") || strings.Contains(cmd, "/tmp/user.scripts/") {
+		return true
+	}
+	for i, w := range strings.Fields(cmd) {
+		if i == 0 && interpreters[path.Base(w)] != "" || strings.HasPrefix(w, "-") {
+			continue
+		}
+		if strings.HasPrefix(w, "/boot/") {
+			return true
+		}
+		p, ok := strings.CutPrefix(w, "/mnt/")
+		pool, _, sub := strings.Cut(p, "/")
+		return ok && sub && !contains([]string{"user", "user0", "disks", "remotes", "addons", "rootshare"}, pool) &&
+			!slices.ContainsFunc(disks, func(d *diskHistory) bool { return d.name == pool })
+	}
+	return false
+}
+
+// ownScripts returns the shell scripts that can take another line, see userFile.
+func ownScripts(wakes []Wake, cron []cronJob, disks []*diskHistory) map[string]bool {
 	own := map[string]bool{}
 	note := func(cmd string) {
 		cmd = unquote.Replace(cmd)
-		if strings.Contains(cmd, "/boot/config/plugins/user.scripts/scripts/") || strings.Contains(cmd, "/tmp/user.scripts/") || strings.Contains(cmd, "/mnt/") || strings.Contains(cmd, "/boot/") {
+		if userFile(cmd, disks) {
 			j := scriptKey(cmd)
 			own[j] = own[j] || strings.HasPrefix(j, "script:") && !notShell.MatchString(cmd)
 		}
@@ -493,7 +520,7 @@ func canWait(us []use, jobs []job, own map[string]bool, skip []string, often fun
 			a = &Advice{ID: "wait:" + j.key, Kind: "wait", Saves: saves, Days: days, score: saves, keys: []string{j.key}, disks: j.disks,
 				Text: fmt.Sprintf("%s runs at about %s and uses %s. On %d of %d days within 20 hours something else had %s. Waiting for that, there would have been about %d fewer wake-ups in the last %s.", groupLabel(j.key), clock(j.at), list(j.disks), found, runs, it, saved, count(days, "day")),
 				How:  "If it is not urgent, add this as the second line of the script, below #!/bin/bash: spinuptracer wait " + strings.Join(j.disks, " ") + " --max 20h",
-				Lose: "It can run up to 20 hours later, also when you start it by hand. When the array is stopped meanwhile it goes on at once, so it has to check that its folders are there."}
+				Lose: "It can run up to 20 hours later, also when you start it by hand. If the array is stopped meanwhile it goes on waiting, so it has to check afterwards that its folders are there."}
 		}
 	}
 	return a
@@ -746,10 +773,10 @@ func (h *history) jobs(skip []string) (out []Advice) {
 	jobs = jobs[:min(len(jobs), maxJobs)]
 	sort.SliceStable(jobs, func(i, j int) bool { return jobs[i].at < jobs[j].at })
 	var used []string
-	if a := together(ok, jobs, delay, off, days); a != nil {
+	if a := together(ok, jobs, h.cron, delay, off, days); a != nil {
 		out, used = append(out, *a), a.keys
 	}
-	if a := canWait(ok, jobs, ownScripts(h.wakes, h.cron), used, h.often, delay, off, days, h.now); a != nil {
+	if a := canWait(ok, jobs, ownScripts(h.wakes, h.cron, h.disks), used, h.often, delay, off, days, h.now); a != nil {
 		out = append(out, *a)
 	}
 	return out

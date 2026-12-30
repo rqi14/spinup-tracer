@@ -13,21 +13,34 @@ type DayStats struct {
 	AsleepPct       *int    `json:"asleep_pct"` // nil when nothing was observed that day
 	Wakes           int     `json:"wakes"`
 	Sleeps          int     `json:"sleeps"`
-	LongestSleepMin float64 `json:"longest_sleep_min"`
+	LongestSleepMin float64 `json:"longest_sleep_min"` // of the sleeps that began on this day; it can go on into the next
 }
 
 func round1(x float64) float64 { return math.Round(x*10) / 10 }
 
 func dayStart(t float64, loc *time.Location) time.Time {
 	u := time.Unix(int64(math.Floor(t)), 0).In(loc)
-	return time.Date(u.Year(), u.Month(), u.Day(), 0, 0, 0, 0, loc)
+	return midnight(u.Year(), u.Month(), u.Day(), loc)
+}
+
+// midnight is when that day begins. In a few zones the clocks change at midnight, so that it comes twice or not at all.
+func midnight(y int, m time.Month, d int, loc *time.Location) time.Time {
+	t := time.Date(y, m, d, 0, 0, 0, 0, loc)
+	if x := t.Add(-time.Hour); x.Hour() == 0 {
+		return x
+	}
+	if t.Hour() == 23 { // the day begins at 01:00
+		return t.Add(time.Hour)
+	}
+	return t
 }
 
 // ComputeStats turns time-ordered transitions into per-day sleep accounting, with days cut at local
 // midnight of loc. The first record after a restart is a baseline (Base): the previous segment only runs
 // until GapFrom, and the gap up to the restart is not counted because the disk state then is unknown.
 func ComputeStats(trs []Transition, now float64, days int, loc *time.Location) map[string]map[string]DayStats {
-	horizon := dayStart(now, loc).AddDate(0, 0, -(days - 1))
+	today := time.Unix(int64(now), 0).In(loc)
+	horizon := midnight(today.Year(), today.Month(), today.Day()-(days-1), loc)
 	hz := float64(horizon.Unix())
 	per := map[string][]Transition{}
 	for _, tr := range trs {
@@ -43,6 +56,7 @@ func ComputeStats(trs []Transition, now float64, days int, loc *time.Location) m
 			}
 			return rows[k]
 		}
+		began, seen := 0.0, 0.0 // the sleep that goes on, and until when the disk was seen
 		for i, tr := range list {
 			end := now
 			if i+1 < len(list) {
@@ -55,13 +69,18 @@ func ComputeStats(trs []Transition, now float64, days int, loc *time.Location) m
 					row(tr.T).Sleeps++
 				}
 			}
-			if tr.To == "asleep" && end > tr.T && tr.T >= hz {
-				r := row(tr.T)
-				r.LongestSleepMin = math.Max(r.LongestSleepMin, (end-tr.T)/60)
+			if i == 0 || list[i-1].To != "asleep" || seen < tr.T { // else a restart, too short to be a gap
+				began = tr.T
+			}
+			seen = end
+			if tr.To == "asleep" && end > tr.T && began >= hz {
+				r := row(began)
+				r.LongestSleepMin = math.Max(r.LongestSleepMin, (end-began)/60)
 			}
 			for t := math.Max(tr.T, hz); t < end; {
-				cut := math.Min(end, float64(dayStart(t, loc).AddDate(0, 0, 1).Unix()))
-				if cut <= t { // no midnight on this day (clocks change at 00:00 in some zones): dayStart is 23:00 the day before
+				u := time.Unix(int64(math.Floor(t)), 0).In(loc)
+				cut := math.Min(end, float64(midnight(u.Year(), u.Month(), u.Day()+1, loc).Unix()))
+				if cut <= t { // never seen, but it must go on
 					cut = math.Min(end, t+3600)
 				}
 				if tr.To == "asleep" {

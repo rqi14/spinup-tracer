@@ -66,8 +66,10 @@ func sharePool(cfg string) string {
 // empty. When both hold a history the newer one is used and the other kept as state.json.old. It returns the directory
 // to use: old, if its history could not be moved. Both are only used through DirStore, which follows no links.
 func MoveDataDir(old, dir string) string {
-	if fi, err := os.Lstat(dir); err == nil && !fi.IsDir() {
-		return dir // a link
+	if fi, err := os.Lstat(dir); err == nil {
+		if from, err := os.Stat(old); !fi.IsDir() || err == nil && os.SameFile(fi, from) {
+			return dir // a link, or one folder with two names
+		}
 	}
 	r, err := DirStore(old).open()
 	if err != nil {

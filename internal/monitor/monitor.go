@@ -197,11 +197,14 @@ type Monitor struct {
 	moved       map[string]*BusyLog // see sampleMoved
 	movedAt     int64               // number of the 5 minutes seen last; only Tick uses this and the next
 	movedPrev   map[string]rw       // counters by device
-	delays      map[string][2]int64 // disk -> its spin-down delay in seconds, and when it was changed to that; 0 = before the first look
+	delays      map[string][3]int64 // disk -> its spin-down delay in seconds, when it was changed to that (0 = before the first look), and the one before (0 = not known)
 	wakeSeq     int
 	lastSeen    float64
-	pend        map[int]float64 // wake id -> time at which its attribution is finalized
-	floors      map[int]float64 // wake id -> earliest time that may count for it (the disk was awake before that)
+	gapAt       float64              // when the last gap ended, see noticeGap
+	running     func() time.Duration // stands still while the server is suspended, unlike the clock
+	ranAt       time.Duration        // when countAt was
+	pend        map[int]float64      // wake id -> time at which its attribution is finalized
+	floors      map[int]float64      // wake id -> earliest time that may count for it (the disk was awake before that)
 
 	acc   []attrib.Access
 	execs []attrib.ExecRec
@@ -276,7 +279,8 @@ func New(o Options) *Monitor {
 	if o.ProcIO == nil {
 		o.ProcIO = func() [][3]int64 { return ReadProcIO(o.Proc) }
 	}
-	m := &Monitor{o: o, loc: time.Local, disks: map[string]*disk{}, busy: map[string]*BusyLog{}, moved: map[string]*BusyLog{}, delays: map[string][2]int64{}, pend: map[int]float64{}, floors: map[int]float64{},
+	start := time.Now()
+	m := &Monitor{o: o, running: func() time.Duration { return time.Since(start) }, loc: time.Local, disks: map[string]*disk{}, busy: map[string]*BusyLog{}, moved: map[string]*BusyLog{}, delays: map[string][3]int64{}, pend: map[int]float64{}, floors: map[int]float64{},
 		iniBuf: make([]byte, 0, 8192), mdBuf: make([]byte, 0, 4096)}
 	if o.CronLines == nil {
 		m.o.CronLines = func() []string { return ReadCron(m.o.Cron) }
@@ -593,18 +597,17 @@ func (m *Monitor) OnAccess(a attrib.Access) {
 }
 
 // trimAccLocked makes room in a full ring by dropping the older half. A backup of one disk fills it in seconds, so the
-// first accesses to every disk that sleeps, or whose wake-up is still to be explained, stay: one of them is the cause.
+// first accesses of each process to every disk that sleeps, or whose wake-up is still to be explained, stay: one of them
+// is the cause.
 func (m *Monitor) trimAccLocked() {
-	from := map[uint32]float64{} // what happened before belongs to the time before the disk went to sleep
+	from := map[uint32][]float64{} // since when; what happened before belongs to the time before the disk went to sleep
 	want := func(d *disk, t float64) {
 		if d == nil {
 			return
 		}
 		devs, _ := m.devSet(d)
 		for dv := range devs {
-			if old, ok := from[dv]; !ok || t < old {
-				from[dv] = t
-			}
+			from[dv] = append(from[dv], t)
 		}
 	}
 	for _, d := range m.disks {
@@ -620,12 +623,23 @@ func (m *Monitor) trimAccLocked() {
 	type kind struct {
 		dev         uint32
 		disk, write bool
+		pid, part   int
 	}
-	n, half, kept := map[kind]int{}, len(m.acc)/2, 0
+	n, ofDev, half, kept := map[kind]int{}, map[uint32]int{}, len(m.acc)/2, 0
+	most := maxAccesses / 4 / max(1, len(from))
 	for _, a := range m.acc[:half] {
-		k := kind{a.Dev, a.Disk, a.Write}
-		if t, ok := from[a.Dev]; ok && (a.T >= t || !a.Disk) && n[k] < 500 && kept < maxAccesses/4 {
+		k := kind{a.Dev, a.Disk, a.Write, a.Proc.PID, 0}
+		if !a.Disk { // a write that is saved to the disk later: the last ones before that count
+			k.part = 1 + int(a.T)/20
+		}
+		for _, t := range from[a.Dev] { // a parity disk can be asleep for longer than the data disk: the first ones of each
+			if a.Disk && a.T >= t {
+				k.part++
+			}
+		}
+		if from[a.Dev] != nil && k.part > 0 && n[k] < 100 && ofDev[a.Dev] < most {
 			n[k]++
+			ofDev[a.Dev]++
 			m.acc[kept] = a
 			kept++
 		}
@@ -852,6 +866,9 @@ func (m *Monitor) Observe(counters map[string]Counters, states map[string]string
 			continue
 		}
 		prev := d.state
+		if x := now - m.gapAt; prev == "asleep" && st == "awake" && x >= 0 && x < 30 {
+			prev = "" // after a suspend the first look can still be at the states from before it
+		}
 		d.state, d.since = st, now
 		flipped = true
 		if st == "asleep" {
@@ -992,7 +1009,7 @@ type stateFile struct {
 	Notes       []Note              `json:"notes"`
 	Busy        map[string]*BusyLog `json:"busy,omitempty"`
 	Moved       map[string]*BusyLog `json:"moved,omitempty"`
-	Delays      map[string][2]int64 `json:"delays,omitempty"`
+	Delays      map[string][3]int64 `json:"delays,omitempty"`
 
 	Uses     map[string]map[string][]span `json:"uses,omitempty"`
 	UsesFrom float64                      `json:"uses_from,omitempty"`
@@ -1111,7 +1128,7 @@ func (m *Monitor) load() {
 	}
 	now := m.clock()
 	for n, d := range s.Delays {
-		m.delays[n] = [2]int64{d[0], min(d[1], int64(now))} // the clock may have been set back
+		m.delays[n] = [3]int64{d[0], min(d[1], int64(now)), max(0, d[2])} // the clock may have been set back
 	}
 	for i := range m.wakes {
 		if w := &m.wakes[i]; w.T >= now-adviceDays*86400 {
@@ -1250,12 +1267,21 @@ func (m *Monitor) touchedLocked(d *disk) {
 func (m *Monitor) noticeGap() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.countAt == 0 || m.clock()-m.countAt <= maxGap {
+	now, ran := m.clock(), m.running()
+	busy := (ran - m.ranAt).Seconds() // this long the daemon itself was held up: what changed meanwhile is news
+	m.ranAt = ran
+	if now < m.countAt-1 { // the clock was set back: no record may be later than now, or it would stay the last one
+		for i := range m.transitions {
+			t := &m.transitions[i]
+			t.T, t.GapFrom = min(t.T, now), min(t.GapFrom, now)
+		}
+	}
+	if m.countAt == 0 || now-m.countAt-busy <= maxGap {
 		return
 	}
-	m.lastSeen, m.lastIni = m.countAt, nil // nil: the states are read again even if they are the same
+	m.lastSeen, m.gapAt, m.lastIni = m.countAt, m.clock(), nil // nil: the states are read again even if they are the same
 	for _, d := range m.disks {
-		d.state = ""
+		d.state, d.lastIO, d.last = "", 0, lastUse{}
 	}
 }
 
@@ -1263,7 +1289,8 @@ func (m *Monitor) noticeGap() {
 // trace buffer: one wakeup for everything.
 func (m *Monitor) Tick() {
 	m.noticeGap()
-	if err := m.Sample(); err != nil {
+	err := m.Sample()
+	if err != nil {
 		if s := err.Error(); s != m.lastSampErr { // log changes only, not every 2 seconds
 			m.lastSampErr = s
 			log.Printf("spinuptracer: sample: %v", err)
@@ -1277,7 +1304,7 @@ func (m *Monitor) Tick() {
 	m.sampleMoved()
 	m.mu.Lock()
 	m.readDelaysLocked(m.clock())
-	due := m.dirty && m.o.DataDir != "" && m.dataDirErr == nil && m.clock()-m.lastSave >= saveEvery && !m.dataDirAsleepLocked()
+	due := err == nil && m.dirty && m.o.DataDir != "" && m.dataDirErr == nil && m.clock()-m.lastSave >= saveEvery && !m.dataDirAsleepLocked()
 	m.mu.Unlock()
 	if due {
 		if err := m.Save(); err != nil {

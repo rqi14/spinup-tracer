@@ -31,4 +31,9 @@ apply "another port" new 'SERVICE="enable"' 'API="enable"' 'API_KEY="0123456789a
 apply "the API off" new 'SERVICE="enable"'
 apply "switched off" none 'SERVICE="disable"'
 apply "stays off" none 'SERVICE="disable"' 'DASHBOARD="enable"'
+
+# A daemon that crashed left the kernel's tracing on: stop has it cleaned up.
+printf '#!/bin/bash\necho "$1" >"%s/called"\n' "$W" >"$W/stub"; rm -f "$W/spinuptracerd"; mv "$W/stub" "$W/spinuptracerd"; chmod 755 "$W/spinuptracerd"
+bash "$W/rc" stop >/dev/null
+if [ "$(cat "$W/called" 2>/dev/null)" = cleanup ]; then echo "ok   tracing is cleaned up"; else echo "FAIL no cleanup"; fail=1; fi
 exit $fail

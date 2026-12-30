@@ -97,7 +97,10 @@ function tzOff(sec,tz){
 // change in between.
 function atLocal(local,near,tz){return local-tzOff(local-tzOff(near,tz),tz)}
 // Unix seconds of the most recent midnight in tz.
-function dayStart(now,tz){return atLocal(Math.floor((now+tzOff(now,tz))/86400)*86400,now,tz)}
+function dayStart(now,tz){
+  var l=Math.floor((now+tzOff(now,tz))/86400)*86400, t=atLocal(l,now,tz), x=t-3600;
+  return x+tzOff(x,tz)===l?x:t;   // midnight comes twice where the clocks go back at 01:00: the first one
+}
 
 var LABEL={asleep:'Asleep',awake:'Awake',unknown:'Not observed'};
 // "2026-12-19 14:05:12 \u2192 16:40:03": the end carries its date only when it is on another day than the start.
@@ -175,7 +178,8 @@ function axisHtml(from,to,tz,indent){
   for(var i=0;i<steps.length;i++) if(span/steps[i]<=8){step=steps[i];break}
   var h='';
   for(var l=Math.ceil((from+tzOff(from,tz))/step)*step, t;(t=atLocal(l,from,tz))<=to;l+=step){
-    if(t<from||t+tzOff(t,tz)!==l) continue;   // an hour that the clocks skip
+    if(t<from) continue;
+    if(t+tzOff(t,tz)!==l){if(step<86400) continue; t+=t+tzOff(t,tz)<l?3600:0}   // an hour that the clocks skip; a day begins after it
     var d=new Date(l*1000), hh=d.getUTCHours(), mm=pad(d.getUTCMonth()+1)+'-'+pad(d.getUTCDate());
     var lab=(step>=86400||hh===0)?mm:pad(hh)+':00';
     var x=(t-from)/span*100, edge=x<4?';transform:none':x>96?';transform:translateX(-100%)':'';   // not cut off at the ends
@@ -227,6 +231,8 @@ function about(x){
     +note('from: ',r.map(function(f){return f.replace(/^ssh (?:from )?/,'').replace(' from ',' at ')}).join(', '))+note('last file: ',x.file);
 }
 
+// How long the use s kept the disk awake: the spin-down delay of that time.
+function holdOf(u,s){return s[1]<u.hold_since?u.hold_was:u.hold}
 // Who kept the disk awake at time t; u = answer of /api/holders. The ones using it at that moment come first, then the
 // ones whose last use is most recent. The system works for the programs, so it is only named when it is the only one.
 // Returns [{who, cmd, runs, by, file, spans, s: the period of use at t}].
@@ -235,7 +241,7 @@ function heldAt(u,t){
   (u.users||[]).forEach(function(x){
     for(var i=x.spans.length-1;i>=0;i--){
       var s=x.spans[i];
-      if(s[0]<=t&&t<s[1]+u.hold){l.push({who:x.who,cmd:x.cmd,runs:x.runs,by:x.by,remotes:x.remotes,file:x.file,spans:x.spans,s:s,rank:x.type==='system'?2:x.type==='unknown'?1:0,ago:Math.max(0,t-s[1])});break}
+      if(s[0]<=t&&t<s[1]+holdOf(u,s)){l.push({who:x.who,cmd:x.cmd,runs:x.runs,by:x.by,remotes:x.remotes,file:x.file,spans:x.spans,s:s,rank:x.type==='system'?2:x.type==='unknown'?1:0,ago:Math.max(0,t-s[1])});break}
     }
   });
   if(l.some(function(x){return x.rank<2})) l=l.filter(function(x){return x.rank<2});
@@ -259,12 +265,12 @@ function panelHtml(u,o,from,to,tz){
   if(o.wake) h+='<div><span class="red-text">Wake-up</span> at '+esc(at(o.wake.t))+(o.wake.summary?': '+esc(o.wake.summary):'')+'</div>';
   if(!awake) return h;
   if(!l.length) return h+'<div>'+esc(holdLine(u,t))+'</div>';
-  h+='<div>Kept awake by '+count(l.length,'program')+' <span class="stl-note">(strong line: it used the disk, faint line: the '+Math.round(u.hold/60)+' min after that until the disk may sleep)</span></div>';
+  h+='<div>Kept awake by '+count(l.length,'program')+' <span class="stl-note">(strong line: it used the disk, faint line: the '+Math.round((t<u.hold_since?u.hold_was:u.hold)/60)+' min after that until the disk may sleep)</span></div>';
   return h+l.map(function(x){
     return '<div class="stl-who"><span>'+esc(x.who)+'</span><span class="stl-when">'+esc(at(x.s[0])+(x.s[1]-x.s[0]<60?'':' \u2192 '+at(x.s[1])))+'</span></div>'+
       about(x)+'<div class="stl-track orange-text">'+
-      x.spans.filter(function(s){return s[1]+u.hold>from&&s[0]<to}).map(function(s){
-        return '<i style="opacity:.45;'+pos(s[0],s[1]+u.hold)+'"></i>'+(s[1]>=from?'<i style="'+pos(s[0],s[1])+'"></i>':'');
+      x.spans.filter(function(s){return s[1]+holdOf(u,s)>from&&s[0]<to}).map(function(s){
+        return '<i style="opacity:.45;'+pos(s[0],s[1]+holdOf(u,s))+'"></i>'+(s[1]>=from?'<i style="'+pos(s[0],s[1])+'"></i>':'');
       }).join('')+'<i class="stl-at" style="left:'+((t-from)/span*100).toFixed(3)+'%"></i></div>';
   }).join('');
 }

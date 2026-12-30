@@ -179,3 +179,42 @@ func TestReviewChainContainer(t *testing.T) {
 		t.Errorf("host child after PID reuse: %+v", p)
 	}
 }
+
+// The end of a request was lost: what it read is not the next caller's.
+func TestLostEndLeavesNoUser(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		send float64
+		late bool
+	}{
+		{"clear", 112, false}, {"late", 112, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := warm(New(newFake()), 10)
+			tracked := false
+			c.SetShare(func(_, _ int, _, onDisk bool, _ int64) { tracked = onDisk })
+			finish := end_(113, 10, 2)
+			finish.Bytes = 4112
+			a, b, io := send_(100, 500, 1, 15), send_(tc.send, 501, 2, 15), blk(101, 10, "shfs", 4096)
+			events := []trace.Event{a, io, b, finish}
+			if tc.late {
+				events = []trace.Event{a, b, finish, io}
+			}
+			out := feed(c, events...)
+			if len(out) != 1 || out[0].Proc.PID == 501 {
+				t.Errorf("old access attributed to new caller: %+v", out)
+			}
+			if tracked {
+				t.Errorf("new read counted as tracked despite no disk activity of its own")
+			}
+		})
+	}
+}
+
+func TestMaskValuesWithQuotesAndDashes(t *testing.T) {
+	for _, a := range []string{"sh|-c|tool --password -privateValue", "sh|-c|curl -u \"me:a'privateValue\" https://h/", "curl|-H|X-API-Key: a'privateValue", "curl|-u|me:a'privateValue", "curl|-u|:privateValue", "tool|--password|-privateValue"} {
+		if got := cmdString([]byte(strings.ReplaceAll(a, "|", "\x00"))); strings.Contains(got, "privateValue") {
+			t.Errorf("left visible in %q", got)
+		}
+	}
+}

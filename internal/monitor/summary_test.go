@@ -21,7 +21,7 @@ func TestSummarize(t *testing.T) {
 		{"fuse read through the user share", &Attribution{
 			Trigger: &attrib.Access{Via: "fuse", Op: 15, Path: "/mnt/disk2/photos/a.jpg", Proc: attrib.Proc{Comm: "cat", Container: "backup", Parents: cron}},
 			Clients: []Client{{ReadKB: 1434}}},
-			false, `cat in container "backup", started by /bin/bash /scripts/sync.sh ← crond, read /mnt/disk2/photos/a.jpg (1.4 MB) through the user share`},
+			false, `cat in container "backup", started by /bin/bash /scripts/sync.sh ← crond, read /mnt/disk2/photos/a.jpg (1.4 MB in all) through the user share`},
 		{"direct directory listing on the host", &Attribution{
 			Trigger: &attrib.Access{Via: "direct", Meta: true, Name: "Thumbs.db", Proc: attrib.Proc{Comm: "find", Parents: []string{"/boot/config/plugins/user.scripts/scripts/nightly/script"}}},
 			Clients: []Client{{}}},
@@ -33,7 +33,7 @@ func TestSummarize(t *testing.T) {
 		{"direct write with only an inode", &Attribution{
 			Trigger: &attrib.Access{Via: "direct", Write: true, Ino: 0xabc, Proc: attrib.Proc{Comm: "rsync", Container: "vm:win11"}},
 			Clients: []Client{{WriteKB: 12}}},
-			false, `rsync in VM "win11", wrote inode 0xabc (12 KB) directly on the disk`},
+			false, `rsync in VM "win11", wrote inode 0xabc (12 KB in all) directly on the disk`},
 		{"kernel write-back with a dirtier", &Attribution{
 			Trigger:  &attrib.Access{T: 112, Via: "kernel", Write: true, Proc: attrib.Proc{Comm: "kworker/u8:1", Kernel: true}},
 			Dirtiers: []Client{{Proc: "qbittorrent-nox", Container: "qbittorrent", T: 100}, {Proc: "x"}}},

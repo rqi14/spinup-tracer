@@ -271,6 +271,9 @@ func (c *Correlator) disk(ev trace.Event) []Access {
 			th.stalled = true
 		}
 		if th.hasLast && ev.T <= th.lastEnd {
+			if ev.T < th.lastSend.t-0.001 { // from a request before that one, whose end was lost
+				return c.group([]diskEv{d}, send{}, ev.TID)
+			}
 			return c.group([]diskEv{d}, th.lastSend, ev.TID)
 		}
 		if len(th.pend) == 0 {
@@ -345,8 +348,8 @@ func (c *Correlator) end(ev trace.Event) []Access {
 	}
 	th.pend = keep
 	c.npend -= len(c.scratch)
-	c.shareIO(s, ev)
 	if len(c.scratch) == 0 {
+		c.shareIO(s, ev)
 		th.resetStall()
 		return nil
 	}
@@ -362,6 +365,7 @@ func (c *Correlator) end(ev trace.Event) []Access {
 		}
 		c.scratch = c.scratch[n:]
 	}
+	c.shareIO(s, ev)
 	acc = append(acc, c.group(c.scratch, s, ev.TID)...)
 	th.resetStall()
 	return acc

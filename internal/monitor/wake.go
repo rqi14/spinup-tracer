@@ -196,12 +196,15 @@ func (m *Monitor) finalizeLocked(id int) {
 		return
 	}
 	w.Pending = false
-	for _, n := range m.notes {
-		if n.T0 <= w.T && w.T <= n.T1 {
-			text := n.Text
-			w.Note, w.Expected = &text, true
+	noted := func() {
+		for _, n := range m.notes {
+			if n.T0 <= w.T && w.T <= n.T1 {
+				text := n.Text
+				w.Note, w.Expected = &text, true
+			}
 		}
 	}
+	noted()
 	d := m.disks[w.Disk]
 	if w.Paused || d == nil {
 		return // attribution stays null: tracing was off
@@ -210,6 +213,7 @@ func (m *Monitor) finalizeLocked(id int) {
 	at := m.attribute(d, w.Observed, floor, held || w.HadIO)
 	if at.Trigger != nil {
 		w.T = at.Trigger.T
+		noted()
 	}
 	m.resolveRemotes(at)
 	m.uses.visits(w.Disk, at)

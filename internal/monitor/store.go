@@ -81,7 +81,7 @@ func (d DirStore) Load() ([]byte, error) {
 		err = bad
 	}
 	if err == nil && li.Mode().Perm()&0o077 != 0 {
-		_ = d.Save(b) // written by a version before 2026.12.26b, readable by others
+		_ = f.Chmod(0o600) // written by a version before 2026.12.26b, readable by others
 	}
 	return b, err
 }
@@ -133,6 +133,12 @@ func (d DirStore) write(name string, b []byte, keep bool) error {
 	}
 	if err == nil {
 		err = r.Rename(tmp, name)
+	}
+	if err == nil {
+		if f, e := r.Open("."); e == nil { // a new name lasts through a power failure only with this; not every file system can
+			_ = f.Sync()
+			f.Close()
+		}
 	}
 	if err != nil {
 		_ = r.Remove(tmp)

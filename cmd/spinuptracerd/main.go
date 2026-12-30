@@ -44,6 +44,16 @@ func main() {
 		workerMain()
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "cleanup" { // for the rc script, when the helper could not do it itself
+		var err error
+		for range 10 { // busy until the worker has noticed that the helper is gone
+			if err = trace.Remove(trace.Dir(instance())); err == nil {
+				return
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		log.Fatalf("spinuptracer: removing the trace instance: %v", err)
+	}
 	os.Exit(helperMain())
 }
 

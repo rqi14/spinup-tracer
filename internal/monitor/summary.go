@@ -248,7 +248,9 @@ func action(a *attrib.Access, c *Client) string {
 	case a.Ino != 0:
 		target = fmt.Sprintf(" inode 0x%x", a.Ino)
 	}
-	if kb > 0 {
+	if kb > (a.Bytes+1023)/1024 {
+		target += " (" + sizeKB(kb) + " in all)" // what the program did besides
+	} else if kb > 0 {
 		target += " (" + sizeKB(kb) + ")"
 	}
 	return verb + target
