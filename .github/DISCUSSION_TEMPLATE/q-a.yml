@@ -1,19 +1,20 @@
 body:
   - type: markdown
     attributes:
-      value: Something is broken, or a cause is wrong? Please [open an issue](https://github.com/rqi14/spinup-tracer/issues/new/choose) instead.
+      value: >-
+        This is public: remove passwords, API keys, and private names, paths and addresses from texts and screenshots.
+        Something is broken, or a cause is wrong? Please
+        [open an issue](https://github.com/rqi14/spinup-tracer/issues/new/choose) instead.
   - type: textarea
     id: question
     attributes:
       label: Your question
-      description: >-
-        If it is about a wake-up or a disk that does not sleep, copy the entry from the Spinup Tracer page. This is
-        public: replace names of files, users and computers that you do not want to share.
+      description: If it is about a wake-up or a disk that does not sleep, copy the entry from the Spinup Tracer page.
     validations:
       required: true
   - type: input
     id: versions
     attributes:
       label: Versions
-      description: Of Unraid and the plugin, if it matters.
+      description: Your Unraid and Spinup Tracer versions, if they matter.
       placeholder: Unraid 7.x.x, Spinup Tracer 2026.xx.xx

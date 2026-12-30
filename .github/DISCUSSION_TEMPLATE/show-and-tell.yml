@@ -1,10 +1,11 @@
 body:
+  - type: markdown
+    attributes:
+      value: "This is public: remove passwords, API keys, and private names, paths and addresses from texts and screenshots."
   - type: textarea
     id: found
     attributes:
-      label: What kept your disks awake, and what helped
-      description: >-
-        Others may have the same container or plugin. This is public: check texts and pictures for names of files, users
-        and computers.
+      label: What kept your disks awake, and what helped?
+      description: Others may have the same container or plugin.
     validations:
       required: true
