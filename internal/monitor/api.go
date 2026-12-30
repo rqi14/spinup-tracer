@@ -295,9 +295,6 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, string, []byte) {
 		as := m.Advise()
 		return out(as, func() string {
 			var b strings.Builder
-			if as.Days < float64(as.Need) {
-				putf(&b, "Suggestions about jobs need %d days of records; there are %.1f so far.\n", as.Need, as.Days)
-			}
 			if len(as.Fixed) > 0 {
 				putf(&b, "Jobs that woke disks (last %d days):\n", adviceDays)
 			}
@@ -314,10 +311,10 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, string, []byte) {
 				putf(&b, "  %s  %s  days: %d  woke: %s  last: %s\n", when, f.Who, f.Days, strings.Join(ds, " "), m.ts(f.Last))
 			}
 			for _, a := range as.Advice {
-				putf(&b, "- %s\n  %s\n", a.Text, a.How)
+				putf(&b, "- %s\n  %s\n  Downside: %s\n", a.Text, a.How, a.Lose)
 			}
-			if len(as.Advice) == 0 {
-				b.WriteString("no suggestions\n")
+			if as.Note != "" {
+				putf(&b, "%s\n", as.Note)
 			}
 			return b.String()
 		})

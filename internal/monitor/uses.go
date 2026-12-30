@@ -1,7 +1,9 @@
 package monitor
 
 import (
+	"cmp"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -66,6 +68,34 @@ type about struct {
 	Runs string            `json:"runs,omitempty"` // what that script ran
 	By   string            `json:"by,omitempty"`   // what started it
 	File map[string]string `json:"file,omitempty"` // disk -> file used last
+	App  map[string]appUse `json:"app,omitempty"`  // disk -> files of Docker or VMs used there
+}
+
+// appShares are the shares in which Unraid keeps the files of containers and VMs.
+var appShares = []string{"appdata", "system", "domains"}
+
+type appUse struct {
+	Share string `json:"share"`
+	First int64  `json:"first"` // seen, without two weeks in between
+	Last  int64  `json:"last"`
+}
+
+// noteApp notes when path is in one of appShares on that disk itself.
+func (b *about) noteApp(disk, path string, t int64) {
+	p, ok := strings.CutPrefix(path, "/mnt/")
+	on, p, _ := strings.Cut(p, "/")
+	share, _, in := strings.Cut(p, "/")
+	if !ok || on != disk || !in || !contains(appShares, share) {
+		return
+	}
+	if b.App == nil {
+		b.App = map[string]appUse{}
+	}
+	a := b.App[disk]
+	if t-a.Last > adviceDays*86400 {
+		a.First = t
+	}
+	b.App[disk] = appUse{share, a.First, t}
 }
 
 func (b *about) note(p *attrib.Proc) {
@@ -113,6 +143,10 @@ type useBook struct {
 	dirt   map[uint32]dirtier // who wrote to the page cache of a device last
 	about  map[string]*about  // cause key -> what else is known
 	delays float64            // when the spin-down delays were read
+
+	defDelay    int64 // of the server, in seconds
+	defKnown    bool
+	writeMethod string // how the array writes, md_write_method: "1" = turbo write
 }
 
 // group is what a user can act on: the container, VM or script, or else the program.
@@ -196,9 +230,10 @@ func (w *Wake) groupLocked() string {
 	if w.group != "" {
 		return w.group
 	}
-	k := groupKey(causeOf(*w).group())
+	c := causeOf(*w)
+	k := groupKey(c.group())
 	if len(w.Attribution) > 0 { // else it may still be filled in
-		w.group = k
+		w.group, w.chain = k, c.chain
 	}
 	return k
 }
@@ -296,6 +331,7 @@ func (m *Monitor) useAccess(a *attrib.Access) {
 		}
 		if info != nil {
 			info.File[x.d.name] = a.Path
+			info.noteApp(x.d.name, a.Path, int64(a.T))
 		}
 		m.useAt(x.d, key, int64(a.T))
 		l := &x.d.last
@@ -370,14 +406,18 @@ func (m *Monitor) readDelaysLocked(now float64) {
 		return
 	}
 	m.uses.delays = now
-	def, known := int64(0), false
+	def, known, method := int64(0), false, ""
 	if b, err := os.ReadFile(m.o.VarIni); err == nil {
 		for _, l := range strings.Split(string(b), "\n") {
-			if k, v, ok := strings.Cut(strings.TrimSpace(l), "="); ok && k == "spindownDelay" {
+			switch k, v, _ := strings.Cut(strings.TrimSpace(l), "="); k {
+			case "spindownDelay":
 				def, known = parseDelay(strings.Trim(v, `"`))
+			case "md_write_method":
+				method = strings.Trim(v, `"`)
 			}
 		}
 	}
+	m.uses.defDelay, m.uses.defKnown, m.uses.writeMethod = def, known, method
 	b, err := os.ReadFile(m.o.DisksIni)
 	if err != nil {
 		return
@@ -387,10 +427,17 @@ func (m *Monitor) readDelaysLocked(now float64) {
 		if d == nil {
 			continue
 		}
-		if v, ok := parseDelay(s.kv["spindownDelay"]); ok {
-			d.delay, d.delayKnown = v, true
-		} else {
+		d.delay, d.ownDelay = parseDelay(s.kv["spindownDelay"])
+		if d.delayKnown = true; !d.ownDelay {
 			d.delay, d.delayKnown = def, known
+		}
+		if old, ok := m.delays[s.name]; d.delayKnown && (!ok || old[0] != d.delay) {
+			since := int64(now)
+			if !ok { // it may have been like this for years
+				since = 0
+			}
+			m.delays[s.name] = [2]int64{d.delay, since}
+			m.dirty = true
 		}
 	}
 }
@@ -444,6 +491,7 @@ func (m *Monitor) pruneUsesLocked(now float64) {
 type held struct {
 	total float64 // seconds the disk was awake with this program holding it
 	alone float64 // of these, seconds nothing else held it: what removing the program would have saved
+	solo  []cut   // when that was
 }
 
 type cut struct{ a, b float64 }
@@ -452,14 +500,17 @@ type cut struct{ a, b float64 }
 func holdTimes(spans map[string][]span, delay float64, awake []cut) map[string]*held {
 	type edge struct {
 		t    float64
-		key  string
+		id   int
 		open bool
 	}
 	var edges []edge
-	out := map[string]*held{}
+	var hs []*held // by id
+	kernel, out := -1, map[string]*held{}
 	for key, s := range spans {
-		s = append([]span(nil), s...)
-		sort.Slice(s, func(i, j int) bool { return s[i][0] < s[j][0] })
+		if !slices.IsSortedFunc(s, byStart) {
+			s = slices.Clone(s)
+			slices.SortFunc(s, byStart)
+		}
 		h, i := &held{}, 0
 		var end float64 // spans of one program can overlap: count a moment once
 		for _, x := range s {
@@ -475,38 +526,56 @@ func holdTimes(spans map[string][]span, delay float64, awake []cut) map[string]*
 				p, q := max(a, awake[j].a), min(b, awake[j].b)
 				if q > p {
 					h.total += q - p
-					edges = append(edges, edge{p, key, true}, edge{q, key, false})
+					edges = append(edges, edge{p, len(hs), true}, edge{q, len(hs), false})
 				}
 			}
 		}
 		if h.total > 0 {
-			out[key] = h
+			if key == systemKey {
+				kernel = len(hs)
+			}
+			out[key], hs = h, append(hs, h)
 		}
 	}
-	sort.Slice(edges, func(i, j int) bool { return edges[i].t < edges[j].t })
-	active, prev := map[string]int{}, 0.0
+	slices.SortFunc(edges, func(a, b edge) int { return cmp.Compare(a.t, b.t) })
+	// How many programs hold the disk, and the sum of their ids: when it is one, the sum tells which. The kernel works
+	// for the programs, late: that does not make it another user of the disk.
+	active, programs, sum, prev := make([]int, len(hs)), 0, 0, 0.0
 	for _, e := range edges {
-		programs := len(active)
-		if active[systemKey] > 0 { // it works for the programs, late: that does not make it another user of the disk
-			programs--
+		id := -1
+		if programs == 1 {
+			id = sum
+		} else if programs == 0 && kernel >= 0 && active[kernel] > 0 {
+			id = kernel
 		}
-		for k := range active {
-			if programs == 1 && k != systemKey || programs == 0 {
-				out[k].alone += e.t - prev
+		if id >= 0 && e.t > prev {
+			h := hs[id]
+			h.alone += e.t - prev
+			if n := len(h.solo); n > 0 && h.solo[n-1].b == prev {
+				h.solo[n-1].b = e.t
+			} else {
+				h.solo = append(h.solo, cut{prev, e.t})
 			}
 		}
 		prev = e.t
+		was := active[e.id] > 0 // edges at the same moment can come in any order
 		if e.open {
-			active[e.key]++
+			active[e.id]++
 		} else {
-			active[e.key]--
+			active[e.id]--
 		}
-		if active[e.key] == 0 { // edges at the same moment can come in any order
-			delete(active, e.key)
+		if is := active[e.id] > 0; is != was && e.id != kernel {
+			if is {
+				programs, sum = programs+1, sum+e.id
+			} else {
+				programs, sum = programs-1, sum-e.id
+			}
 		}
 	}
 	return out
 }
+
+func byStart(a, b span) int { return cmp.Compare(a[0], b[0]) }
 
 // awakePieces returns when the disk was awake, without the times covered by a note or a pause unless expected is set.
 func awakePieces(trs []Transition, notes []Note, name string, from, now float64, expected bool) (out []cut) {

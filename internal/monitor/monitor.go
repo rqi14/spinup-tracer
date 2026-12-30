@@ -107,7 +107,8 @@ type Wake struct {
 	Legacy      bool            `json:"legacy,omitempty"`
 	Pending     bool            `json:"pending,omitempty"` // the cause is worked out when the disk has had time to start
 	extra       map[string]json.RawMessage
-	group       string // key of what caused it, see groupLocked
+	group       string   // key of what caused it, see groupLocked
+	chain       []string // command lines of its parents; set together
 }
 
 func (w *Wake) UnmarshalJSON(b []byte) error {
@@ -167,6 +168,7 @@ type disk struct {
 
 	delay      int64 // spin-down delay in seconds, 0 = never; see uses.go
 	delayKnown bool
+	ownDelay   bool    // set for this disk, not the default of the server
 	lastIO     float64 // when the read and write counters last changed; 0 = not seen yet
 	last       lastUse
 }
@@ -185,6 +187,10 @@ type Monitor struct {
 	wakes       []Wake
 	notes       []Note
 	busy        map[string]*BusyLog // by disk name
+	moved       map[string]*BusyLog // see sampleMoved
+	movedAt     int64               // number of the 5 minutes seen last; only Tick uses this and the next
+	movedPrev   map[string]rw       // counters by device
+	delays      map[string][2]int64 // disk -> its spin-down delay in seconds, and when it was changed to that; 0 = before the first look
 	wakeSeq     int
 	lastSeen    float64
 	pend        map[int]float64 // wake id -> time at which its attribution is finalized
@@ -262,7 +268,7 @@ func New(o Options) *Monitor {
 	if o.ProcIO == nil {
 		o.ProcIO = func() [][3]int64 { return ReadProcIO(o.Proc) }
 	}
-	m := &Monitor{o: o, loc: time.Local, disks: map[string]*disk{}, busy: map[string]*BusyLog{}, pend: map[int]float64{}, floors: map[int]float64{},
+	m := &Monitor{o: o, loc: time.Local, disks: map[string]*disk{}, busy: map[string]*BusyLog{}, moved: map[string]*BusyLog{}, delays: map[string][2]int64{}, pend: map[int]float64{}, floors: map[int]float64{},
 		iniBuf: make([]byte, 0, 8192), mdBuf: make([]byte, 0, 4096)}
 	if o.CronLines == nil {
 		m.o.CronLines = func() []string { return ReadCron(m.o.Cron) }
@@ -522,10 +528,11 @@ type wokeKey struct {
 }
 
 // JustWoke reports whether an access to dev at time t still goes into the record of a wake-up that was seen already, see
-// attribute. As cheap as DevAsleep.
+// attribute. As cheap as DevAsleep. The first 20 seconds of every 10 minutes count as well: a disk that never sleeps would
+// never get a path otherwise.
 func (m *Monitor) JustWoke(dev uint32, write bool, t float64) bool {
 	p := m.wokeDevs.Load()
-	return p != nil && t <= (*p)[wokeKey{dev, write}]
+	return int64(t)%600 < 20 || p != nil && t <= (*p)[wokeKey{dev, write}]
 }
 
 // DevAsleep reports whether dev belongs to a tracked disk that is currently spun down. It takes no lock:
@@ -723,6 +730,7 @@ func (m *Monitor) Sample() error {
 				m.lastStates[s.name] = "awake"
 			}
 		}
+		m.readDelaysLocked(m.clock())
 	}
 	if !mdSame {
 		m.lastMd = append(m.lastMd[:0], md...)
@@ -891,6 +899,8 @@ type stateFile struct {
 	Wakes       []Wake              `json:"wakes"`
 	Notes       []Note              `json:"notes"`
 	Busy        map[string]*BusyLog `json:"busy,omitempty"`
+	Moved       map[string]*BusyLog `json:"moved,omitempty"`
+	Delays      map[string][2]int64 `json:"delays,omitempty"`
 
 	Uses     map[string]map[string][]span `json:"uses,omitempty"`
 	UsesFrom float64                      `json:"uses_from,omitempty"`
@@ -918,9 +928,16 @@ func (s *stateFile) sane() {
 		s.Wakes[i].Pending = false // the evidence was in memory
 	}
 	s.Notes = slices.DeleteFunc(s.Notes, func(n Note) bool { return !ok(n.T0, n.T1) })
-	for n, l := range s.Busy {
-		if l == nil || len(l.Pct) > busyKeep || !ok(float64(l.From)*busyStep) {
-			delete(s.Busy, n)
+	for _, logs := range []map[string]*BusyLog{s.Busy, s.Moved} {
+		for n, l := range logs {
+			if l == nil || len(l.Pct) > busyKeep || !ok(float64(l.From)*busyStep) {
+				delete(logs, n)
+			}
+		}
+	}
+	for n, d := range s.Delays {
+		if !ok(float64(d[0]), float64(d[1])) {
+			delete(s.Delays, n)
 		}
 	}
 	for _, by := range s.Uses {
@@ -937,6 +954,13 @@ func (s *stateFile) sane() {
 			delete(s.About, k)
 		} else if b.File == nil {
 			b.File = map[string]string{}
+		}
+		if b != nil {
+			for d, a := range b.App {
+				if !ok(float64(a.First), float64(a.Last)) || !contains(appShares, a.Share) {
+					delete(b.App, d)
+				}
+			}
 		}
 	}
 	if !ok(s.UsesFrom) {
@@ -986,6 +1010,18 @@ func (m *Monitor) load() {
 	for n, l := range s.Busy {
 		m.busy[n] = l
 	}
+	for n, l := range s.Moved {
+		m.moved[n] = l
+	}
+	now := m.clock()
+	for n, d := range s.Delays {
+		m.delays[n] = [2]int64{d[0], min(d[1], int64(now))} // the clock may have been set back
+	}
+	for i := range m.wakes {
+		if w := &m.wakes[i]; w.T >= now-adviceDays*86400 {
+			w.groupLocked()
+		}
+	}
 	for n, by := range s.Uses {
 		if by != nil {
 			mergeBasics(by)
@@ -1005,7 +1041,7 @@ func (m *Monitor) load() {
 		m.uses.from = s.UsesFrom
 	}
 	for _, n := range m.notes { // a pause goes on after a restart, at most as long as one can be
-		if now := m.clock(); n.Kind == "pause" && n.T0 <= now && n.T1 > now && n.T1 <= now+720*60 {
+		if n.Kind == "pause" && n.T0 <= now && n.T1 > now && n.T1 <= now+720*60 {
 			m.pausedUntil = max(m.pausedUntil, n.T1)
 		}
 	}
@@ -1065,7 +1101,7 @@ func (m *Monitor) Save() error {
 	now := m.clock()
 	m.lastSave, m.dirty = now, false
 	m.pruneUsesLocked(now)
-	b, err := json.Marshal(stateFile{Transitions: m.transitions, Wakes: m.wakes, Notes: m.notes, Busy: m.busyLocked(now),
+	b, err := json.Marshal(stateFile{Transitions: m.transitions, Wakes: m.wakes, Notes: m.notes, Busy: m.busyLocked(now), Moved: m.moved, Delays: m.delays,
 		Uses: m.uses.spans, UsesFrom: m.uses.from, About: m.uses.about, WakeSeq: m.wakeSeq, LastSeen: now, MaskV: attrib.MaskVersion})
 	m.mu.Unlock()
 	if err != nil {
@@ -1127,6 +1163,7 @@ func (m *Monitor) Tick() {
 	m.housekeep()
 	m.sampleUsage()
 	m.samplePool()
+	m.sampleMoved()
 	m.mu.Lock()
 	m.readDelaysLocked(m.clock())
 	due := m.dirty && m.o.DataDir != "" && m.dataDirErr == nil && m.clock()-m.lastSave >= saveEvery && !m.dataDirAsleepLocked()

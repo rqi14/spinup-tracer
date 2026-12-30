@@ -173,7 +173,7 @@ func ReadProcIO(proc string) (out [][3]int64) {
 	return out
 }
 
-// readDevs returns the bytes read and written per pool device since boot.
+// readDevs returns the bytes read and written per device since boot.
 func (m *Monitor) readDevs(devs []poolDev) map[string]rw {
 	out := map[string]rw{}
 	for _, d := range devs {

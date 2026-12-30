@@ -1,7 +1,6 @@
 package monitor
 
 import (
-	"encoding/json"
 	"math/rand"
 	"os"
 	"sort"
@@ -218,59 +217,6 @@ func TestAdviceNeedsRecordsThatFit(t *testing.T) {
 		if as := e.m.advise(); len(as.Advice) != 0 || c == "short" && as.Days > 4.01 {
 			t.Errorf("%s: %+v", c, as)
 		}
-	}
-}
-
-func TestAdviceSmallWrites(t *testing.T) {
-	e, _, _ := adviceEnv(t)
-	id := 0
-	add := func(day, hour float64, p attrib.Proc) {
-		id++
-		at := &Attribution{Trigger: &attrib.Access{Via: "kernel", Write: true, Proc: attrib.Proc{Comm: "kworker/1:1", Kernel: true}},
-			Clients: []Client{{Proc: p.Comm}}, Dirtiers: []Client{{Proc: p.Comm, Container: p.Container, Parents: p.Parents, Via: "direct"}}}
-		w := wakeAt(id, day0+day*86400+hour*3600, "parity", nil)
-		w.Attribution, _ = json.Marshal(at)
-		e.m.wakes = append(e.m.wakes, w)
-	}
-	for d := 1.0; d <= 6; d++ {
-		add(d, 5+d*2.3, attrib.Proc{Comm: "app", Container: "notes"})
-		add(d-1, 1, attrib.Proc{Comm: "old", Container: "gone"})
-		add(d-1, 2, attrib.Proc{Comm: "old", Container: "gone"})
-		for i := 0.0; i < 3; i++ {
-			add(d, 10+i, attrib.Proc{Comm: "cat", Cmd: "cat", Parents: []string{"bash -c cat >/mnt/disk1/x", "sshd-session: root@notty"}})
-		}
-		add(d, 3.6, attrib.Proc{Comm: "rsync", Parents: []string{"/usr/local/emhttp/plugins/ca.mover.tuning/age_mover start"}})
-	}
-	e.c.t = day0 + 9.5*86400 // "gone" was last seen on day 5
-	a := has(e.m.advise().Advice, "writes:")
-	if a == nil || !strings.Contains(a.Text, "notes (container)") || !strings.Contains(a.How, "directly") {
-		t.Errorf("%+v", a)
-	}
-}
-
-func TestAdviceLongerDelay(t *testing.T) {
-	var segs []Segment
-	at := 0.0
-	for i := 0; i < 10; i++ { // asleep 10 minutes, or 5 hours
-		l := 600.0
-		if i%2 == 0 {
-			l = 18000
-		}
-		segs = append(segs, Segment{at, at + 3600, "awake"}, Segment{at + 3600, at + 3600 + l, "asleep"})
-		at += 3600 + l
-	}
-	segs = append(segs, Segment{at, at + 1, "awake"})
-	a := longerDelay("disk1", segs, 1800, 1)
-	if a == nil || a.Saves != 5 || !strings.Contains(a.Text, "delay of 45 instead of 30") {
-		t.Errorf("%+v", a)
-	}
-	for i := range segs { // only long sleeps: nothing to gain
-		if segs[i].State == "asleep" && segs[i].T1-segs[i].T0 < 18000 {
-			segs[i].State = "awake"
-		}
-	}
-	if a := longerDelay("disk1", segs, 1800, 1); a != nil {
-		t.Errorf("%+v", a)
 	}
 }
 

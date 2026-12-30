@@ -103,9 +103,11 @@ func parseCron(line string) (j cronJob, ok bool) {
 	}
 	j.dow.set[0] = j.dow.set[0] || j.dow.set[7]
 	j.expr, j.cmd = strings.Join(f[:], " "), attrib.MaskSecrets(line)
-	j.key = scriptKey(strings.NewReplacer(`"`, "", `'`, "").Replace(line))
+	j.key = scriptKey(unquote.Replace(line))
 	return j, true
 }
+
+var unquote = strings.NewReplacer(`"`, "", `'`, "")
 
 // scriptKey is the cause key of the script or plugin that a command line runs, or "".
 func scriptKey(cmd string) string {
@@ -225,7 +227,7 @@ func (j *cronJob) once() bool { _, clock := j.words(); return clock != "" }
 // cronOf finds the schedule that started what woke the disk: cron runs "/bin/sh -c <command>", which is among the
 // parents. When that is not on record, the script or plugin and the time have to match, and only one schedule may.
 func cronOf(w *Wake, jobs []cronJob, loc *time.Location) *cronJob {
-	for _, p := range causeOf(*w).chain {
+	for _, p := range w.chain {
 		cmd, ok := strings.CutPrefix(p, "/bin/sh -c ")
 		if !ok {
 			continue

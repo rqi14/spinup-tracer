@@ -596,6 +596,8 @@ function causesHtml(c){
 }
 // Suggestions: read once per visit, they change slowly. A hidden one stays hidden in this browser.
 var hidden=[]; try{hidden=JSON.parse(localStorage.getItem('spinuptracer.hidden'))||[]}catch(e){}
+hidden=hidden.map(function(x){return String(x).replace(/^(delay:[^:]+):\d+$/,'$1')});   // earlier versions added the minutes
+function saveHidden(){try{localStorage.setItem('spinuptracer.hidden',JSON.stringify(hidden))}catch(e){}}
 var advice=null;
 // Folded away it is not asked for, and so not worked out.
 function loadAdvice(){
@@ -605,10 +607,8 @@ function loadAdvice(){
 document.getElementById('dw-sec-advice').addEventListener('toggle',loadAdvice);
 function renderAdvice(a){
   if(a) advice=a;
-  var l=advice.advice.filter(function(x){return hidden.indexOf(x.id)<0});
-  var early=advice.recorded_days<advice.needed_days
-    ?'Suggestions about jobs that could run together or later need '+E(advice.needed_days)+' days of records; there '+(advice.recorded_days<1?'is less than one':'are '+Math.floor(advice.recorded_days))+' so far.'
-    :l.length?'':'Nothing to suggest.';
+  var l=advice.advice.filter(function(x){return hidden.indexOf(x.id)<0}), gone=advice.advice.length-l.length;
+  l=l.slice(0,3);
   var fixed=(advice.fixed||[]).map(function(f){
     var ds=Object.keys(f.woke).sort().map(function(d){return E(d)+' '+E(f.woke[d])+'×'}).join(', ');
     return '<tr><td>'+(f.schedule?'<span title="cron: '+E(f.cron)+'">'+E(f.schedule)+'</span>':'about '+E(f.at)+' '+mut('seen'))+'</td><td>'+E(f.who)+'</td><td>'+ds+'</td><td>'+E(f.days)+'</td><td>'+F(f.last)+'</td></tr>'}).join('');
@@ -616,14 +616,16 @@ function renderAdvice(a){
     ?'<p>Jobs that woke disks. '+mut('From the schedules of the server, or seen at the same time on 3 or more days. Disks that were awake already are not listed.')+'</p><table class="dw-t"><thead><tr><th>When</th><th>Who</th><th>Woke</th><th>Days</th><th>Last</th></tr></thead><tbody>'+fixed+'</tbody></table>'
     :'<p>'+mut('No scheduled job has woken a disk.')+'</p>';
   document.getElementById('dw-advice').innerHTML=l.map(function(x){
-    return '<p>'+E(x.text)+'<br>'+mut(E(x.how))+' <button type="button" class="dw-more dw-link" data-hide="'+E(x.id)+'">Hide</button></p>'}).join('')
-    +(early?'<p>'+mut(early)+'</p>':'')
+    return '<p>'+E(x.text)+'<br>'+mut(E(x.how))+'<br>'+mut('Downside: '+E(x.lose))+' <button type="button" class="dw-more dw-link" data-hide="'+E(x.id)+'">Hide</button></p>'}).join('')
+    +(advice.note?'<p>'+mut(E(advice.note))+'</p>':'')
+    +(gone?'<p>'+mut(gone+' hidden,')+' <button type="button" class="dw-more dw-link" data-show>show</button></p>':'')
     +(l.length?'<p>'+mut('These are only pointed out, nothing is changed. One of them is wrong or useless? ')+'<a href="https://github.com/rqi14/spinup-tracer/issues" target="_blank" rel="noopener">Tell us</a></p>':'');
 }
 document.getElementById('dw-advice').addEventListener('click',function(ev){
-  var b=ev.target.closest('[data-hide]'); if(!b) return;
-  hidden.push(b.getAttribute('data-hide')); hidden=hidden.slice(-50);
-  try{localStorage.setItem('spinuptracer.hidden',JSON.stringify(hidden))}catch(e){}
+  var b=ev.target.closest('[data-hide],[data-show]'); if(!b) return;
+  if(b.hasAttribute('data-show')) hidden=hidden.filter(function(id){return !advice.advice.some(function(x){return x.id===id})});
+  else hidden=hidden.concat(b.getAttribute('data-hide')).slice(-50);
+  saveHidden();
   renderAdvice();
 });
 function jumpToWake(id,again){

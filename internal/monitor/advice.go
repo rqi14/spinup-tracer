@@ -1,9 +1,10 @@
 package monitor
 
 import (
-	"encoding/json"
+	"cmp"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -11,12 +12,20 @@ import (
 
 // Suggestions worked out from the history. The plugin only points things out; it changes nothing by itself.
 
-// Advice is one suggestion. Saves is the number of wake-ups a week it would have avoided in the past two weeks.
+// Advice is one suggestion.
 type Advice struct {
-	ID    string  `json:"id"`   // stays the same while the suggestion does, so that a page can remember it was hidden
-	Text  string  `json:"text"` // what was seen, and what it would save
-	How   string  `json:"how"`  // what to do
-	Saves float64 `json:"saves_per_week"`
+	ID    string  `json:"id"`              // stays the same while the suggestion does, so that a page can remember it was hidden
+	Kind  string  `json:"kind"`            // files, never, idle, together, wait or delay
+	Text  string  `json:"text"`            // what was seen, and what it would save
+	How   string  `json:"how"`             // what to do
+	Lose  string  `json:"lose"`            // what one loses by that
+	Saves float64 `json:"saves_per_week"`  // wake-ups; below 0 when there would be more of them
+	Hours float64 `json:"hours,omitempty"` // more sleep in the period, all disks added up; below 0 for less
+	Days  float64 `json:"days"`            // the period
+
+	score float64 // for the order
+	keys  []string
+	disks []string
 }
 
 const (
@@ -24,8 +33,9 @@ const (
 	minHistory = 5    // days
 	sameTime   = 10.0 // minutes: a job that starts at a fixed time reaches the disk within this
 	waitMax    = 20 * 3600
-	maxJobs    = 20 // every pair is tried: 20 take a fraction of a second, 60 would take many
+	maxJobs    = 12 // every pair is tried: 12 take a fraction of a second, 60 would take many
 	minSaved   = 3  // wake-ups in the period, over all disks together
+	maxAdvice  = 10 // the page shows the first ones that were not hidden
 )
 
 type useEvent struct {
@@ -88,11 +98,12 @@ func dailyJobs(evs []useEvent, days float64, loc *time.Location) (out []daily) {
 
 func clock(min float64) string { return fmt.Sprintf("%02d:%02d", int(min)/60, int(min)%60) }
 
-func times(n float64) string {
-	if r := int(n + 0.5); r > 1 {
-		return fmt.Sprintf("%d times", r)
+// count puts a rounded number before a word: "1 day", "9 days".
+func count(n float64, what string) string {
+	if n = math.Round(n); n != 1 {
+		what += "s"
 	}
-	return "once"
+	return fmt.Sprintf("%.0f %s", n, what)
 }
 
 func list(s []string) string {
@@ -111,8 +122,10 @@ type use struct {
 // replay counts how often the disks have to wake for these uses: whenever one begins after the spin-down delay of the
 // one before has passed. Comparing two replays tells what a change would have done on every disk, not just on one.
 func replay(us []use, delay map[string]float64) map[string]int {
-	us = append([]use(nil), us...)
-	sort.SliceStable(us, func(i, j int) bool { return us[i].a < us[j].a })
+	if by := func(x, y use) int { return cmp.Compare(x.a, y.a) }; !slices.IsSortedFunc(us, by) {
+		us = slices.Clone(us)
+		slices.SortStableFunc(us, by)
+	}
 	n, until := map[string]int{}, map[string]float64{}
 	for _, u := range us {
 		if end, ok := until[u.disk]; !ok || u.a > end {
@@ -282,8 +295,41 @@ func move(us []use, r run, by float64) []use {
 	return us
 }
 
+// regular: it still runs, and may be moved. What a container does at about the same time of day can be somebody who
+// watches a film every evening, so there it has to be as exact as a clock.
+func (j *job) regular(now float64, loc *time.Location) bool {
+	typ, _, _ := strings.Cut(j.key, ":")
+	if !nameable(j.key) || now-j.runs[len(j.runs)-1].at >= 4*86400 {
+		return false
+	}
+	if typ != "container" {
+		return true
+	}
+	var off []float64
+	for _, r := range j.runs {
+		off = append(off, apart(minuteOf(r.at, loc), j.at))
+	}
+	slices.Sort(off)
+	mid, n := off[len(off)/2], 0
+	for _, x := range off {
+		if math.Abs(x-mid) <= 3 {
+			n++
+		}
+	}
+	return len(off) >= 5 && 5*n >= 4*len(off)
+}
+
+// sure: the replay was wrong by at most half of what it promises. off is by how many wake-ups it misses what happened.
+func sure(saved int, disks []string, off map[string]float64) bool {
+	sum := 0.0
+	for _, d := range disks {
+		sum += off[d]
+	}
+	return saved >= minSaved && float64(saved) >= 2*sum
+}
+
 // together: jobs with disks in common that would wake them less often if they started at the same time.
-func together(us []use, jobs []job, delay map[string]float64, weeks float64) (a *Advice, used map[string]bool) {
+func together(us []use, jobs []job, delay, off map[string]float64, days float64) (a *Advice) {
 	base := total(us, delay)
 	for _, to := range jobs {
 		cur, n, moved := us, base, []job{}
@@ -306,23 +352,28 @@ func together(us []use, jobs []job, delay map[string]float64, weeks float64) (a 
 				cur, n, moved = next, c, append(moved, j)
 			}
 		}
-		saves := float64(base-n) / weeks
-		if len(moved) == 0 || a != nil && saves <= a.Saves {
+		keys, disks := []string{to.key}, slices.Clone(to.disks)
+		for _, j := range moved {
+			keys, disks = append(keys, j.key), append(disks, j.disks...)
+		}
+		slices.Sort(disks)
+		disks = slices.Compact(disks)
+		saves := float64(base-n) * 7 / days
+		if len(moved) == 0 || a != nil && saves <= a.Saves || !sure(base-n, disks, off) {
 			continue
 		}
-		used = map[string]bool{to.key: true}
 		var parts, names []string
 		for _, j := range moved {
-			used[j.key] = true
 			names = append(names, groupLabel(j.key))
 			parts = append(parts, fmt.Sprintf("%s starts at about %s and uses %s", groupLabel(j.key), clock(j.at), list(j.disks)))
 		}
 		parts = append(parts, fmt.Sprintf("%s starts at about %s and uses %s", groupLabel(to.key), clock(to.at), list(to.disks)))
-		a = &Advice{ID: "together:" + to.key + ":" + strings.Join(names, ","), Saves: saves,
-			Text: fmt.Sprintf("%s. All started at about %s, the disks would wake about %s less a week.", list(parts), clock(to.at), times(saves)),
-			How:  fmt.Sprintf("Change the time of %s to that of %s, where it is set.", list(names), groupLabel(to.key))}
+		a = &Advice{ID: "together:" + to.key + ":" + strings.Join(names, ","), Kind: "together", Saves: saves, Days: days, score: saves, keys: keys, disks: disks,
+			Text: fmt.Sprintf("%s. All started at about %s, there would have been about %d fewer wake-ups in the last %s.", list(parts), clock(to.at), base-n, count(days, "day")),
+			How:  fmt.Sprintf("Change the time of %s to that of %s, where it is set.", list(names), groupLabel(to.key)),
+			Lose: "They then run at the same time. Check first that none needs another to be finished, and that none stops another, as a backup that stops containers does."}
 	}
-	return a, used
+	return a
 }
 
 // onlyRuns: the script does not also run at other times. A line in it would hold up those runs too, and could let two
@@ -391,7 +442,7 @@ func awakeWithout(us []use, r run, key string, disks []string, delay map[string]
 func ownScripts(wakes []Wake, cron []cronJob) map[string]bool {
 	own := map[string]bool{}
 	note := func(cmd string) {
-		cmd = strings.NewReplacer(`"`, "", `'`, "").Replace(cmd)
+		cmd = unquote.Replace(cmd)
 		if strings.Contains(cmd, "/boot/config/plugins/user.scripts/scripts/") || strings.Contains(cmd, "/tmp/user.scripts/") || strings.Contains(cmd, "/mnt/") || strings.Contains(cmd, "/boot/") {
 			j := scriptKey(cmd)
 			own[j] = own[j] || strings.HasPrefix(j, "script:")
@@ -401,7 +452,7 @@ func ownScripts(wakes []Wake, cron []cronJob) map[string]bool {
 		note(cron[i].cmd)
 	}
 	for i := range wakes {
-		for _, p := range causeOf(wakes[i]).chain {
+		for _, p := range wakes[i].chain {
 			note(p)
 		}
 	}
@@ -409,10 +460,10 @@ func ownScripts(wakes []Wake, cron []cronJob) map[string]bool {
 }
 
 // canWait: a script that could have waited until something else had woken all the disks it needs.
-func canWait(us []use, jobs []job, own, skip map[string]bool, delay map[string]float64, weeks, now float64) (a *Advice) {
+func canWait(us []use, jobs []job, own map[string]bool, skip []string, delay, off map[string]float64, days, now float64) (a *Advice) {
 	base := total(us, delay)
 	for _, j := range jobs {
-		if skip[j.key] || !own[j.key] || len(j.disks) == 0 || !onlyRuns(us, j) {
+		if contains(skip, j.key) || !own[j.key] || len(j.disks) == 0 || !onlyRuns(us, j) {
 			continue
 		}
 		cur, found, runs := us, 0, 0
@@ -431,80 +482,16 @@ func canWait(us []use, jobs []job, own, skip map[string]bool, delay map[string]f
 			cur = move(cur, r, t-r.at)
 		}
 		saved := base - total(cur, delay)
-		if saves := float64(saved) / weeks; saved >= minSaved && 2*found >= runs && (a == nil || saves > a.Saves) {
+		if saves := float64(saved) * 7 / days; sure(saved, j.disks, off) && 2*found >= runs && (a == nil || saves > a.Saves) {
 			it := "it awake"
 			if len(j.disks) > 1 {
 				it = "them all awake at the same time"
 			}
-			a = &Advice{ID: "wait:" + j.key, Saves: saves,
-				Text: fmt.Sprintf("%s runs at about %s and uses %s. On %d of %d days within 20 hours something else had %s. Waiting for that, the disks would wake about %s less a week.", groupLabel(j.key), clock(j.at), list(j.disks), found, runs, it, times(saves)),
-				How:  "If it is not urgent, put this line at the start of the script: spinuptracer wait " + strings.Join(j.disks, " ") + " --max 20h"}
+			a = &Advice{ID: "wait:" + j.key, Kind: "wait", Saves: saves, Days: days, score: saves, keys: []string{j.key}, disks: j.disks,
+				Text: fmt.Sprintf("%s runs at about %s and uses %s. On %d of %d days within 20 hours something else had %s. Waiting for that, there would have been about %d fewer wake-ups in the last %s.", groupLabel(j.key), clock(j.at), list(j.disks), found, runs, it, saved, count(days, "day")),
+				How:  "If it is not urgent, add this as the second line of the script, below #!/bin/bash: spinuptracer wait " + strings.Join(j.disks, " ") + " --max 20h",
+				Lose: "It can run up to 20 hours later, also when you start it by hand."}
 		}
-	}
-	return a
-}
-
-// longerDelay works out what a longer spin-down delay would have done: a sleep shorter than the extra time would not
-// have happened, and every other one would have begun that much later.
-func longerDelay(disk string, segs []Segment, delay, weeks float64) (a *Advice) {
-	prevSaved, prevCost := 0.0, 0.0
-	for _, d := range []float64{45, 60, 120, 180} {
-		more, saved, cost, sleeps := d*60-delay, 0.0, 0.0, 0.0
-		if more < 600 {
-			continue
-		}
-		for i, s := range segs {
-			if s.State != "asleep" || i == 0 || segs[i-1].State != "awake" || i+1 == len(segs) || segs[i+1].State != "awake" {
-				continue
-			}
-			if p := segs[i-1]; i > 1 && p.T1-p.T0 < delay-120 { // put to sleep by hand: the delay has no say in that
-				continue
-			}
-			sleeps++
-			if l := s.T1 - s.T0; l < more {
-				saved++
-				cost += l
-			} else {
-				cost += more
-			}
-		}
-		// Worth it: a fifth of the wake-ups gone, and each one, compared with the next shorter delay, for at most an
-		// hour more awake.
-		if saved < 4 || saved < sleeps/5 || saved <= prevSaved || cost-prevCost > (saved-prevSaved)*3600 {
-			continue
-		}
-		prevSaved, prevCost = saved, cost
-		a = &Advice{ID: fmt.Sprintf("delay:%s:%.0f", disk, d), Saves: saved / weeks,
-			Text: fmt.Sprintf("%s often wakes soon after it fell asleep. With a spin-down delay of %.0f instead of %.0f minutes it would wake about %s less a week, and be awake about %.0f hours longer.", disk, d, delay/60, times(saved/weeks), cost/3600/weeks),
-			How:  fmt.Sprintf("Main, click %s, Spin down delay.", disk)}
-	}
-	return a
-}
-
-// smallWrites: a program whose writes to a data disk keep waking the parity disk.
-func smallWrites(parity string, wakes []Wake, weeks, now float64) (a *Advice) {
-	n, last := map[string]float64{}, map[string]*Wake{}
-	for i := range wakes {
-		if w := &wakes[i]; w.Disk == parity && causeOf(*w).kind != "no-io" { // a guess: nothing was seen being written
-			n[w.group]++
-			last[w.group] = w
-		}
-	}
-	for k, c := range n {
-		// The mover has to write to the array, a command run over ssh has no settings, and what stopped days ago is over.
-		if c < 4 || strings.HasPrefix(k, "ssh:") || now-last[k].T > 4*86400 || k == "" || !isProgram(k) || strings.Contains(k, "mover") || a != nil && (c/weeks < a.Saves || c/weeks == a.Saves && k > a.ID) {
-			continue
-		}
-		var at Attribution
-		how := "If you have an SSD pool, make it the primary storage of the share it writes to; the mover then takes the files to the array."
-		if json.Unmarshal(last[k].Attribution, &at) == nil && len(at.Dirtiers) > 0 && at.Dirtiers[0].Via == "direct" {
-			how = "It writes to /mnt/disk... directly. Written to an SSD pool first, the files could go to the array together."
-		}
-		a = &Advice{ID: k, Saves: c / weeks, How: how,
-			Text: fmt.Sprintf("%s wrote to the array and woke %s by that about %s a week.", groupLabel(k), parity, times(c/weeks))}
-	}
-	if a != nil {
-		a.ID = "writes:" + a.ID
 	}
 	return a
 }
@@ -513,6 +500,7 @@ func smallWrites(parity string, wakes []Wake, weeks, now float64) (a *Advice) {
 // awake already, and so days on which that was recorded.
 type AdviceList struct {
 	Advice []Advice `json:"advice"`
+	Note   string   `json:"note,omitempty"` // why there are none, or not more
 	Days   float64  `json:"recorded_days"`
 	Need   int      `json:"needed_days"`
 	Fixed  []Fixed  `json:"fixed"`
@@ -605,116 +593,218 @@ func (m *Monitor) Advise() AdviceList {
 	return m.advice
 }
 
-// advise returns the suggestions that would have saved most, at most three.
-func (m *Monitor) advise() AdviceList {
+// history is what the suggestions are worked out from: a copy, so that nothing has to wait meanwhile.
+type history struct {
+	now, from float64 // from: when the uses recorded begin, or two weeks ago
+	loc       *time.Location
+	disks     []*diskHistory
+	pool      bool    // there is an SSD pool
+	method    string  // see useBook.writeMethod
+	def       float64 // the default spin-down delay; 0 = never, or not known
+	trs       []Transition
+	wakes     []Wake
+	cron      []cronJob
+}
+
+type diskHistory struct {
+	name, typ string
+	known     bool // the delay is
+	own       bool // it is not the default
+	delay     float64
+	since     float64 // when it was changed
+	asleep    bool
+	spans     map[string][]span // by program
+	apps      map[string]appUse
+	moved     *BusyLog // nil = nothing known
+
+	from  float64 // since when the uses, the amounts moved and the delay are all known
+	awake []cut   // from then on, without pauses and notes
+}
+
+func (h *history) days(from float64) float64 { return (h.now - from) / 86400 }
+
+func (m *Monitor) history() *history {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	now := m.clock()
 	m.readDelaysLocked(now)
 	from := now - adviceDays*86400
-	var wakes []Wake
+	h := &history{now: now, from: max(from, m.uses.from), loc: m.loc, pool: len(m.pool.devs) > 0, method: m.uses.writeMethod,
+		def: float64(m.uses.defDelay), trs: slices.Clone(m.transitions)}
 	for i := range m.wakes {
 		if w := &m.wakes[i]; w.T >= from && !w.Expected && len(w.Attribution) > 0 {
 			w.groupLocked()
-			wakes = append(wakes, *w)
+			h.wakes = append(h.wakes, *w)
 		}
 	}
-	trs := append([]Transition(nil), m.transitions...)
-	since := max(from, m.uses.from)
-	delay, never := map[string]float64{}, map[string]bool{}
-	var us []use
-	var data, parity []string
 	for _, n := range m.order {
-		d := m.disks[n]
-		if d.typ == "Parity" {
-			parity = append(parity, n)
-		} else {
-			data = append(data, n)
+		x := m.disks[n]
+		d := &diskHistory{name: n, typ: x.typ, known: x.delayKnown, own: x.ownDelay, delay: float64(x.delay), since: float64(m.delays[n][1]),
+			asleep: x.state == "asleep", spans: map[string][]span{}, apps: map[string]appUse{}, from: now}
+		for k, s := range m.uses.spans[n] {
+			i := 0
+			for i < len(s) && float64(s[i][1]) < h.from {
+				i++
+			}
+			if i < len(s) {
+				d.spans[k] = slices.Clone(s[i:])
+			}
+			if b := m.uses.about[k]; b != nil && b.App[n].Last > 0 {
+				d.apps[k] = b.App[n]
+			}
 		}
-		if never[n] = !d.delayKnown || d.delay == 0; never[n] {
+		if l := m.moved[n]; l != nil {
+			d.moved = &BusyLog{l.From, slices.Clone(l.Pct)}
+			d.from = min(now, max(h.from, d.since, float64(l.From*busyStep)))
+			d.awake = awakePieces(m.transitions, m.notes, n, d.from, now, false)
+		}
+		h.disks = append(h.disks, d)
+	}
+	return h
+}
+
+// nameable tells which programs a suggestion may be about: those whose settings the user can change. The mover has to
+// write to the array, and these three plugins are the web interface of Unraid itself.
+func nameable(key string) bool {
+	switch key {
+	case "plugin:dynamix", "plugin:dynamix.docker.manager", "plugin:dynamix.vm.manager":
+		return false
+	}
+	typ, name, _ := strings.Cut(key, ":")
+	return contains([]string{"container", "plugin", "script", "cron"}, typ) && !strings.Contains(name, "mover")
+}
+
+// jobs returns the suggestions about programs that run at a fixed time, without those in skip.
+func (h *history) jobs(skip []string) (out []Advice) {
+	since := h.from
+	for _, d := range h.disks {
+		since = max(since, d.since) // a replay goes by one delay
+	}
+	days := h.days(since)
+	if days < minHistory {
+		return nil
+	}
+	delay, off := map[string]float64{}, map[string]float64{}
+	var us, ok []use
+	for _, d := range h.disks {
+		if !d.known || d.delay == 0 {
 			continue
 		}
-		delay[n] = float64(d.delay)
-		for k, s := range m.uses.spans[n] {
+		delay[d.name] = d.delay
+		for k, s := range d.spans {
 			for _, v := range s {
 				if float64(v[1]) >= since {
-					us = append(us, use{n, k, float64(v[0]), float64(v[1])})
+					us = append(us, use{d.name, k, float64(v[0]), float64(v[1])})
 				}
 			}
 		}
 	}
-	loc := m.loc
-	m.mu.Unlock()
-
-	out := AdviceList{Advice: []Advice{}, Days: max(0, now-since) / 86400, Need: minHistory, Fixed: []Fixed{}}
-	cron := parseCrontab(m.o.CronLines())
-	if len(wakes) > 0 {
-		out.Fixed = fixedJobs(wakes, cron, (now-wakes[0].T)/86400, loc)
+	slices.SortFunc(us, func(x, y use) int {
+		return cmp.Or(cmp.Compare(x.a, y.a), cmp.Compare(x.disk, y.disk), cmp.Compare(x.key, y.key))
+	})
+	// Where the replay does not come out near what really happened (disks put to sleep by hand, tracing paused),
+	// it cannot tell what a change would do either.
+	got := replay(us, delay)
+	fits := map[string]bool{}
+	for d := range delay {
+		real := 0
+		for _, tr := range h.trs {
+			if tr.Disk == d && tr.To == "awake" && !tr.Base && tr.T >= since {
+				real++
+			}
+		}
+		off[d] = math.Abs(float64(got[d] - real))
+		fits[d] = off[d] <= max(2, float64(real)/4)
 	}
-	add := func(a *Advice) {
-		if a != nil {
-			out.Advice = append(out.Advice, *a)
-		}
-	}
-	if out.Days >= minHistory {
-		// Where the replay does not come out near what really happened (disks put to sleep by hand, tracing paused),
-		// it cannot tell what a change would do either.
-		var ok []use
-		got := replay(us, delay)
-		fits := map[string]bool{}
-		for d := range delay {
-			real := 0
-			for _, tr := range trs {
-				if tr.Disk == d && tr.To == "awake" && !tr.Base && tr.T >= since {
-					real++
-				}
-			}
-			fits[d] = math.Abs(float64(got[d]-real)) <= max(2, float64(real)/4)
-		}
-		for _, u := range us {
-			if fits[u.disk] {
-				ok = append(ok, u)
-			}
-		}
-		sort.Slice(ok, func(i, j int) bool {
-			if ok[i].a != ok[j].a {
-				return ok[i].a < ok[j].a
-			}
-			return ok[i].disk+ok[i].key < ok[j].disk+ok[j].key
-		})
-		// A job that uses a disk which is left out is left out too: what is known of it is not all.
-		var jobs []job
-		ok, found := findJobs(ok, delay, out.Days, loc)
-	next:
-		for _, j := range found {
-			for _, u := range us {
-				if u.key == j.key && !fits[u.disk] {
-					continue next
-				}
-			}
-			jobs = append(jobs, j)
-		}
-		sort.SliceStable(jobs, func(i, j int) bool { return len(jobs[i].runs) > len(jobs[j].runs) })
-		jobs = jobs[:min(len(jobs), maxJobs)]
-		sort.SliceStable(jobs, func(i, j int) bool { return jobs[i].at < jobs[j].at })
-		weeks := out.Days / 7
-		a, used := together(ok, jobs, delay, weeks)
-		add(a)
-		add(canWait(ok, jobs, ownScripts(wakes, cron), used, delay, weeks, now))
-	}
-	if len(wakes) > 0 && now-wakes[0].T >= minHistory*86400 {
-		weeks := (now - wakes[0].T) / 86400 / 7
-		for _, n := range parity { // follows the data disks
-			if !never[n] {
-				add(smallWrites(n, wakes, weeks, now))
-			}
-		}
-		for _, n := range data {
-			if !never[n] {
-				add(longerDelay(n, segments(trs, n, wakes[0].T, now), delay[n], weeks))
-			}
+	for _, u := range us {
+		if fits[u.disk] {
+			ok = append(ok, u)
 		}
 	}
-	sort.SliceStable(out.Advice, func(i, j int) bool { return out.Advice[i].Saves > out.Advice[j].Saves })
-	out.Advice = out.Advice[:min(len(out.Advice), 3)]
+	// A job that uses a disk which is left out is left out too: what is known of it is not all.
+	bad := map[string]bool{}
+	for _, u := range us {
+		bad[u.key] = bad[u.key] || !fits[u.disk]
+	}
+	ok, jobs := findJobs(ok, delay, days, h.loc)
+	jobs = slices.DeleteFunc(jobs, func(j job) bool { return bad[j.key] || contains(skip, j.key) || !j.regular(h.now, h.loc) })
+	sort.SliceStable(jobs, func(i, j int) bool { return len(jobs[i].runs) > len(jobs[j].runs) })
+	jobs = jobs[:min(len(jobs), maxJobs)]
+	sort.SliceStable(jobs, func(i, j int) bool { return jobs[i].at < jobs[j].at })
+	var used []string
+	if a := together(ok, jobs, delay, off, days); a != nil {
+		out, used = append(out, *a), a.keys
+	}
+	if a := canWait(ok, jobs, ownScripts(h.wakes, h.cron), used, delay, off, days, h.now); a != nil {
+		out = append(out, *a)
+	}
 	return out
+}
+
+// advise returns the suggestions that would have saved most.
+func (m *Monitor) advise() AdviceList {
+	h := m.history()
+	h.cron = parseCrontab(m.o.CronLines())
+	out := AdviceList{Advice: []Advice{}, Days: max(0, h.days(h.from)), Need: minHistory, Fixed: []Fixed{}}
+	if len(h.wakes) > 0 {
+		out.Fixed = fixedJobs(h.wakes, h.cron, h.days(h.wakes[0].T), h.loc)
+	}
+	as := h.files()
+	as = append(as, h.idle(as)...)
+	as = append(as, h.never()...)
+	var keys, disks []string
+	for _, a := range as {
+		keys = append(keys, a.keys...)
+	}
+	as = append(as, h.jobs(keys)...)
+	for _, a := range as {
+		disks = append(disks, a.disks...)
+	}
+	as = append(as, h.longerDelays(disks)...)
+	rank := map[string]int{"files": 0, "never": 1, "delay": 3}
+	slices.SortStableFunc(as, func(a, b Advice) int {
+		ra, ok := rank[a.Kind]
+		if !ok {
+			ra = 2
+		}
+		rb, ok := rank[b.Kind]
+		if !ok {
+			rb = 2
+		}
+		return cmp.Or(ra-rb, cmp.Compare(b.score, a.score), cmp.Compare(a.ID, b.ID))
+	})
+	out.Advice = append(out.Advice, as[:min(len(as), maxAdvice)]...)
+	out.Note = h.note(len(as) == 0)
+	return out
+}
+
+// note says why there are no suggestions, or perhaps not all.
+func (h *history) note(none bool) string {
+	array, never, moved := 0, 0, 0.0
+	for _, d := range h.disks {
+		if d.typ == "Parity" || d.typ == "Data" {
+			if array++; d.known && d.delay == 0 {
+				never++
+			}
+		}
+		if d.moved != nil {
+			moved = max(moved, h.days(float64(d.moved.From*busyStep)))
+		}
+	}
+	uses := h.days(h.from)
+	switch {
+	case none && array > 0 && never == array:
+		return "All disks are set to never spin down, so nothing can be suggested."
+	case moved < minIdle || uses < minHistory:
+		so := "there is less than one so far"
+		if n := math.Floor(min(moved, uses)); n == 1 {
+			so = "there is 1 so far"
+		} else if n > 1 {
+			so = fmt.Sprintf("there are %.0f so far", n)
+		}
+		return fmt.Sprintf("Most suggestions need %d to %d days of records; %s.", minIdle, minHistory, so)
+	case none:
+		return "Nothing to suggest. Top causes shows what kept the disks awake."
+	}
+	return ""
 }

@@ -217,6 +217,7 @@ func (m *Monitor) finalizeLocked(id int) {
 	if b, err := json.Marshal(at); err == nil {
 		w.Attribution = b
 	}
+	w.groupLocked()
 }
 
 // attribute builds the record for a wake observed at flip. Nothing before floor (the moment the disk was seen

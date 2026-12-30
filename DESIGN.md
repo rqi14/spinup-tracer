@@ -115,15 +115,44 @@ kernel write-back) the process that dirtied the disk.
   access, but one that repeats an access of the last half second is skipped: no allocation, 20 ns in the benchmark. Kept for 90 days in `state.json` (`uses`, `uses_from`).
 - Pause only switches tracing off (`tracing_on=0`); it always expires by itself (max 720 min). State sampling continues.
 
-## Suggestions (`internal/monitor/advice.go`, experimental)
+## Suggestions (`internal/monitor/advice.go`, `idle.go`, `trade.go`, experimental)
 
-- Only pointed out, never applied: the plugin does not change the settings or files of others.
-- A job is a program whose uses begin within the same 10 minutes of the day on at least 3 days, more than chance explains (Poisson, below 2 % after the correction for trying every window).
-- The list of jobs matches wake-ups with the crontabs of the host (`cron.go`): cron runs `/bin/sh -c <command>`, which is among the recorded parents, so the command can be compared as it is; failing that, the script or plugin and the time must match one schedule only. Schedules that never woke a disk are not shown, nor are command lines, which can hold passwords. What no schedule explains (containers have their own) goes through the same test as above, on the wake-ups alone. Those are older than the recorded uses, so it needs no waiting, but it cannot name disks that were awake already; that is why it gives no advice.
+- Only pointed out, never applied: the plugin does not change the settings or files of others. Wrong advice is worse than none, so what is not known means silence, never zero.
+- Nothing runs in the background: they are worked out from a copy of the history when the page or the command line asks, at most every 10 minutes. Up to ten are returned, as the page shows the first three that were not hidden. Order: `files`, `never`, then by hours of sleep per week plus half an hour per wake-up saved, `delay` last.
+- What is recorded for them, besides uses and wake-ups:
+  - `moved`: how much each disk read and wrote per 5 minutes, one byte (four steps per doubling), from `/sys/class/block/<dev>/stat`, whoever did it and also while it sleeps. One read per disk every 5 minutes, 30 days, about 12 KB per disk. Only 5 minutes watched from beginning to end count. It never makes the state file due for saving, so a crash can lose some.
+  - `delays`: the spin-down delay of each disk and since when, as a history under two delays cannot be compared.
+  - `about.app`: per program and disk, the share and the first and last time it was seen using `appdata`, `system` or `domains` on that disk itself. Paths are only looked up around a wake-up, and for all disks in the first 20 seconds of every 10 minutes: a disk that never sleeps would never get one. File systems without file events (ZFS) give no path, so this kind can miss something and never says that all is well.
+- The window of a disk begins at the latest of 14 days ago, the first recorded use, its last delay change and the first `moved` value. Pauses and notes are cut out.
+- Named are only containers, plugins, scripts and cron jobs, without the mover and Unraid's own three plugins; VMs only for their files.
+
+**`idle`: kept awake for next to nothing**, per disk:
+
+1. The time in which one program alone held the disk (`holdTimes`). The kernel counts as another user here: a program is not to blame for a disk that `docker.img` or ZFS keeps awake anyway.
+2. Nothing is said when more than an hour and a tenth of the awake time has no recorded reason.
+3. Every 5 minutes with 2 MB or more, or an unknown amount, are cut out, with one delay after them.
+4. A program is considered if on most days it never left the disk alone for longer than 3 h 15 min (people sleep, programs do not), if a schedule of the server starts it more than once a day, or if the disk is parity and there is an SSD pool: every use of parity is a write, and a pool helps whoever is behind it.
+5. When each of several programs would keep the disk awake without the others, the smallest set of up to four that explains 90 % is named as one suggestion, else nobody.
+6. The saving is a lower bound: per day, the hours left minus one delay for a daily visit. Wake-ups count the pieces that fill a whole awake period, minus those that joined two periods: without a poller a disk can wake more often. It must come from at least 3 days, none of them above half, be spread over the time, go on in the last two days, and be 3 hours in total and per week.
+
+With turbo write (`md_write_method` = 1) every write reads all data disks, so the uses of parity are added to those of each data disk. If the setting is not known, or parity has the longer delay (its uses are joined over that), data disks are left out.
+
+**`files`**: containers and VMs that have such files on a disk (seen over 2 days or more, last within a week) and use it day and night are taken as one program and go through steps 1 to 3 and 6. The card names them all and promises no hours, because they may use other files there too.
+
+**`never`**: array disks with their own setting "never", while the default is not and another array disk slept. The hours come from `moved` alone: every stretch without a single byte, minus one delay.
+
+**`together`, `wait`**: a job is a program whose uses begin within the same 10 minutes of the day on at least 3 days, more than chance explains (Poisson, below 2 % after the correction for trying every window). A container also needs 5 runs, most of them within 3 minutes: somebody who watches a film every evening is no job.
+
 - The disks of a job are the ones it was recorded to use in at least half of its runs, not the ones it woke: a disk that was awake already wakes for nobody, but would have to be awake if the job ran at another time.
-- What a change saves is a replay: the recorded uses with the job moved, counting a wake-up whenever a disk is used after its spin-down delay has passed, over all disks. For `wait` the job moves to the first moment at which other programs hold all its disks awake, or by 20 hours. The test `TestAdviceComesTrue` checks the numbers against a second, separate model with a clock.
-- A disk is left out when the replay without a change does not come near the wake-ups that were really seen.
-- Nothing runs in the background: it is worked out when the page or the command line asks, at most every 10 minutes.
+- What a change saves is a replay: the recorded uses with the job moved, counting a wake-up whenever a disk is used after its spin-down delay has passed, over all disks. For `wait` the job moves to the first moment at which other programs hold all its disks awake, or by 20 hours. A disk is left out when the replay without a change does not come near the wake-ups that were really seen, and the saving must be at least twice that difference.
+
+**`delay`** (`tradeDelay`): from the lengths of the recorded sleeps since the last change. At least a fifth of the wake-ups gone, for at most half an hour awake each, in both halves of the time, and at most half of the sleep lost.
+
+**The list of jobs** matches wake-ups with the crontabs of the host (`cron.go`): cron runs `/bin/sh -c <command>`, which is among the recorded parents, so the command can be compared as it is; failing that, the script or plugin and the time must match one schedule only. Schedules that never woke a disk are not shown, nor are command lines, which can hold passwords. What no schedule explains (containers have their own) goes through the same test as above, on the wake-ups alone. Those are older than the recorded uses, so it needs no waiting, but it cannot name disks that were awake already; that is why it gives no advice.
+
+**Tests.** `advice_scenarios_test.go` plays small servers to the daemon the way the trace and emhttp would, carries every suggestion out in a separate model and compares. `idle_test.go` checks the bounds on random histories, `TestAdviceComesTrue` the jobs against a model with a clock.
+
+Known limits: scans of 2 MB or more in 5 minutes count as real use; a slow stream (speech at 32 kbit/s) counts as next to nothing; turbo write switched on by a plugin may not show in `var.ini`; `together` and `wait` are counted apart and can overlap; all computers on the network are one program and are never named.
 
 ## Power
 
