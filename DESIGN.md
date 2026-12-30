@@ -188,7 +188,8 @@ unknown fields are preserved, so older state files keep loading (the page render
 ## Daemon and API
 
 `spinuptracerd` — Go, standard library only, `CGO_ENABLED=0 GOOS=linux GOARCH=amd64`. Runs as two processes (below), listens on the
-unix socket `/var/run/spinuptracer.sock` (0600), no TCP. The API is served by a ~100-line HTTP/1.0 handler
+unix socket `/var/run/spinuptracer.sock` (0600), no TCP by default. With `API=enable` the helper opens one port and hands it to the worker, which has no
+network of its own; there only `GET /api/summary` is answered, with the key (`httpd.ServeKeyed`, 8 connections at a time). The API is served by a ~100-line HTTP/1.0 handler
 (`internal/httpd`) instead of `net/http`, and docker names are fetched with a raw request: dropping `net/http` and
 `regexp` took the stripped binary from 7.6 MB to 3.7 MB.
 

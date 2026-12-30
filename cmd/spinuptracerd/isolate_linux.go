@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"runtime"
@@ -17,10 +18,11 @@ const workerID = 62619
 const (
 	prSetNoNewPrivs = 38
 	helperFD        = 3 // the first of exec's extra files
+	apiFD           = 4 // the second, see openAPI
 )
 
-// startWorker runs this program again as the worker, with one end of a socket pair.
-func startWorker() (*exec.Cmd, *os.File, error) {
+// startWorker runs this program again as the worker, with one end of a socket pair and the port for dashboards (or nil).
+func startWorker(api *os.File) (*exec.Cmd, *os.File, error) {
 	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
 	if err != nil {
 		return nil, nil, err
@@ -46,6 +48,9 @@ func startWorker() (*exec.Cmd, *os.File, error) {
 		cmd.Args[0] = "spinuptracerd"
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		cmd.ExtraFiles = []*os.File{theirs}
+		if api != nil {
+			cmd.ExtraFiles = append(cmd.ExtraFiles, api)
+		}
 		cmd.Env, cmd.Dir = env, "/"
 		cmd.SysProcAttr = &syscall.SysProcAttr{Cloneflags: flags}
 		if err = cmd.Start(); err == nil {
@@ -59,6 +64,13 @@ func startWorker() (*exec.Cmd, *os.File, error) {
 func helperConn() *os.File {
 	syscall.CloseOnExec(helperFD)
 	return os.NewFile(helperFD, "helper")
+}
+
+// apiListener takes over the port that the helper opened: the worker has no network to open one in.
+func apiListener() (net.Listener, error) {
+	f := os.NewFile(apiFD, "api")
+	defer f.Close()
+	return net.FileListener(f) // a copy, closed on exec
 }
 
 // ownMounts gives the worker a view of the file system of its own, without the disks, and starts it again in it. It

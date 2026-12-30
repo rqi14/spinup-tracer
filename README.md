@@ -137,8 +137,9 @@ Settings are on the page and saved to `/boot/config/plugins/spinuptracer/spinupt
 | `DASHBOARD` | `enable` or `disable`: show the dashboard tile. Takes effect when the dashboard is reloaded. |
 | `DASHBOARD_HOURS` | How far back the timeline on the dashboard goes: `24` (default), `72`, `168` or `720`. |
 | `DASHBOARD_SHADE` | `enable` (default) or `disable`: on the dashboard, make awake time fainter the less the disk was used. The page has its own switch above the timeline. |
+| `API`, `API_PORT`, `API_KEY` | Experimental: `enable` opens a port (8479) for [other dashboards](#homepage-and-other-dashboards-experimental). Off by default. |
 
-The state file is written hourly, and only if something changed. The daemon listens on a unix socket (`/var/run/spinuptracer.sock`, mode 0600) and has no TCP port; the web UI reaches it through a PHP relay that uses Unraid's login and CSRF protection.
+The state file is written hourly, and only if something changed. The daemon listens on a unix socket (`/var/run/spinuptracer.sock`, mode 0600) and has no TCP port unless you switch on the API for other dashboards; the web UI reaches it through a PHP relay that uses Unraid's login and CSRF protection.
 
 ### If something does not work
 
@@ -195,6 +196,7 @@ The same data is available from the daemon's unix socket (`/var/run/spinuptracer
 | `GET /api/wakes` | `disk`, `since` (unix seconds, or `90m`, `24h`, `7d`), `limit` 1..500 (100), `verbose` 0/1, `format` | Newest first. JSON carries the full attribution; text is one line per wake-up and `verbose=1` adds the evidence. |
 | `GET /api/wakes/<id>` | `verbose`, `format` | One wake-up. |
 | `GET /api/timeline` | `hours` 1..720 (24), `disk`, `format` | Per disk: segments `{t0,t1,state}` with state `awake`, `asleep` or `unknown` (time the daemon was not running is never guessed; only a restart of up to 15 seconds with the same state before and after is not shown as a gap), the wake-ups in the window (`who` = the program and its container or script, `summary` = the whole sentence), and for array disks `busy` `{from,step,pct}`: the percentage of the awake time with reads or writes per 5 minutes (`-1` = asleep or not known). `slept_s` and `seen_s` are the seconds asleep and the seconds observed; `usual` is the share of the time asleep in the 7 days before the window (as long as the window if that is longer), left out when less than 90 % of that time was observed. |
+| `GET /api/summary` | `hours` 1..720 (24) | Experimental. The numbers for [other dashboards](#homepage-and-other-dashboards-experimental). |
 | `GET /api/holders` | `disk`, `hours` 1..720 (24) | Who kept one disk awake and when: `users` (`who`, `type`, `cmd` = command line of the process seen last, or of the script it belongs to; `runs` = what that script ran; `by` = what started it; `file` = file it used last, `spans` = first and last access of each period of use), the one that held it longest first. An access keeps the disk awake for `hold` seconds. Nothing is known before `from`; `never` = the disk is set to never spin down. |
 | `GET /api/stats` | `days` 1..90 (7), `format` | Per disk and day: minutes asleep and awake, asleep share, wake-ups, longest sleep. |
 | `GET /api/pool-io` | | SSD pool activity: bytes per second per device and per container or process. The first request starts the measurement (`ready` is false for a few seconds); it stops 10 seconds after the last request. |
@@ -203,6 +205,55 @@ The same data is available from the daemon's unix socket (`/var/run/spinuptracer
 
 Culprit kinds: `user-share` (a process reached the disk through a user share), `direct` (it used `/mnt/diskN` itself), `write-back` (a kernel thread flushed data that a user process had written earlier; the group is that process), `kernel` (only kernel threads were seen), `no-io` (no data I/O; the most unusual program started just before), `no-io/unknown`, `unattributed` (tracing was paused, or an old record).
 
+### Homepage and other dashboards (experimental)
+
+Switch on **API for other dashboards** in the settings; the port and a random key are shown there. It answers `GET /api/summary` with the key in the `X-API-Key` header, and nothing else: numbers, disk names and states, but no names of programs, files or users. The connection is not encrypted, so keep it inside your network.
+
+For [Homepage](https://gethomepage.dev), in `services.yaml`:
+
+```yaml
+- Unraid:
+    - Disk sleep:
+        icon: mdi-harddisk
+        widget:
+          type: customapi
+          url: http://<server>:8479/api/summary
+          refreshInterval: 60000
+          headers:
+            X-API-Key: <key>
+          mappings:
+            - field: asleep_pct
+              label: Asleep (24 h)
+              suffix: "%"
+            - field: usual_pct
+              label: Usual
+              suffix: "%"
+            - field: wakes
+              label: Wake-ups
+            - field: last_wake
+              label: Last wake-up
+              format: relativeDate
+```
+
+For one line per disk (`awake, slept 75%`), use this instead of `mappings` above:
+
+```yaml
+          display: dynamic-list
+          mappings:
+            items: disks
+            name: name
+            label: text
+```
+
+| Field | Meaning |
+|---|---|
+| `asleep_pct`, `usual_pct`, `change_pp` | Share of the last `hours` (24, or `?hours=` 1..720) that the disks slept, the same for the 7 days before, and the difference in percentage points. `null` when it is not known. |
+| `wakes`, `last_wake` | Wake-ups in that time, and when the latest was. |
+| `disks_asleep`, `disks_awake`, `disks_total` | Now. |
+| `disks` | Per disk: `name`, `state`, `asleep_pct`, `slept_h`, `wakes`, `text`. |
+
+The field names may still change while this is experimental.
+
 ## Security
 
 Reading the kernel's trace events needs root, but working on them does not. The plugin therefore runs as two processes:
@@ -210,7 +261,7 @@ Reading the kernel's trace events needs root, but working on them does not. The 
 - a small **helper** keeps root. It takes no text from users. It answers a fixed list of questions from the other process (the path of a file that is open, the docker container names, the address of an SSH login, the schedules, the SMB clients) and keeps the history file. There is no request to run a command or to read or write a file of the caller's choice; it only tells the inode number of a file below `/mnt`, and only if the kernel has it in memory. The history is only read and written in the data directory itself, which must not be a link.
 - the **worker** does everything else: it parses the trace events, attributes them and answers the page. It opens the trace files, then gives up root for good (own user id, no capabilities, `no_new_privs`, no network). The disks, pools, the flash drive, docker's data and the sockets of other services are not in its view of the system.
 
-If the worker cannot give up all of this on some system, the plugin still works and the page says so. The page is behind the login of the Unraid web UI; the plugin opens no network port.
+If the worker cannot give up all of this on some system, the plugin still works and the page says so. The page is behind the login of the Unraid web UI; the plugin opens no network port unless you switch on the API for other dashboards. That port answers `/api/summary` and nothing else, only with the key, and is served by the worker: the helper opens it and hands it over.
 
 ## Overhead
 

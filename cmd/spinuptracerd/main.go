@@ -7,6 +7,7 @@ import (
 	"log"
 	"maps"
 	"net"
+	"net/url"
 	"os"
 	"os/signal"
 	"runtime"
@@ -88,6 +89,12 @@ func workerMain() {
 			lag = d.Seconds()
 		}
 	}
+	var api net.Listener
+	if os.Getenv("ST_API_PORT") != "" {
+		if api, err = apiListener(); err != nil {
+			log.Printf("spinuptracer: the API for dashboards is off: %v", err)
+		}
+	}
 	sock := sockPath()
 	os.Remove(sock) // stale socket from an unclean exit
 	ln, err := net.Listen("unix", sock)
@@ -124,6 +131,7 @@ func workerMain() {
 		ProcIO:        hc.ProcIO,
 		CronLines:     hc.Cron,
 		Isolation:     isolation,
+		APIError:      os.Getenv("ST_API_ERROR"),
 	})
 	if err := mon.Discover(); err != nil {
 		log.Fatalf("spinuptracer: reading the disk list: %v", err)
@@ -136,6 +144,15 @@ func workerMain() {
 	corr.SetShare(mon.OnShare)
 	mon.SetHolding(corr.Holding)
 	go func() { log.Printf("spinuptracer: api stopped: %v", httpd.Serve(ln, mon.Serve)) }()
+	if api != nil {
+		// The numbers only: nothing on the network can read names of programs or files, or change anything.
+		go httpd.ServeKeyed(api, os.Getenv("ST_API_KEY"), func(method, p string, q url.Values) (int, string, []byte) {
+			if p != "/api/summary" {
+				p = "" // not found
+			}
+			return mon.Serve(method, p, q)
+		})
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()

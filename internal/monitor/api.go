@@ -80,6 +80,7 @@ func (m *Monitor) stateJSON() map[string]any {
 		"cpu_pct": cpuPct, "events_per_s": perSec, "lost_events": m.lost, "lost_at": m.lostAt, "rss_kb": rssKB(),
 		"isolation":     m.o.Isolation, // what could not be given up of root and the disks; "" = nothing is left
 		"history_error": hist,
+		"api_error":     m.o.APIError,
 		"now":           now, "uptime_s": int64(now - m.started), "paused": paused, "paused_until": pu,
 		"trace_ok": m.traceOK, "trace_lag_s": m.traceLag, "fuse_tracepoints": m.fuseTP,
 		"events": m.events, "disks": disks, "wakes_total": len(m.wakes), "cpu_s": cpuSeconds(),
@@ -175,7 +176,7 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, string, []byte) {
 	var want string
 	switch {
 	case p == "/api/state", p == "/api/wakes", strings.HasPrefix(p, "/api/wakes/"), p == "/api/stats", p == "/api/notes",
-		p == "/api/culprits", p == "/api/advice", p == "/api/timeline", p == "/api/holders", p == "/api/pool-io":
+		p == "/api/culprits", p == "/api/advice", p == "/api/timeline", p == "/api/summary", p == "/api/holders", p == "/api/pool-io":
 		want = "GET"
 	case p == "/api/pause", p == "/api/resume", p == "/api/note":
 		want = "POST"
@@ -321,6 +322,12 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, string, []byte) {
 			}
 			return b.String()
 		})
+	case p == "/api/summary":
+		hours, err := intParam(q, "hours", 24, 1, 720)
+		if err != nil {
+			return fail(400, "%v", err)
+		}
+		return reply(200, m.Summary(hours))
 	case p == "/api/timeline":
 		hours, err := intParam(q, "hours", 24, 1, 720)
 		if err != nil {
@@ -330,17 +337,11 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, string, []byte) {
 		if disk != "" && !m.knownDisk(disk) {
 			return fail(400, "unknown disk %q", disk)
 		}
-		m.mu.Lock()
-		names := append([]string(nil), m.order...)
+		var names []string
 		if disk != "" {
 			names = []string{disk}
 		}
-		trs := append([]Transition(nil), m.transitions...)
-		ws := append([]Wake(nil), m.wakes...)
-		now := m.clock()
-		busy := m.busyLocked(now)
-		m.mu.Unlock()
-		tl := Timeline(trs, ws, busy, names, now, hours)
+		tl := m.timeline(names, hours)
 		return out(tl, func() string { return m.textTimeline(tl) })
 	case p == "/api/holders":
 		hours, err := intParam(q, "hours", 24, 1, 720)

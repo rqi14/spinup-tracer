@@ -10,6 +10,9 @@ $st_data = $st_cfg['DATA_DIR'] ?? '';
 $st_dash = $st_cfg['DASHBOARD'] ?? 'enable';
 $st_dash_hours = $st_cfg['DASHBOARD_HOURS'] ?? '24';
 $st_dash_shade = $st_cfg['DASHBOARD_SHADE'] ?? 'enable';
+$st_api = $st_cfg['API'] ?? 'disable';
+$st_api_port = $st_cfg['API_PORT'] ?? '8479';
+$st_api_key = ($st_cfg['API_KEY'] ?? '') ?: bin2hex(random_bytes(16));   // saved with the form
 
 // The first data comes with the page, so that it opens complete instead of filling up piece by piece.
 // The cookie tells what this browser shows: hours of the timeline, view of the wake-up list, SSD section open, days of the top causes.
@@ -245,6 +248,20 @@ Where history is stored. Leave empty to use appdata/spinuptracer on the SSD pool
 <?=mk_option($st_dash_shade, "disable", "No")?>
 <?=mk_option($st_dash_shade, "enable", "Yes")?>
 </select></dd>
+<dt>API for other dashboards (experimental):</dt>
+<dd><select name="API" size="1" class="narrow">
+<?=mk_option($st_api, "disable", "No")?>
+<?=mk_option($st_api, "enable", "Yes")?>
+</select></dd>
+</dl>
+<blockquote class="inline_help">
+For Homepage and similar dashboards on your network. Opens the port below, which answers one read-only request, and only with the key: how much each disk slept, its state and its number of wake-ups. No names of programs or files. The connection is not encrypted, so do not forward the port to the internet. The README has the configuration for Homepage.
+</blockquote>
+<dl>
+<dt>API port:</dt>
+<dd><input type="number" name="API_PORT" class="narrow" min="1024" max="65535" required value="<?=htmlspecialchars($st_api_port, ENT_QUOTES)?>"></dd>
+<dt>API key:</dt>
+<dd><input type="text" name="API_KEY" class="wide" minlength="16" maxlength="128" pattern="[A-Za-z0-9_\-]+" required autocomplete="off" title="16 to 128 letters, digits, - or _" value="<?=htmlspecialchars($st_api_key, ENT_QUOTES)?>"></dd>
 <dt>&nbsp;</dt>
 <dd><span><input type="submit" name="#apply" value="Apply"><input type="button" value="Done" onclick="done()"></span></dd>
 </dl>
@@ -682,6 +699,7 @@ function render(s,w,t,c,tl){
     +mut('CPU '+(s.cpu_pct==null?'?':Number(s.cpu_pct).toFixed(1)+'% (60 s)')+', memory '+(s.rss_kb>0?Math.round(s.rss_kb/1024)+' MB':'?'))+'<br>'
     +(s.lost_events>0?'<span class="orange-text" title="The kernel buffer dropped events; attribution may be incomplete.">'+E(s.lost_events)+' events lost'+(s.lost_at?', last '+F(s.lost_at):'')+'</span>':mut('0 events lost'))
     +(s.isolation?'<br><span class="orange-text" title="'+E(s.isolation)+'">Less protected than intended: not all rights could be given up on this server. Please report this.</span>':'')
+    +(s.api_error?'<br><span class="orange-text">The API for other dashboards is off: '+E(s.api_error)+'</span>':'')
     +(s.history_error?'<br><span class="orange-text">The history is not saved: '+E(s.history_error)+'</span>':'')+'</div>';
   d.getElementById('dw-cards').innerHTML=h;
   lastTl=tl; drawTimeline();

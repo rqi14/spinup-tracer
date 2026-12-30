@@ -105,3 +105,42 @@ func TestHandlerChoosesContentType(t *testing.T) {
 		t.Errorf("default must stay JSON: %q", got)
 	}
 }
+
+func TestServeKeyed(t *testing.T) {
+	const key = "0123456789abcdef"
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Skip(err)
+	}
+	defer ln.Close()
+	go ServeKeyed(ln, key, echo)
+	ask := func(head string) string {
+		c, err := net.Dial("tcp", ln.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		c.SetDeadline(time.Now().Add(5 * time.Second))
+		io.WriteString(c, "GET /secret HTTP/1.1\r\nHost: x\r\n"+head+"\r\n")
+		b, _ := io.ReadAll(c)
+		return string(b)
+	}
+	for range 3 * keyedAtOnce { // slots are given back
+		if got := ask("x-api-key: " + key + "\r\n"); !strings.HasPrefix(got, "HTTP/1.0 200") {
+			t.Fatalf("right key: %q", got)
+		}
+	}
+	for _, h := range []string{"", "X-API-Key:\r\n", "X-API-Key: 0123456789abcdeF\r\n", "X-API-Key: " + key + "0\r\n", "X-API-Key: 0\r\n"} {
+		if got := ask(h); !strings.HasPrefix(got, "HTTP/1.0 401") || strings.Contains(got, "secret") {
+			t.Errorf("%q: %q", h, got)
+		}
+	}
+	cl, sv := net.Pipe()
+	defer cl.Close()
+	empty := ""
+	go serveConn(sv, &empty, echo)
+	go io.WriteString(cl, "GET /x HTTP/1.0\r\n\r\n")
+	if b, _ := io.ReadAll(cl); !strings.HasPrefix(string(b), "HTTP/1.0 401") {
+		t.Errorf("no key set must not mean open: %q", b)
+	}
+}

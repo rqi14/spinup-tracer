@@ -3,9 +3,12 @@ package main
 import (
 	"errors"
 	"log"
+	"net"
 	"os"
 	"os/exec"
 	"os/signal"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -16,6 +19,25 @@ import (
 )
 
 const dockerSock = "/var/run/docker.sock"
+
+// openAPI opens the port on which the worker answers dashboards on the network. nil without an error: switched off.
+func openAPI(port, key string) (*os.File, error) {
+	if port == "" {
+		return nil, nil
+	}
+	if n, err := strconv.Atoi(port); err != nil || n < 1024 || n > 65535 {
+		return nil, errors.New("the port must be 1024 to 65535")
+	}
+	if len(key) < 16 || len(key) > 128 || strings.Trim(key, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") != "" {
+		return nil, errors.New("the key must be 16 to 128 letters, digits, - or _")
+	}
+	ln, err := net.Listen("tcp", ":"+port)
+	if err != nil {
+		return nil, err
+	}
+	defer ln.Close()
+	return ln.(*net.TCPListener).File()
+}
 
 // helperMain is the process that keeps root: it starts the worker, does the few things in helper.Work for it, and
 // cleans up when it is gone. It does not look at trace events, the history or requests from the web page.
@@ -59,7 +81,19 @@ func helperMain() int {
 	if err := trace.Mount(); err != nil {
 		log.Printf("spinuptracer: %v", err) // the worker goes on without
 	}
-	cmd, conn, err := startWorker()
+	api, err := openAPI(os.Getenv("ST_API_PORT"), os.Getenv("ST_API_KEY"))
+	os.Setenv("ST_API_ERROR", "")
+	if err != nil {
+		log.Printf("spinuptracer: the API for dashboards is off: %v", err)
+		os.Setenv("ST_API_ERROR", err.Error())
+	}
+	if api == nil {
+		os.Setenv("ST_API_PORT", "")
+	}
+	cmd, conn, err := startWorker(api)
+	if api != nil {
+		api.Close() // the worker has it
+	}
 	if err != nil {
 		log.Printf("spinuptracer: starting the worker: %v", err)
 		return 1

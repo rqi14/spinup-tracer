@@ -64,6 +64,7 @@ type Options struct {
 	Proc          string               // default /proc
 	Resolver      attrib.Resolver      // names the processes in the pool activity; nil = feature off
 	Isolation     string               // why the daemon still has root; "" = it has given it up
+	APIError      string               // why the port for dashboards is not open although it is switched on
 
 	// What needs root; the daemon hands in the helper process. nil = done here.
 	ProcIO    func() [][3]int64 // pid, bytes read, bytes written

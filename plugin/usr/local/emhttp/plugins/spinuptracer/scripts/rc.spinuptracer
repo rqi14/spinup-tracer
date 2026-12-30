@@ -17,6 +17,9 @@ say() { echo "$1"; logger -t "$PLUGIN" -- "$1" >/dev/null 2>&1; }
 # saving only the dashboard form writes a file without SERVICE.
 cfgval() { sed -n "s/^$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}[[:space:]]*\$/\1/p" "$DEFAULTS" "$CFG" 2>/dev/null | tail -n1; }
 
+# The port of the API for dashboards; empty = off.
+api_port() { [ "$(cfgval API)" = enable ] && cfgval API_PORT; }
+
 # Print the daemon pid if the pid file points at a live process running our binary.
 running_pid() {
 	local pid exe
@@ -52,6 +55,9 @@ do_start() {
 	ST_DATA=$(cfgval DATA_DIR)
 	export ST_DATA
 	export ST_SOCKET="$SOCK"
+	ST_API_PORT=$(api_port)
+	ST_API_KEY=$([ -n "$ST_API_PORT" ] && cfgval API_KEY)
+	export ST_API_PORT ST_API_KEY
 	[ -s "$LOG" ] && mv -f "$LOG" "$LOG.1"
 	# Detached: own session, stdin/stdout/stderr off the caller. The output goes straight to a file, never to a
 	# pipe: when the reader of a pipe goes away, the next line written kills the daemon (SIGPIPE).
@@ -94,9 +100,12 @@ do_stop() {
 # The daemon runs with the settings as they are now. The others are for the pages only, and a restart would lose a history
 # that is kept in memory.
 applied() {
-	local pid
-	pid=$(running_pid) && [ "$(cfgval SERVICE)" = "enable" ] &&
-		[ "$(tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | sed -n 's/^ST_DATA=//p')" = "$(cfgval DATA_DIR)" ]
+	local pid port key=
+	pid=$(running_pid) && [ "$(cfgval SERVICE)" = "enable" ] || return
+	port=$(api_port)
+	[ -n "$port" ] && key=$(cfgval API_KEY)
+	[ "$(tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | grep -E '^ST_(DATA|API_PORT|API_KEY)=' | sort)" = \
+		"$(printf '%s\n' "ST_API_KEY=$key" "ST_API_PORT=$port" "ST_DATA=$(cfgval DATA_DIR)")" ]
 }
 
 # One start or stop at a time: two overlapping starts would leave two daemons on one socket.
