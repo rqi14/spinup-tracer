@@ -382,9 +382,9 @@ function onOut(root,ev){
 // A tick opens the wake-up on the page that lists them, elsewhere what the disk was doing right after it.
 function onTick(root,d){
   var w=d.h.w, s=root._stl;
-  if(s.opts.onWake){s.opts.onWake(w.id);return}
   var g=((s.tl.disks[d.disk]||{}).segments||[]).filter(function(g){return g.state==='awake'&&g.t1>=w.t})[0];
-  openAt(root,d.disk,g?Math.max(w.t,g.t0):w.t,w);
+  function open(){openAt(root,d.disk,g?Math.max(w.t,g.t0):w.t,w)}
+  if(s.opts.onWake) s.opts.onWake(w.id,open); else open();
 }
 function onClick(root,ev){
   var d=barData(root,ev);
@@ -399,13 +399,13 @@ function onKey(root,ev){
   var disk=bar.getAttribute('data-disk'), tl=root._stl.tl, o=root._stlOpen, step={ArrowLeft:-1,ArrowRight:1}[ev.key];
   if(ev.key==='Enter'||ev.key===' '){
     var g=((tl.disks[disk]||{}).segments||[]).filter(function(g){return g.state==='awake'}).pop();
-    if(g) openAt(root,disk,g.t1);
+    if(g) openAt(root,disk,Math.max((g.t0+g.t1)/2,g.t1-1));   // at its very end the next part has begun
   }else if(step&&o&&o.disk===disk) openAt(root,disk,Math.min(Math.max(o.t+step*(tl.to-tl.from)/100,tl.from),tl.to));
   else return;
   ev.preventDefault();
 }
 // Bind the interaction to a container whose innerHTML was produced by rowsHtml/barHtml. Call it again after every
-// re-render with the fresh data; the listeners are bound only once. opts.onWake(id) is called when a tick is tapped;
+// re-render with the fresh data; the listeners are bound only once. opts.onWake(id,open) is called when a tick is tapped, open() shows it below the bars;
 // opts.holders(disk) returns a promise of who kept that disk awake.
 function attach(root,tl,tz,opts){
   var old={}, was=root._stl, at=last&&last.root===root?last:null, range=tl.to-tl.from;

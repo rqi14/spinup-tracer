@@ -493,7 +493,7 @@ function drawTimeline(){
   if(!lastTl) return;
   document.getElementById('dw-tl').innerHTML=timelineHtml(lastTl);
   document.querySelectorAll('.dw-key>[data-for]').forEach(function(k){k.hidden=!document.querySelector('#dw-tl '+k.getAttribute('data-for'))});   // explain only what is there
-  T.attach(document.getElementById('dw-tl'),lastTl,ST_TZ,{onWake:function(id){jumpToWake(id)},holders:function(d){return call('/api/holders',{disk:d,hours:tlHours})}});
+  T.attach(document.getElementById('dw-tl'),lastTl,ST_TZ,{onWake:jumpToWake,holders:function(d){return call('/api/holders',{disk:d,hours:tlHours})}});
 }
 shadeBox.checked=T.shade();
 shadeBox.addEventListener('change',function(){T.shade(shadeBox.checked); drawTimeline()});
@@ -537,7 +537,7 @@ function causeDetail(x){
     +(f.length?mut('files:')+f.slice(0,20).map(function(i){return '<br>'+fileHtml(i)}).join(''):'')+'</div>';
 }
 function loadCause(x){
-  var id=x.example.id; if(!id||wakeCache[id]&&!wakeCache[id].error) return;
+  var id=x.example.id; if(!id||wakeCache[id]&&!wakeCache[id].error&&!wakeCache[id].pending) return;
   call('/api/wakes/'+id,{verbose:1}).then(function(w){wakeCache[id]=w},function(e){wakeCache[id]={error:e.message}}).then(renderCauses);
 }
 function renderCauses(c){
@@ -599,14 +599,14 @@ document.getElementById('dw-advice').addEventListener('click',function(ev){
   saveHidden();
   renderAdvice();
 });
-function jumpToWake(id,again){
+function jumpToWake(id,older,again){
   var row=document.getElementById('dw-wake-'+id);
-  if(!row&&again) return;   // older than the latest 500; hovering the tick still shows it
+  if(!row&&again) return;
   if(!row){   // further down or filtered out: show the list down to it
     call('/api/wakes',{limit:ALL}).then(function(w){
-      var i=(w.wakes||[]).findIndex(function(x){return x.id===id}); if(i<0) return;
+      var i=(w.wakes||[]).findIndex(function(x){return x.id===id}); if(i<0){older();return}   // than the latest 500
       shown=Math.max(shown,i+1); disk=''; fDisks(); fText.value='';
-      renderWakes(w); jumpToWake(id,true);
+      renderWakes(w); jumpToWake(id,older,true);
     },showErr);
     return;
   }
@@ -665,9 +665,10 @@ fDisk.addEventListener('click',function(ev){
 document.getElementById('dw-w-more').addEventListener('click',function(){shown=Math.min(shown+30,ALL);fLoad()});
 fText.addEventListener('input',function(){clearTimeout(fTimer);fTimer=setTimeout(fLoad,300)});
 fText.addEventListener('focus',function(){call('/api/wakes',{limit:ALL}).then(suggest,function(){})});   // load() reports a daemon that is down
+function texts(v){return v&&typeof v==='object'?Object.values(v).map(texts).join('\n'):v==null?'':String(v)}
 function matches(x,n,causes){
   if(known[n]) return Object.keys(names(x,causes)).some(function(k){return k.toLowerCase()===n});
-  return [x.disk,x.note,JSON.stringify([x.shown,x.attribution])].join(' ').toLowerCase().indexOf(n)>=0;
+  return texts([x.disk,x.note,x.shown,x.attribution]).toLowerCase().indexOf(n)>=0;
 }
 
 function renderWakes(w){
@@ -727,7 +728,7 @@ function render(s,w,t,c,tl){
   d.getElementById('dw-cards').innerHTML=h;
   lastTl=tl; drawTimeline();
   renderCauses(c);
-  if(!picking('dw-wakes')) renderWakes(w);
+  if(w&&!picking('dw-wakes')) renderWakes(w);   // null: for another filter
   var st=t.stats||{}, disks=T.names(st);
   var days=Object.keys(disks.reduce(function(m,k){Object.keys(st[k]).forEach(function(x){m[x]=1});return m},{})).sort().reverse();
   days.reverse();   // oldest first, like the timeline
@@ -745,9 +746,11 @@ function render(s,w,t,c,tl){
 var again=false;   // asked for while an answer was on its way, e.g. another period was chosen
 function load(){
   if(busy){again=true;return} busy=true;
-  Promise.all([call('/api/state'),call('/api/wakes',wakesQuery()),call('/api/stats',{days:7}),
+  var asked;
+  function wakes(){var q=wakesQuery(); asked=JSON.stringify(q); return call('/api/wakes',q)}
+  Promise.all([call('/api/state'),wakes().catch(function(e){if(e.status!==400||!disk) throw e; disk=''; return wakes()}),call('/api/stats',{days:7}),
     getCauses(),call('/api/timeline',{hours:tlHours})])
-    .then(function(r){render(r[0],r[1],r[2],r[3],r[4])},showErr)
+    .then(function(r){render(r[0],JSON.stringify(wakesQuery())===asked?r[1]:null,r[2],r[3],r[4])},showErr)
     .then(function(){busy=false; if(again){again=false;load()}});
 }
 // ---- SSD pool activity: the daemon measures it only while this keeps asking
@@ -773,8 +776,9 @@ function renderPool(p){
   d.getElementById('dw-pool-devs').innerHTML=devs.map(function(x){
     return '<div class="dw-card"><b>'+E(x.name)+'</b> '+mut(E(x.device))+'<br>read '+(p.ready?rate(x.read_bps):'-')+'<br>write '+(p.ready?rate(x.write_bps):'-')+'</div>'}).join('');
   var box=d.getElementById('dw-pool-box');
-  if(!p.ready){   // keep the room it needed last time, so that what follows does not jump
+  if(!p.ready){   // old numbers would look like current ones; keep the room it needed last time, so that what follows does not jump
     try{box.style.minHeight=(parseInt(localStorage.getItem('spinuptracer.poolheight'),10)||0)+'px'}catch(e){}
+    d.getElementById('dw-pool-procs').innerHTML='';
     return;
   }
   lastPool=p;
@@ -797,7 +801,7 @@ rowClicks('dw-pool-procs','data-proc',function(k){
 function ioTick(){
   ioTimer=null;
   if(document.visibilityState!=='visible'||ioPaused||!poolSec.open) return;   // not asked, not measured
-  call('/api/pool-io').then(renderPool,function(){}).then(function(){   // load() already reports a daemon that is down
+  call('/api/pool-io').then(renderPool,function(){if(lastPool) renderPool({devices:lastPool.devices})}).then(function(){   // load() already reports a daemon that is down
     if(!ioTimer) ioTimer=setTimeout(ioTick,4000)});
 }
 

@@ -189,7 +189,7 @@
       "id": 2,
       "type": "stat",
       "title": "Wake-ups",
-      "description": "Whole changes sampled on minute boundaries. A counter decrease counts from zero. Without a sample in the preceding hour, an initial 1 counts as a wake-up and larger values become the baseline. A returning counter at 1 can be counted again.",
+      "description": "Wake-ups in the chosen time, estimated from the samples: one just before or after a restart of the server can be missed.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"

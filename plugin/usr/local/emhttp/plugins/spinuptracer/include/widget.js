@@ -95,27 +95,33 @@ function axis(){
   a.innerHTML=T.axisHtml(data.timeline.from,data.timeline.to,data.tz,0);
   var end=-1e9; a.querySelectorAll('span').forEach(function(l){var p=l.getBoundingClientRect(); if(p.left<end+6) l.style.visibility='hidden'; else end=p.right});
 }
+var asks=0, failed=false;
 function say(s){data=null; root.textContent=s}
 function draw(){
   T.close(root);
   root.innerHTML=o.style!=='unraid'?rows(data.state,data.timeline):window.SpinupTile.html(data.state,data.timeline,{tz:data.tz,hours:o.hours,shade:o.shade,disks:o.disks,show:o.show});
   if(!data.state.trace_ok||data.state.paused){var p=document.createElement('div'); p.className='orange-text'; p.textContent=data.state.paused?'Tracing paused':'Tracing does not work'; root.appendChild(p)}
+  if(failed){var f=document.createElement('div'); f.className='orange-text'; f.textContent='No answer since '+T.fmt(data.state.now,data.tz,o.hours<=24); root.appendChild(f)}
   T.attach(root,data.timeline,data.tz,{});
   axis(); fit();
 }
 function load(){
   if(!o.key){say('The address needs the key: #key=...'); return}
-  var asked=o;
+  var ask=++asks;   // only the answer to the latest request counts
   fetch('api/widget?hours='+o.hours,{headers:{'X-API-Key':o.key},cache:'no-store',credentials:'omit'}).then(function(r){
     if(r.status===401) throw new Error('Wrong key');
     if(!r.ok) throw new Error('HTTP '+r.status);
     return r.json();
-  }).then(function(d){if(asked===o){d.tz=d.tz||undefined; data=d; draw()}},function(e){if(asked===o&&(!data||/key/.test(e.message))) say(e.message==='Wrong key'?'Wrong key':'Spinup Tracer does not answer')});   // else what is shown stays
+  }).then(function(d){if(ask===asks){d.tz=d.tz||undefined; data=d; failed=false; draw()}},function(e){
+    if(ask!==asks) return;
+    if(!data||e.message==='Wrong key') say(e.message==='Wrong key'?'Wrong key':'Spinup Tracer does not answer');
+    else{failed=true; draw()}
+  });
 }
 // Only while somebody can see it.
 function tick(){clearTimeout(timer); if(document.visibilityState==='visible'){load(); timer=setTimeout(tick,60000)}}
 document.addEventListener('visibilitychange',tick);
-window.addEventListener('hashchange',function(){read();tick()});
+window.addEventListener('hashchange',function(){read();data=null;tick()});
 window.addEventListener('resize',function(){if(data){axis();fit()}});
 read(); tick();
 })();
