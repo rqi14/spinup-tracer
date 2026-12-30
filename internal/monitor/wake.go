@@ -26,7 +26,7 @@ type Attribution struct {
 type Client struct {
 	Proc      string         `json:"proc"`
 	PID       int            `json:"pid,omitempty"`
-	Remote    string         `json:"remote,omitempty"` // network client behind an smbd session
+	Remote    string         `json:"remote,omitempty"` // network client behind an smbd session or nfsd
 	Container string         `json:"container"`
 	Cmd       string         `json:"cmd"`
 	Via       string         `json:"via"`
@@ -88,7 +88,8 @@ func devString(d uint32) string { return fmt.Sprintf("%d:%d", d>>20, d&0xfffff) 
 type clientKey struct {
 	proc, container, cmd, via string
 	kernel                    bool
-	pid                       int // only for smbd: every session process is a different user
+	pid                       int    // only for smbd: every session process is a different user
+	nfs                       string // only for nfsd, whose threads work for every client in turn
 }
 
 func smbPID(comm string, pid int) int {
@@ -99,7 +100,11 @@ func smbPID(comm string, pid int) int {
 }
 
 func keyOf(a attrib.Access) clientKey {
-	return clientKey{a.Proc.Comm, a.Proc.Container, a.Proc.Cmd, a.Via, a.Proc.Kernel, smbPID(a.Proc.Comm, a.Proc.PID)}
+	k := clientKey{proc: a.Proc.Comm, container: a.Proc.Container, cmd: a.Proc.Cmd, via: a.Via, kernel: a.Proc.Kernel, pid: smbPID(a.Proc.Comm, a.Proc.PID)}
+	if k.proc == "nfsd" {
+		k.nfs = a.Proc.Remote
+	}
+	return k
 }
 
 // groupClients sums accesses per process. The trigger's group (if any) is listed first, then by count.
@@ -128,7 +133,7 @@ func groupClients(list []attrib.Access, trigger *attrib.Access) []Client {
 		tk = keyOf(*trigger)
 	}
 	first := func(c *Client) bool {
-		return trigger != nil && (clientKey{c.Proc, c.Container, c.Cmd, c.Via, c.Kernel, c.PID}) == tk
+		return trigger != nil && idx[tk] == c
 	}
 	sort.SliceStable(cs, func(i, j int) bool {
 		if fi, fj := first(cs[i]), first(cs[j]); fi != fj {

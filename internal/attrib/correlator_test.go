@@ -73,6 +73,25 @@ func TestFuseReadWithSpinUp(t *testing.T) {
 	}
 }
 
+// A thread of the NFS server works for one client after the other.
+func TestNFSClient(t *testing.T) {
+	f := newFake()
+	f.comms[900], f.comms[901], f.comms[51] = "nfsd", "cp", "shfs"
+	c := New(f)
+	nfs := func(t float64, tid int, addr string) trace.Event {
+		return trace.Event{T: t, Kind: trace.KindNFS, TID: tid, Name: addr}
+	}
+	acc := feed(c, nfs(1, 900, "192.0.2.7"), blk(1.1, 900, "nfsd", 4096), nfs(2, 900, "192.0.2.8"), blk(2.1, 900, "nfsd", 4096), blk(3, 901, "cp", 4096),
+		nfs(4, 900, "192.0.2.9"), send_(4.1, 900, 7, 15), xread(4.2, 51, 5), blk(4.3, 51, "shfs", 4096), end_(4.4, 51, 7))
+	var got []string
+	for _, a := range acc {
+		got = append(got, a.Via+" "+a.Proc.Comm+" "+a.Proc.Remote)
+	}
+	if s := strings.Join(got, "|"); s != "direct nfsd 192.0.2.7|direct nfsd 192.0.2.8|direct cp |fuse nfsd 192.0.2.9" {
+		t.Fatal(s)
+	}
+}
+
 func TestTwoThreadsNoCrossAttribution(t *testing.T) {
 	f := newFake()
 	f.comms[500], f.comms[501] = "a", "b"

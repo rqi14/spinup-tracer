@@ -173,6 +173,9 @@ func (l *layout) add(name, text string) error {
 		get("child_pid", &d.pid)
 		get("child_comm", &d.comm)
 		d.commLen = f.fields["child_comm"].size // 4 = a __data_loc, else the name itself (Linux 6.12)
+	case "sunrpc/svc_process":
+		d.kind = KindNFS
+		get("addr", &d.fname)
 	case "xfs/xfs_lookup":
 		d.kind = KindXfsLookup
 		get("dev", &d.dev)
@@ -410,6 +413,12 @@ func (l *layout) event(p []byte, ts uint64) (Event, bool) {
 			return Event{}, false
 		}
 		e.Name = string(str)
+	case KindNFS:
+		str, ok := dataLoc(p, d.fname)
+		if !ok {
+			return Event{}, false
+		}
+		e.Name = l.intern(str)
 	case KindXfsLookup:
 		str, ok := dataLoc(p, d.fname)
 		if !ok {

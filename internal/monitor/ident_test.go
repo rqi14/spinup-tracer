@@ -102,3 +102,17 @@ func TestLocalWakeNotCreditedToSession(t *testing.T) {
 		t.Errorf("%q", who)
 	}
 }
+
+func TestNFSClientsApart(t *testing.T) {
+	a := func(addr string) attrib.Access {
+		return attrib.Access{Disk: true, Via: "direct", Proc: attrib.Proc{PID: 900, Comm: "nfsd", Remote: addr}}
+	}
+	one, two := a("192.0.2.7"), a("192.0.2.8")
+	cs := groupClients([]attrib.Access{one, one, two}, &two)
+	if len(cs) != 2 || cs[0].Remote != "192.0.2.8" || cs[1].Remote != "192.0.2.7" || cs[1].N != 2 {
+		t.Fatalf("%+v", cs)
+	}
+	if s := describe("nfsd", "", "", two.Proc.Remote, nil, 0); s != "nfsd for 192.0.2.8" {
+		t.Error(s)
+	}
+}

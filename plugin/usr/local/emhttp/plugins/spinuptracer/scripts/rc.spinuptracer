@@ -46,6 +46,8 @@ do_start() {
 		say "$BIN missing or not executable" >&2
 		return 1
 	fi
+	# At boot this runs before the NFS server, whose events would not be there yet: they name its clients.
+	grep -qs '^shareNFSEnabled="yes"' /var/local/emhttp/var.ini && modprobe -q sunrpc
 	rm -f "$PIDFILE"
 	ST_DATA=$(cfgval DATA_DIR)
 	export ST_DATA

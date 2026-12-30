@@ -16,6 +16,7 @@ const (
 	KindArgs                      // our own probe — the arguments of a program that is about to start; comes right before its KindExec
 	KindOpen                      // our own probe — a file on a tracked disk is about to be opened under this full path
 	KindXfsLookup                 // xfs:xfs_lookup — a name looked up in a directory on a tracked device (dcache miss only)
+	KindNFS                       // sunrpc:svc_process — an nfsd thread starts on the request of a client
 
 	kindFuseQueue // our own probes, see fusePair; never delivered
 	kindFuseDone
@@ -44,7 +45,7 @@ type Event struct {
 	PPID      int    // Fork: parent pid
 	ChildPID  int    // Fork: child pid (a tid when a thread was created)
 	ChildComm string // Fork: child comm
-	Name      string // XfsLookup: the name looked up; Ino is the directory's inode. Open: the path
+	Name      string // XfsLookup: the name looked up; Ino is the directory's inode. Open: the path. NFS: the address of the client
 }
 
 // MkDev builds the kernel-internal dev_t used in trace filters and Event.Dev.

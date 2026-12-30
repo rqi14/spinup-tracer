@@ -73,6 +73,7 @@ var tracepoints = []tpDef{
 	// Ancestry: which script started the process that touched the disk. No filter; fires for threads too.
 	{"sched/sched_process_fork", false, false},
 	{"xfs/xfs_lookup", true, false},
+	{"sunrpc/svc_process", false, false}, // one per request to the NFS server; not there when that never ran
 }
 
 // Session is one tracefs instance. Not safe for concurrent use; the daemon drives it from one goroutine.

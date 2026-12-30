@@ -241,8 +241,8 @@ Wake record: `{id, t, observed, disk, paused, reads, writes, had_io, note, expec
 
 ## Not doing (until someone needs it)
 
-File-level events on ZFS array disks (block layer and direct access still work), LUKS specifics, NFS
-client addresses, translations, CI, arming tracing only while a disk is asleep.
+File-level events on ZFS array disks (block layer and direct access still work), LUKS specifics,
+translations, CI, arming tracing only while a disk is asleep.
 
 ## Work split
 

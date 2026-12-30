@@ -103,6 +103,7 @@ type Correlator struct {
 	share   func(server, tid int, write, tracked bool, bytes int64)
 	npend   int
 	scratch []diskEv
+	nfs     map[int]string // nfsd threads: the client whose request they work on
 }
 
 func New(r Resolver) *Correlator {
@@ -113,6 +114,7 @@ func New(r Resolver) *Correlator {
 		direct:  make(map[int]lastFile),
 		looks:   make(map[int]lastLook),
 		paths:   make(map[pathKey]pathMemo),
+		nfs:     make(map[int]string),
 	}
 	c.pf, _ = r.(pathFinder)
 	c.df, _ = r.(dirFinder)
@@ -209,6 +211,11 @@ func (c *Correlator) Feed(ev trace.Event) (acc []Access, exec *ExecRec) {
 		return nil, &ExecRec{T: ev.T, Exe: ev.Exe, Proc: c.r.Lookup(pid, ev.Comm)}
 	case trace.KindArgs:
 		c.r.NoteArgs(ev.ExecPID, ev.Args)
+	case trace.KindNFS:
+		if len(c.nfs) >= mapCap {
+			clear(c.nfs)
+		}
+		c.nfs[ev.TID] = ev.Name
 	case trace.KindOpen:
 		if c.on != nil {
 			c.on.NoteOpen(ev.Name)
@@ -219,6 +226,15 @@ func (c *Correlator) Feed(ev trace.Event) (acc []Access, exec *ExecRec) {
 		return c.disk(ev), nil
 	}
 	return nil, nil
+}
+
+// lookup is the process behind an event; for a thread of the NFS server with the client it works for.
+func (c *Correlator) lookup(tid int, comm string) Proc {
+	p := c.r.Lookup(tid, comm)
+	if p.Comm == "nfsd" {
+		p.Remote = c.nfs[tid]
+	}
+	return p
 }
 
 func (c *Correlator) thread(tid int) *thread {
@@ -270,7 +286,7 @@ func (c *Correlator) disk(ev trace.Event) []Access {
 		c.looks[ev.TID] = lastLook{ev.T, ev.Dev, ev.Ino, ev.Name}
 		return nil
 	}
-	p := c.r.Lookup(ev.TID, ev.Comm)
+	p := c.lookup(ev.TID, ev.Comm)
 	a := Access{T: ev.T, Dev: ev.Dev, Disk: true, Write: ev.Write, Bytes: ev.Bytes, Proc: p, Via: "direct"}
 	if p.Kernel {
 		a.Via = "kernel"
@@ -446,7 +462,7 @@ func (c *Correlator) group(evs []diskEv, s send, srv int) []Access {
 	}
 	who := Proc{Comm: "?"}
 	if s.tid != 0 {
-		who = c.r.Lookup(s.tid, s.comm)
+		who = c.lookup(s.tid, s.comm)
 	}
 	for i := range out {
 		a, lastT := &out[i], 0.0

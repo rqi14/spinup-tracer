@@ -243,7 +243,7 @@ The Tracing card shows the daemon's own cost on your hardware: CPU over the last
 - ZFS array disks are untested. File names are missing, and the process may be too, because ZFS does its disk I/O in its own kernel threads.
 - SSD pool activity comes from per-process counters. Writes are counted when a program hands them over, not when they reach the SSD; I/O of a process that has just exited is shown under its parent; kernel threads are left out. Checked on a btrfs pool only.
 - No special handling for LUKS.
-- NFS clients are not identified: nfsd is a kernel thread and carries no client, so a remote NFS user shows up as the server-side thread. SMB clients are named (see How it works) when `smbstatus` can map the session.
+- NFS clients are shown by address, SMB clients by user and machine when `smbstatus` can map the session (see How it works). If NFS is switched on while Spinup Tracer runs, the addresses appear after its next start.
 - Some kernel-internal metadata I/O has no user process behind it, so a wake-up can be attributed to a kernel thread with nothing to link it to.
 - Path names are recorded when a file on a tracked disk is opened through a user share or directly under `/mnt`. For a container that has the disk mounted under another path, or a file opened long before, you may get only a name (`…/name`), a path from the command line, or an inode number.
 - The page is in English only.

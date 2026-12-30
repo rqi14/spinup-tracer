@@ -266,6 +266,19 @@ func BenchmarkDecodeFixtures(b *testing.B) {
 
 func dataLocWord(off, n int) uint32 { return uint32(off) | uint32(n)<<16 }
 
+func TestDecodeNFS(t *testing.T) {
+	l := fixtureLayout(t)
+	b := make([]byte, 32, 64)
+	binary.LittleEndian.PutUint16(b, 2079) // id from the real format fixture
+	binary.LittleEndian.PutUint32(b[4:], 900)
+	binary.LittleEndian.PutUint32(b[28:], dataLocWord(32, 10))
+	b = append(b, "192.0.2.7\x00"...)
+	evs, _ := l.decodePage(page(4096, 5000, 0, rec(1, b)), nil)
+	if len(evs) != 1 || evs[0].Kind != KindNFS || evs[0].TID != 900 || evs[0].Name != "192.0.2.7" {
+		t.Fatalf("%+v", evs)
+	}
+}
+
 // In Linux 6.12 (Unraid 7.1, 7.2) the names in this event are arrays of 16 characters.
 func TestDecodeForkFixedNames(t *testing.T) {
 	l := fixtureLayout(t)
