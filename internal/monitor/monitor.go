@@ -634,8 +634,8 @@ func (m *Monitor) trimAccLocked() {
 		disk, write bool
 		pid, part   int
 	}
-	n, ofDev, half, kept := map[kind]int{}, map[uint32]int{}, len(m.acc)/2, 0
-	most := maxAccesses / 4 / max(1, len(from))
+	n, half, kept := map[kind]int{}, len(m.acc)/2, 0
+	most := maxAccesses / 4 / max(1, len(from)) / 4 // each device, for each of: read or written, on the disk or only in memory
 	for _, a := range m.acc[:half] {
 		k := kind{a.Dev, a.Disk, a.Write, a.Proc.PID, 0}
 		if !a.Disk { // a write that is saved to the disk later: the last ones before that count
@@ -646,9 +646,10 @@ func (m *Monitor) trimAccLocked() {
 				k.part++
 			}
 		}
-		if from[a.Dev] != nil && k.part > 0 && n[k] < 100 && ofDev[a.Dev] < most {
+		all := kind{a.Dev, a.Disk, a.Write, 0, -1} // reads must not push out writes: only those wake a parity disk
+		if from[a.Dev] != nil && k.part > 0 && n[k] < 100 && n[all] < most {
 			n[k]++
-			ofDev[a.Dev]++
+			n[all]++
 			m.acc[kept] = a
 			kept++
 		}

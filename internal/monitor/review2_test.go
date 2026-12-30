@@ -139,6 +139,37 @@ func TestFullRingKeepsEveryDisk(t *testing.T) {
 	t.Error("all evidence lost for last device")
 }
 
+// Many threads that read an awake data disk do not push out the one write that woke parity.
+func TestFullRingReadsLeaveTheWrite(t *testing.T) {
+	for _, disks := range []int{4, 8, 20} {
+		m := New(Options{})
+		m.disks["parity"] = &disk{name: "parity", typ: "Parity", state: "asleep"}
+		for i := 1; i <= disks; i++ {
+			name := string(rune('A' + i))
+			m.order = append(m.order, name)
+			m.disks[name] = &disk{name: name, typ: "Data", state: "awake", devs: []uint32{uint32(i)}}
+		}
+		m.acc = make([]attrib.Access, 0, maxAccesses)
+		for i := range 40000 {
+			m.acc = append(m.acc, attrib.Access{Dev: 1, T: 1, Disk: true, Proc: attrib.Proc{PID: 100 + i%400}})
+		}
+		m.acc = append(m.acc, attrib.Access{Dev: 1, T: 1, Write: true, Proc: attrib.Proc{PID: 7}}, attrib.Access{Dev: 1, T: 1, Disk: true, Write: true, Proc: attrib.Proc{PID: 8}})
+		for len(m.acc) < maxAccesses {
+			m.acc = append(m.acc, attrib.Access{Dev: 1, T: 2, Disk: true, Proc: attrib.Proc{PID: 100}})
+		}
+		m.trimAccLocked()
+		writes := 0
+		for _, a := range m.acc {
+			if a.Write {
+				writes++
+			}
+		}
+		if writes != 2 {
+			t.Errorf("%d disks: %d of 2 writes kept", disks, writes)
+		}
+	}
+}
+
 // Only a suspended server is a gap, not a daemon that had to wait for something.
 func TestHeldUpIsNoGap(t *testing.T) {
 	for _, pause := range []bool{false, true} {
