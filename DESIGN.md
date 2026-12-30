@@ -77,8 +77,9 @@ hang the daemon, and the user share could wake another disk to answer. Otherwise
 
 ## ZFS (`internal/trace/zfs.go`, `internal/monitor/zfs.go`, experimental)
 
-Off unless `ZFS="enable"` is in the settings file (`ST_ZFS=1`). Measured with OpenZFS 2.4.1 on Linux 6.18 (a virtual machine, on a single
-disk, a mirror and a RAIDZ; not on Unraid):
+Off unless `ZFS="enable"` is in the settings file (`ST_ZFS=1`). Measured on a single disk, a mirror and a RAIDZ in virtual
+machines: Unraid 7.4.1 (its own kernel 6.18.64 and OpenZFS 2.4.4) and another system with OpenZFS 2.4.1. Not tested: array disks (the md driver needs
+a started array), access through user shares, other versions of Unraid, and disks that really sleep.
 
 - The first read of an idle disk is queued by the thread that asked for the file (every `block_bio_queue` of small reads and listings, and
   all of a 100 MB read on a mirror and RAIDZ). Only behind a busy queue do threads of ZFS (`z_rd_int`) queue the rest, and then the disk

@@ -20,6 +20,9 @@ cfgval() { sed -n "s/^$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}[[:space:]]*\$/\1/p" "$DEFA
 # The port of the API for dashboards; empty = off.
 api_port() { [ "$(cfgval API)" = enable ] && cfgval API_PORT; }
 
+# 1 = names files and writers on ZFS; empty = off. Experimental: only in the settings file, not on the page.
+zfs_on() { [ "$(cfgval ZFS)" = enable ] && echo 1; }
+
 # Print the daemon pid if the pid file points at a live process running our binary.
 running_pid() {
 	local pid exe
@@ -57,8 +60,8 @@ do_start() {
 	export ST_SOCKET="$SOCK"
 	ST_API_PORT=$(api_port)
 	ST_API_KEY=$([ -n "$ST_API_PORT" ] && cfgval API_KEY)
-	export ST_API_PORT ST_API_KEY
-	[ "$(cfgval ZFS)" = enable ] && export ST_ZFS=1 # experimental: only in the settings file, not on the page
+	ST_ZFS=$(zfs_on)
+	export ST_API_PORT ST_API_KEY ST_ZFS
 	[ -s "$LOG" ] && mv -f "$LOG" "$LOG.1"
 	# Detached: own session, stdin/stdout/stderr off the caller. The output goes straight to a file, never to a
 	# pipe: when the reader of a pipe goes away, the next line written kills the daemon (SIGPIPE).
@@ -109,8 +112,8 @@ applied() {
 	pid=$(running_pid) && [ "$(cfgval SERVICE)" = "enable" ] || return
 	port=$(api_port)
 	[ -n "$port" ] && key=$(cfgval API_KEY)
-	[ "$(tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | grep -E '^ST_(DATA|API_PORT|API_KEY)=' | sort)" = \
-		"$(printf '%s\n' "ST_API_KEY=$key" "ST_API_PORT=$port" "ST_DATA=$(cfgval DATA_DIR)")" ]
+	[ "$(tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | grep -E '^ST_(DATA|API_PORT|API_KEY|ZFS)=' | sort)" = \
+		"$(printf '%s\n' "ST_API_KEY=$key" "ST_API_PORT=$port" "ST_DATA=$(cfgval DATA_DIR)" "ST_ZFS=$(zfs_on)")" ]
 }
 
 # One start or stop at a time: two overlapping starts would leave two daemons on one socket.
