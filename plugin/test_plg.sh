@@ -4,9 +4,11 @@
 cd "$(dirname "$0")" || exit 1
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 D=$W/usr/local/emhttp/plugins/spinuptracer K=$W/boot/config/plugins/spinuptracer
-sed -e 's/&name;/spinuptracer/g; s/&version;/2/g; s/&pkg;/spinuptracer-2-x86_64-1.txz/g' \
-	-e "s|&pkgPath;|/boot/config/plugins/spinuptracer/spinuptracer-2-x86_64-1.txz|g; s|/usr/local/|$W/usr/local/|g; s|/boot/config|$W/boot/config|g" spinuptracer.plg.in |
-	awk -v w="$W" '/<INLINE>/ {n++; on=1; next} /<\/INLINE>/ {on=0} on {print > (w "/part" n)}' # 1 before, 2 install, 3 remove
+# Read as Unraid reads it, so that it has to be valid XML. The parts: 1 before, 2 install, 3 remove.
+sed 's/@VERSION@/2/g' spinuptracer.plg.in >"$W/plg"
+php -r '$x = simplexml_load_file($argv[1], null, LIBXML_NOENT) or exit(1); $n = 0;
+	foreach ($x->FILE as $f) if (isset($f->INLINE)) file_put_contents("$argv[2]/part".++$n, str_replace(["/usr/local/", "/boot/config"], ["$argv[2]/usr/local/", "$argv[2]/boot/config"], (string)$f->INLINE));' "$W/plg" "$W" ||
+	{ echo "FAIL not valid XML"; exit 1; }
 mkdir -p "$W/bin"
 printf '#!/bin/bash\n[ ! -e "%s/broken" ]\n' "$W" >"$W/bin/upgradepkg"
 printf '#!/bin/bash\necho removepkg >>"%s/log"\n' "$W" >"$W/bin/removepkg"

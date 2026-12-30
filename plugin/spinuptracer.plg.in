@@ -118,7 +118,7 @@ so a copy placed in /boot/config/plugins/spinuptracer/ beforehand installs offli
 <FILE Run="/bin/bash">
 <INLINE>
 RC=/usr/local/emhttp/plugins/&name;/scripts/rc.&name;
-if [ -x "$RC" ] && ! "$RC" stop; then
+if ! { [ ! -x "$RC" ] || "$RC" stop; }; then
 	echo "ERROR: &name; does not stop. Nothing was changed."
 	exit 1
 fi
@@ -159,7 +159,7 @@ echo ""
 <FILE Run="/bin/bash" Method="remove">
 <INLINE>
 RC=/usr/local/emhttp/plugins/&name;/scripts/rc.&name;
-if [ -x "$RC" ] && ! "$RC" stop; then
+if ! { [ ! -x "$RC" ] || "$RC" stop; }; then
 	echo "ERROR: &name; does not stop. It was not removed."
 	exit 1
 fi
