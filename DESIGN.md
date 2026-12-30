@@ -263,9 +263,9 @@ Wake record: `{id, t, observed, disk, paused, reads, writes, had_io, note, expec
 ## Plugin (`plugin/`)
 
 - `spinuptracer.plg`: install/remove; package `spinuptracer-<version>.txz` unpacks to `/usr/local/emhttp/plugins/spinuptracer/` (binary included).
-- `event/disks_mounted` starts, `event/unmounting_disks` stops, via `scripts/rc.spinuptracer start|stop|restart|apply|status`
-  (pid file; stops only what it started). No watchdog loops.
-- `SpinupTracer.page` under Tools: disk cards + tracing health, recent wake-ups, sleep share per day, pause/resume, and the two settings.
+- `event/disks_mounted` restarts, `event/unmounting_disks` stops, via `scripts/rc.spinuptracer start|stop|restart|apply|status`
+  (pid file, or the process list when it is gone; stops only its own binary, not one in a container). No watchdog loops.
+- `SpinupTracer.page` under Tools: disk cards + tracing health, recent wake-ups, sleep share per day, pause/resume, and the settings.
 - `api.php`: relays the table above to the socket (path whitelist + parameter validation); POST protected by Unraid's `csrf_token`.
 - Settings (`/boot/config/plugins/spinuptracer/spinuptracer.cfg`): `SERVICE=enable|disable`, `DATA_DIR`.
 - `build.sh`: compile, package, fill the checksum into the plg; output in `dist/`.

@@ -24,10 +24,10 @@ api_port() { [ "$(cfgval API)" = enable ] && cfgval API_PORT; }
 zfs_on() { [ "$(cfgval ZFS)" = enable ] && echo 1; }
 
 # Print the daemon pid: from the pid file, or without a usable one from the process list. Taken for stopped, a running
-# daemon would lose its tracing to cleanup, or get a second one next to it.
+# daemon would lose its tracing to cleanup, or get a second one next to it. --ns: not one in a container.
 running_pid() {
 	local pid exe
-	for pid in $(cat "$PIDFILE" 2>/dev/null) $(pgrep -xf "$BIN"); do
+	for pid in $(cat "$PIDFILE" 2>/dev/null) $(pgrep --ns $$ --nslist mnt -xf "$BIN"); do
 		[[ $pid =~ ^[0-9]+$ ]] || continue
 		exe=$(readlink "/proc/$pid/exe" 2>/dev/null) || continue
 		exe=${exe% (deleted)}   # binary may have been replaced by an upgrade

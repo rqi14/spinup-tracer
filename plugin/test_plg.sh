@@ -22,7 +22,7 @@ new() {
 }
 part() { bash "$W/part$1" >/dev/null 2>&1; }
 new; part 1 && part 2; r=$?
-check "an update" '[ $r = 0 ] && [ "$(echo $(<"$W/log"))" = "stop start" ] && [ ! -e "$K/spinuptracer-1-x86_64-1.txz" ] && [ -e "$K/spinuptracer-2-x86_64-1.txz" ]'
+check "an update" '[ $r = 0 ] && [ "$(echo $(<"$W/log"))" = "stop restart" ] && [ ! -e "$K/spinuptracer-1-x86_64-1.txz" ] && [ -e "$K/spinuptracer-2-x86_64-1.txz" ]'
 new; touch "$W/broken"; part 1 && part 2; r=$?
 check "a package that cannot be installed" '[ $r = 1 ] && [ "$(echo $(<"$W/log"))" = "stop start" ] && [ -e "$K/spinuptracer-1-x86_64-1.txz" ]'
 new; touch "$W/hangs"; part 1; r=$?

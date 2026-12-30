@@ -6,7 +6,7 @@ W=$(mktemp -d)
 P=usr/local/emhttp/plugins/spinuptracer
 sed -e "s|^BIN=.*|BIN=$W/spinuptracerd|; s|^PIDFILE=.*|PIDFILE=$W/pid|; s|^SOCK=.*|SOCK=$W/sock|; s|^LOG=.*|LOG=$W/log|; s|^CFG=.*|CFG=$W/cfg|" \
 	-e "s|^DEFAULTS=.*|DEFAULTS=$PWD/$P/default.cfg|; s|/var/run/\$PLUGIN.lock|$W/lock|; s|/var/local/emhttp/var.ini|$W/var.ini|" \
-	-e 's|setsid "$BIN"|setsid "$BIN" 60|; s|pgrep -xf "$BIN"|pgrep -xf "$BIN 60"|; s|logger |: |' "$P/scripts/rc.spinuptracer" >"$W/rc"
+	-e 's|setsid "$BIN"|setsid "$BIN" 60|; s|-xf "$BIN"|-xf "$BIN 60"|; s|logger |: |' "$P/scripts/rc.spinuptracer" >"$W/rc"
 cp "$(command -v sleep)" "$W/spinuptracerd"
 trap 'bash "$W/rc" stop >/dev/null; rm -rf "$W"' EXIT
 echo 'mdState="STARTED"' >"$W/var.ini"
@@ -36,6 +36,15 @@ apply "stays off" none 'SERVICE="disable"' 'DASHBOARD="enable"'
 printf 'SERVICE="enable"\n' >"$W/cfg"; bash "$W/rc" start >/dev/null; pid=$(cat "$W/pid"); rm "$W/pid"
 out=$(bash "$W/rc" start); st=$(bash "$W/rc" status); bash "$W/rc" stop >/dev/null
 if [[ $out == *already* && $st == *"pid $pid)" ]] && ! kill -0 "$pid" 2>/dev/null; then echo "ok   no pid file"; else echo "FAIL no pid file: $out, $st"; fail=1; fi
+
+# One with the same path in a container is not ours. Needs root.
+printf 'SERVICE="enable"\n' >"$W/cfg"
+if [ "$(id -u)" = 0 ]; then
+	unshare -m "$W/spinuptracerd" 60 & other=$!; sleep 0.3
+	st=$(bash "$W/rc" status)
+	if [[ $st == *"not running" ]] && kill -0 $other; then echo "ok   one in a container"; else echo "FAIL one in a container: $st"; fail=1; fi
+	kill $other
+fi
 
 # A daemon that crashed left the kernel's tracing on: stop has it cleaned up.
 printf '#!/bin/bash\necho "$1" >"%s/called"\n' "$W" >"$W/stub"; rm -f "$W/spinuptracerd"; mv "$W/stub" "$W/spinuptracerd"; chmod 755 "$W/spinuptracerd"

@@ -146,7 +146,8 @@ chmod 755 "$D/spinuptracerd" "$D/scripts/rc.&name;" "$D/scripts/&name;" "$D"/eve
 ln -sf "$D/scripts/&name;" /usr/local/sbin/&name;
 mkdir -p /boot/config/plugins/&name;
 # Without the array it does nothing; the disks_mounted event starts it then.
-"$D/scripts/rc.&name;" start || echo "WARNING: &name; did not start, see /var/log/&name;.log."
+# restart: the version before may not have found its own daemon to stop it.
+"$D/scripts/rc.&name;" restart || echo "WARNING: &name; did not start, see /var/log/&name;.log."
 echo ""
 echo "-----------------------------------------------------------"
 echo " &name; &version; is installed. Open Tools - Spinup Tracer."

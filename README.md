@@ -178,12 +178,12 @@ smbd for alice@laptop (192.0.2.7)  kept awake 3.1h (3.1h alone)  woke 5x  disks:
     5x  smbd  [user-share]  e.g. #409
 
 $ spinuptracer wake 418 -v
-#418  2026-01-09 03:02:11  disk1  find in container "backup", started by /bin/sh /scripts/nightly.sh ← crond, listed /mnt/disk1/photos through the user share
+#418  2026-01-09 03:02:11  disk1  backup (container): find | find in container "backup", started by /bin/sh /scripts/nightly.sh ← crond, listed /mnt/disk1/photos through the user share
     reads 12, writes 0
-    trigger: pid 4121 find via fuse
+    trigger: pid 4121 find in container "backup" via fuse
     cmd: find /media -name Thumbs.db
     started by: /bin/sh /scripts/nightly.sh ← crond
-    process: find in backup via fuse, 311 requests, 0 KB read, 0 KB written
+    process: find in container "backup" via fuse, 311 requests, 0 KB read, 0 KB written
 ```
 
 The same data is available from the daemon's unix socket (`/var/run/spinuptracer.sock`, root only) with plain HTTP, for example `curl --unix-socket /var/run/spinuptracer.sock 'http://x/api/culprits?format=text'`. The endpoints answer JSON, and those that list `format` also a compact text with one line per record (`format=text`); errors are always JSON. Query parameters only, no request bodies.
@@ -237,7 +237,7 @@ For [Homepage](https://gethomepage.dev), in `services.yaml` (the settings page h
 | `bar` | Height of the bars in pixels, 2 to 200. Default: what fits. |
 | `size` | Size of the text in percent, 50 to 300. |
 | `theme` | `dark` (default) or `light`: the colour of the text. |
-| `color` | The colour of awake time: a name as for `color` in Homepage's `settings.yaml` (`slate`, `teal`, `violet`, ...). Without it, awake time has the colour of the text, which fits every theme. |
+| `color` | The colour of awake time: a name as for `color` in Homepage's `settings.yaml` (`slate`, `teal`, `violet`, ...). Without it, awake time has the colour of the text, which fits every theme. Not with `style=unraid`; use `awake` there. |
 | `text`, `background`, `asleep`, `awake`, `wake` | Own colours, as hex without `#`: `awake=38bdf8`. The background is transparent by default; `wake` is the mark of a wake-up in `style=unraid`. |
 | `shade` | `0`: do not show how much the disk was used, only whether it was awake. |
 
@@ -322,9 +322,9 @@ Measured on a 4-core Intel i3-9300T in normal use (disks awake, load average abo
 
 | Scenario | Version | CPU (share of one core) | Resident memory |
 |---|---|---|---|
-| Normal use, 15 minutes, about 500 events/s | current | 0.7 % | 39 MB (up to 61 MB while copying to the array) |
+| Normal use, 15 minutes, about 500 events/s | 2026.12.27b | 0.7 % | 39 MB (up to 61 MB while copying to the array) |
 | The same 15 minutes | 2026.12.26c | 1.1 % | 51 MB peak, 34 MB after (just started) |
-| 20 seconds of three programs reading 4 KB at a time through a user share | current | about 2 % | 10 MB |
+| 20 seconds of three programs reading 4 KB at a time through a user share | 2026.12.27b | about 2 % | 10 MB |
 | The same 20 seconds | 2026.12.26c | about 4 % | 83 MB peak, 49 MB after |
 
 An idle array has not been measured. Memory depends on the number of recent disk accesses, which are kept for 3 minutes (at most 100,000). Up to 2026.12.26c the daemon decoded everything in the kernel's buffer at once, so memory followed every burst (143 MB was seen after 18 hours); now it holds one page per CPU.
