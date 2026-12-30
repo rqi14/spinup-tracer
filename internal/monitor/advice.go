@@ -293,12 +293,14 @@ func together(us []use, jobs []job, delay map[string]float64, weeks float64) (a 
 			}
 			next := cur
 			for _, r := range j.runs {
+				by := apart(to.at, j.at) * 60 // the new time holds on days without the other job too
 				for _, q := range to.runs {
 					if math.Abs(q.at-r.at) < 4*3600 {
-						next = move(next, r, q.at-r.at)
+						by = q.at - r.at
 						break
 					}
 				}
+				next = move(next, r, by)
 			}
 			if c := total(next, delay); c <= n-minSaved {
 				cur, n, moved = next, c, append(moved, j)
