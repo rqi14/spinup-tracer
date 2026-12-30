@@ -72,7 +72,7 @@ func (m *Monitor) SetLostEvents(n uint64) {
 	if n > m.lost {
 		m.lostAt = m.clock()
 	}
-	m.lost = n
+	m.lost = max(m.lost, n) // it only grows, also when the count of one CPU could not be read
 	m.mu.Unlock()
 }
 

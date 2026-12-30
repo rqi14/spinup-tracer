@@ -189,7 +189,8 @@ unknown fields are preserved, so older state files keep loading (the page render
 
 `spinuptracerd` — Go, standard library only, `CGO_ENABLED=0 GOOS=linux GOARCH=amd64`. Runs as two processes (below), listens on the
 unix socket `/var/run/spinuptracer.sock` (0600), no TCP by default. With `API=enable` the helper opens one port and hands it to the worker, which has no
-network of its own; there only `GET /api/summary` is answered, with the key (`httpd.ServeKeyed`, 8 connections at a time). The API is served by a ~100-line HTTP/1.0 handler
+network of its own; there only `GET /api/summary`, `/api/widget` and `/metrics` are answered, with the key (`httpd.ServeKeyed`, 8 connections at a time), and
+without it the static files of the widget. The widget has its options and the key after the `#` of its address, so that they reach no server or log, and shares its drawing with the dashboard tile (`include/tile.js`). The Prometheus counters are kept in memory: the history is pruned, and a counter must not go down. The API is served by a ~100-line HTTP/1.0 handler
 (`internal/httpd`) instead of `net/http`, and docker names are fetched with a raw request: dropping `net/http` and
 `regexp` took the stripped binary from 7.6 MB to 3.7 MB.
 

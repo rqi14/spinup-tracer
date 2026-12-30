@@ -11,8 +11,8 @@ var css=
 '.stl-row{display:flex;align-items:flex-start;gap:10px;margin:6px 0}'+
 '.stl-name{width:70px;flex:none;font-weight:bold;overflow:hidden;text-overflow:ellipsis;line-height:24px}'+
 '.stl-wrap{flex:1;min-width:0}'+
-'.stl-bar{position:relative;height:22px;border:1px solid rgba(128,128,128,.45);border-radius:3px;overflow:hidden;touch-action:manipulation}'+
-'.stl-bar.stl-thin{height:10px}'+
+'.stl-bar{position:relative;height:var(--stl-h,22px);border:1px solid rgba(128,128,128,.45);border-radius:3px;overflow:hidden;touch-action:manipulation}'+
+'.stl-bar.stl-thin{height:var(--stl-h,10px)}'+
 '.stl-seg{position:absolute;top:0;bottom:0;min-width:1px;background:currentColor}'+
 '.stl-seg-unknown{color:transparent;background:repeating-linear-gradient(45deg,rgba(128,128,128,.5) 0 3px,transparent 3px 6px)}'+
 '.stl-tick{position:absolute;top:0;bottom:0;width:3px;margin-left:-1px;background:currentColor}'+
@@ -246,12 +246,13 @@ function holdLine(u,t){
   return 'Kept awake by: '+l.slice(0,2).map(function(x){return clip(x.who,60)}).join(', ')+(l.length>2?' (+'+(l.length-2)+' more)':'');
 }
 // The list under the bars after a click: everything that kept the disk awake at time o.t, each with a line that is aligned
-// with the bars. o = {disk, t, g: the part of the bar at t, busy}.
+// with the bars. o = {disk, t, g: the part of the bar at t, busy, wake: the wake-up that was clicked, if any}.
 function panelHtml(u,o,from,to,tz){
   var t=o.t, span=to-from, pos=function(a,b){a=Math.max(a,from);b=Math.min(b,to);return 'left:'+((a-from)/span*100).toFixed(3)+'%;width:'+((b-a)/span*100).toFixed(3)+'%'};
   var today=parts(to,tz).date, at=function(x){return parts(x,tz).date===today?fmt(x,tz,true):fmt(x,tz).slice(0,-3)};
   var lines=hitLines({kind:'seg',g:o.g},tz,t,o.busy,from,to), awake=o.g.state==='awake', l=awake&&u&&!u.failed&&!u.never?heldAt(u,t):[];
   var h='<button type="button" class="stl-x" title="Close (Esc)" aria-label="Close">\u2715</button><b>'+esc(o.disk+' at '+at(t))+'</b><div>'+esc(lines[0]+', '+lines[1])+(awake?'<br>'+esc(lines[2].replace(/^At [^:]*:\d\d(: )?/,'').replace(/^./,function(c){return c.toUpperCase()})):'')+'</div>';
+  if(o.wake) h+='<div><span class="red-text">Wake-up</span> at '+esc(at(o.wake.t))+(o.wake.summary?': '+esc(o.wake.summary):'')+'</div>';
   if(!awake) return h;
   if(!l.length) return h+'<div>'+esc(holdLine(u,t))+'</div>';
   h+='<div>Kept awake by '+count(l.length,'program')+' <span class="stl-note">(strong line: it used the disk, faint line: the '+Math.round(u.hold/60)+' min after that until the disk may sleep)</span></div>';
@@ -295,7 +296,7 @@ function barData(root,ev){
 }
 function inSeg(d){return Math.min(Math.max(d.t,d.h.g.t0),d.h.g.t1)}
 // Whether a click does more than show the pop-up.
-function opens(root,d){return d.h.kind==='tick'?root._stl.opts.onWake:d.h.g.state==='awake'&&root._stl.opts.holders}
+function opens(root,d){return d.h.kind==='tick'?root._stl.opts.onWake||root._stl.opts.holders:d.h.g.state==='awake'&&root._stl.opts.holders}
 function showDetails(root,ev,d){
   var s=root._stl, l=hitLines(d.h,s.tz,d.t,d.busy,s.tl.from,s.tl.to), more=opens(root,d);
   if(more&&d.h.kind==='seg') l.push(holdLine(holders(root,d.disk),inSeg(d)));
@@ -319,11 +320,11 @@ function holders(root,disk){
   return u.r;
 }
 // The open list: root._stlOpen = {disk, t, g, busy}. It is not inside root, so a refresh of the bars leaves it alone.
-function openAt(root,disk,t){
+function openAt(root,disk,t,wake){
   var s=root._stl, dk=(s.tl.disks||{})[disk], g=dk&&(dk.segments||[]).filter(function(g){return g.t0<=t&&t<=g.t1}).pop();
   if(!g) return;
   if(s.users[disk]&&s.users[disk].r&&s.users[disk].r.failed) delete s.users[disk];   // try again
-  root._stlOpen={disk:disk,t:t,g:g,busy:dk.busy};
+  root._stlOpen={disk:disk,t:t,g:g,busy:dk.busy,wake:wake};
   drawPanel(root);
 }
 function closePanel(root){
@@ -343,8 +344,9 @@ function drawPanel(root){
     p.addEventListener('click',function(ev){if(ev.target.closest('.stl-x')) closePanel(root)});
     root.parentNode.insertBefore(p,root.nextSibling);
   }
+  if(o.wake) o.wake=((s.tl.disks[o.disk]||{}).wakes||[]).filter(function(w){return w.id===o.wake.id})[0]||o.wake;   // its cause may be known by now
   var now=openPart(s.tl,o);
-  var h=panelHtml(now.state==='awake'?holders(root,o.disk):null,{disk:o.disk,t:o.t,g:now,busy:(s.tl.disks[o.disk]||{}).busy},s.tl.from,s.tl.to,s.tz), sel=window.getSelection&&getSelection();
+  var h=panelHtml(now.state==='awake'?holders(root,o.disk):null,{disk:o.disk,t:o.t,g:now,busy:(s.tl.disks[o.disk]||{}).busy,wake:o.wake},s.tl.from,s.tl.to,s.tz), sel=window.getSelection&&getSelection();
   if(!p.hidden&&(p._html===h||p._disk===o.disk&&p._t===o.t&&sel&&!sel.isCollapsed&&p.contains(sel.anchorNode))) return;   // do not take a selection away
   var focus=p.contains(document.activeElement);
   p._html=h; p._disk=o.disk; p._t=o.t; p.hidden=false; p.innerHTML=h;
@@ -373,12 +375,19 @@ function onOut(root,ev){
   hideTip();
   root.querySelectorAll&&root.querySelectorAll('.stl-cursor').forEach(function(c){c.style.display='none'});
 }
+// A tick opens the wake-up on the page that lists them, elsewhere what the disk was doing right after it.
+function onTick(root,d){
+  var w=d.h.w, s=root._stl;
+  if(s.opts.onWake){s.opts.onWake(w.id);return}
+  var g=((s.tl.disks[d.disk]||{}).segments||[]).filter(function(g){return g.state==='awake'&&g.t1>=w.t})[0];
+  openAt(root,d.disk,g?Math.max(w.t,g.t0):w.t,w);
+}
 function onClick(root,ev){
   var d=barData(root,ev);
   if(!d||!d.h){hideTip();return}
   if(!opens(root,d)){showDetails(root,ev,d);return}
   hideTip();
-  if(d.h.kind==='tick') root._stl.opts.onWake(d.h.w.id); else openAt(root,d.disk,inSeg(d));
+  if(d.h.kind==='tick') onTick(root,d); else openAt(root,d.disk,inSeg(d));
 }
 // Enter opens the list at the last time the disk was awake; the arrow keys move the time.
 function onKey(root,ev){

@@ -1,8 +1,10 @@
 package monitor
 
 import (
+	"bytes"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 )
 
@@ -104,4 +106,96 @@ func (m *Monitor) Summary(hours int) Summary {
 		s.LastWake = &t
 	}
 	return s
+}
+
+// Widget is what the timeline for other dashboards is drawn from, see include/widget.js: the parts of /api/state and
+// /api/timeline that hold no names of programs, files, users or addresses.
+type Widget struct {
+	State struct {
+		Now     float64                `json:"now"`
+		TraceOK bool                   `json:"trace_ok"`
+		Paused  bool                   `json:"paused"`
+		Disks   map[string]widgetState `json:"disks"`
+	} `json:"state"`
+	Timeline TimelineResult `json:"timeline"`
+	TZ       string         `json:"tz"` // of the server; "" = not known
+}
+
+type widgetState struct {
+	State string  `json:"state"`
+	Since float64 `json:"since"` // 0 = not known
+}
+
+func (m *Monitor) Widget(hours int) Widget {
+	w := Widget{Timeline: m.timeline(nil, hours)}
+	for _, d := range w.Timeline.Disks {
+		for i := range d.Wakes {
+			d.Wakes[i] = TimelineWake{T: d.Wakes[i].T}
+		}
+		for i := range d.Segments { // a history file that somebody edited can have any text here
+			if s := &d.Segments[i]; s.State != "awake" && s.State != "asleep" {
+				s.State = "unknown"
+			}
+		}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.clock()
+	w.State.Now, w.State.TraceOK, w.State.Paused, w.TZ = now, m.traceOK, now < m.pausedUntil, m.uses.tz
+	w.State.Disks = map[string]widgetState{}
+	for n, d := range m.disks {
+		w.State.Disks[n] = widgetState{d.state, d.since}
+	}
+	return w
+}
+
+// countLocked adds the time since the last call to the counters. A longer gap was not observed: the server was suspended.
+func (m *Monitor) countLocked(now float64) {
+	dt := now - m.countAt
+	m.countAt = now
+	if dt <= 0 || dt > 60 {
+		return
+	}
+	for _, d := range m.disks {
+		if d.state != "" {
+			d.seenSecs += dt
+		}
+		if d.state == "asleep" {
+			d.sleptSecs += dt
+		}
+	}
+}
+
+// Metrics is the answer to Prometheus, in its text format. Numbers and disk names only, like Summary.
+func (m *Monitor) Metrics() []byte {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var b bytes.Buffer
+	head := func(name, typ, help string) {
+		fmt.Fprintf(&b, "# HELP spinuptracer_%s %s\n# TYPE spinuptracer_%s %s\n", name, help, name, typ)
+	}
+	bit := func(v bool) int {
+		if v {
+			return 1
+		}
+		return 0
+	}
+	label := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`)
+	perDisk := func(name, typ, help string, value func(d *disk) any) {
+		head(name, typ, help)
+		for _, n := range m.order {
+			if d := m.disks[n]; d.state != "" {
+				fmt.Fprintf(&b, "spinuptracer_%s{disk=\"%s\"} %v\n", name, label.Replace(n), value(d))
+			}
+		}
+	}
+	perDisk("disk_asleep", "gauge", "1 = the disk is spun down, 0 = it is spinning.", func(d *disk) any { return bit(d.state == "asleep") })
+	perDisk("disk_asleep_seconds_total", "counter", "Time the disk was seen asleep.", func(d *disk) any { return int64(d.sleptSecs) })
+	perDisk("disk_observed_seconds_total", "counter", "Time the disk was seen asleep or awake.", func(d *disk) any { return int64(d.seenSecs) })
+	perDisk("disk_wakeups_total", "counter", "Wake-ups of the disk.", func(d *disk) any { return d.woke })
+	head("tracing_ok", "gauge", "1 = the causes of wake-ups are being recorded.")
+	fmt.Fprintf(&b, "spinuptracer_tracing_ok %d\n", bit(m.traceOK && m.clock() >= m.pausedUntil))
+	head("lost_events_total", "counter", "Trace events the kernel dropped before they were read.")
+	fmt.Fprintf(&b, "spinuptracer_lost_events_total %d\n", m.lost)
+	return b.Bytes()
 }

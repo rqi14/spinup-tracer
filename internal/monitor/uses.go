@@ -152,6 +152,7 @@ type useBook struct {
 	defDelay    int64 // of the server, in seconds
 	defKnown    bool
 	writeMethod string // how the array writes, md_write_method: "1" = turbo write
+	tz          string // time zone of the server, timeZone; "" = not known
 }
 
 // group is what a user can act on: the container, VM or script, or else the program.
@@ -426,7 +427,7 @@ func (m *Monitor) readDelaysLocked(now float64) {
 		return
 	}
 	m.uses.delays = now
-	def, known, method := int64(0), false, ""
+	def, known, method, tz := int64(0), false, "", ""
 	if b, err := os.ReadFile(m.o.VarIni); err == nil {
 		for _, l := range strings.Split(string(b), "\n") {
 			switch k, v, _ := strings.Cut(strings.TrimSpace(l), "="); k {
@@ -434,10 +435,12 @@ func (m *Monitor) readDelaysLocked(now float64) {
 				def, known = parseDelay(strings.Trim(v, `"`))
 			case "md_write_method":
 				method = strings.Trim(v, `"`)
+			case "timeZone":
+				tz = strings.Trim(v, `"`)
 			}
 		}
 	}
-	m.uses.defDelay, m.uses.defKnown, m.uses.writeMethod = def, known, method
+	m.uses.defDelay, m.uses.defKnown, m.uses.writeMethod, m.uses.tz = def, known, method, tz
 	b, err := os.ReadFile(m.o.DisksIni)
 	if err != nil {
 		return

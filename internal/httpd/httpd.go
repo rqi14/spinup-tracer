@@ -42,9 +42,15 @@ func Serve(ln net.Listener, h Handler) error {
 // keyedAtOnce bounds what strangers on the network can keep busy: each connection ends after a few seconds.
 const keyedAtOnce = 8
 
-// ServeKeyed is Serve for a port that others can reach: it answers only requests with the key in X-API-Key, and only a
-// few at a time. The rest wait in the kernel's queue.
-func ServeKeyed(ln net.Listener, key string, h Handler) error {
+// Page is a file that anybody may have.
+type Page struct {
+	Type string
+	Body []byte
+}
+
+// ServeKeyed is Serve for a port that others can reach: it answers only requests with the key (as X-API-Key or
+// Authorization: Bearer), and only a few at a time. The rest wait in the kernel's queue. pages, by path, need no key.
+func ServeKeyed(ln net.Listener, key string, pages map[string]Page, h Handler) error {
 	slots := make(chan struct{}, keyedAtOnce)
 	for {
 		slots <- struct{}{}
@@ -59,15 +65,15 @@ func ServeKeyed(ln net.Listener, key string, h Handler) error {
 		}
 		go func() {
 			defer func() { <-slots }()
-			serveConn(c, &key, h)
+			serveConn(c, &key, pages, h)
 		}()
 	}
 }
 
 // ServeConn handles exactly one request on c and closes it.
-func ServeConn(c net.Conn, h Handler) { serveConn(c, nil, h) }
+func ServeConn(c net.Conn, h Handler) { serveConn(c, nil, nil, h) }
 
-func serveConn(c net.Conn, key *string, h Handler) {
+func serveConn(c net.Conn, key *string, pages map[string]Page, h Handler) {
 	defer c.Close()
 	_ = c.SetDeadline(time.Now().Add(timeout))
 	method, target, got, err := readRequest(c)
@@ -75,11 +81,15 @@ func serveConn(c net.Conn, key *string, h Handler) {
 		write(c, 400, "", []byte(`{"error":"`+err+`"}`))
 		return
 	}
-	if key != nil && (*key == "" || subtle.ConstantTimeCompare([]byte(got), []byte(*key)) != 1) {
-		write(c, 401, "", []byte(`{"error":"wrong or missing X-API-Key"}`))
+	p, qs, _ := strings.Cut(target, "?")
+	if pg, ok := pages[p]; ok && method == "GET" {
+		write(c, 200, pg.Type, pg.Body)
 		return
 	}
-	p, qs, _ := strings.Cut(target, "?")
+	if key != nil && (*key == "" || subtle.ConstantTimeCompare([]byte(got), []byte(*key)) != 1) {
+		write(c, 401, "", []byte(`{"error":"wrong or missing API key"}`))
+		return
+	}
 	q, qerr := url.ParseQuery(qs)
 	if qerr != nil {
 		write(c, 400, "", []byte(`{"error":"bad query string"}`))
@@ -90,7 +100,7 @@ func serveConn(c net.Conn, key *string, h Handler) {
 	write(c, status, ctype, body)
 }
 
-// readRequest reads the request line and headers; key is the X-API-Key header. It returns a short error text (safe to embed in JSON)
+// readRequest reads the request line and headers; key is the one in the X-API-Key or Authorization header. It returns a short error text (safe to embed in JSON)
 // instead of an error value because every failure is answered the same way, with a 400.
 func readRequest(c net.Conn) (method, target, key, errText string) {
 	buf := make([]byte, 0, 1024)
@@ -128,6 +138,10 @@ func readRequest(c net.Conn) (method, target, key, errText string) {
 			}
 		case "x-api-key":
 			key = strings.TrimSpace(v)
+		case "authorization":
+			if typ, k, _ := strings.Cut(strings.TrimSpace(v), " "); strings.EqualFold(typ, "Bearer") {
+				key = strings.TrimSpace(k)
+			}
 		case "transfer-encoding":
 			return "", "", "", "request bodies are not accepted"
 		}
@@ -148,7 +162,7 @@ func write(c net.Conn, status int, ctype string, body []byte) {
 	head = append(head, ctype...)
 	head = append(head, "\r\nContent-Length: "...)
 	head = strconv.AppendInt(head, int64(len(body)), 10)
-	head = append(head, "\r\nConnection: close\r\n\r\n"...)
+	head = append(head, "\r\nCache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"...)
 	head = append(head, body...)
 	_, _ = c.Write(head)
 }

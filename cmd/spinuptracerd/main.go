@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"slices"
@@ -90,10 +91,12 @@ func workerMain() {
 		}
 	}
 	var api net.Listener
+	var pages map[string]httpd.Page
 	if os.Getenv("ST_API_PORT") != "" {
 		if api, err = apiListener(); err != nil {
 			log.Printf("spinuptracer: the API for dashboards is off: %v", err)
 		}
+		pages = widgetPages()
 	}
 	sock := sockPath()
 	os.Remove(sock) // stale socket from an unclean exit
@@ -146,8 +149,12 @@ func workerMain() {
 	go func() { log.Printf("spinuptracer: api stopped: %v", httpd.Serve(ln, mon.Serve)) }()
 	if api != nil {
 		// The numbers only: nothing on the network can read names of programs or files, or change anything.
-		go httpd.ServeKeyed(api, os.Getenv("ST_API_KEY"), func(method, p string, q url.Values) (int, string, []byte) {
-			if p != "/api/summary" {
+		go httpd.ServeKeyed(api, os.Getenv("ST_API_KEY"), pages, func(method, p string, q url.Values) (int, string, []byte) {
+			switch p {
+			case "/api/summary", "/api/widget":
+			case "/metrics":
+				p = "/api/metrics"
+			default:
 				p = "" // not found
 			}
 			return mon.Serve(method, p, q)
@@ -232,6 +239,25 @@ func workerMain() {
 			tick = false
 		}
 	}
+}
+
+// widgetPages reads the files of the widget for other dashboards. They hold no data: the browser asks for that with the key.
+func widgetPages() map[string]httpd.Page {
+	exe, _ := os.Executable()
+	pages := map[string]httpd.Page{}
+	for path, file := range map[string]string{"/widget": "widget.html", "/widget.js": "widget.js", "/tile.js": "tile.js", "/timeline.js": "timeline.js"} {
+		b, err := os.ReadFile(filepath.Join(filepath.Dir(exe), "include", file))
+		if err != nil {
+			log.Printf("spinuptracer: no widget for other dashboards: %v", err)
+			return nil
+		}
+		typ := "text/javascript; charset=utf-8"
+		if path == "/widget" {
+			typ = "text/html; charset=utf-8"
+		}
+		pages[path] = httpd.Page{Type: typ, Body: b}
+	}
+	return pages
 }
 
 // dataDir picks where state.json lives. An explicit setting wins; otherwise the SSD pool with the appdata

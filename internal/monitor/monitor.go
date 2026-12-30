@@ -172,6 +172,10 @@ type disk struct {
 	ownDelay   bool    // set for this disk, not the default of the server
 	lastIO     float64 // when the read and write counters last changed; 0 = not seen yet
 	last       lastUse
+
+	// For Prometheus, see Metrics: since this process started, because the history is pruned and counters must only grow.
+	sleptSecs, seenSecs float64
+	woke                int
 }
 
 type Monitor struct {
@@ -214,6 +218,7 @@ type Monitor struct {
 	started     float64
 	lastSave    float64
 	events      int64
+	countAt     float64 // see countLocked
 	lost        uint64  // events the kernel trace buffer dropped (cumulative)
 	lostAt      float64 // when lost last grew; 0 = never
 	usage       usageRing
@@ -612,6 +617,7 @@ func (m *Monitor) housekeep() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.clock()
+	m.countLocked(now)
 	for id, due := range m.pend {
 		if now >= due && (now >= due+maxPostpone || !m.heldLocked(id)) {
 			m.finalizeLocked(id)
@@ -756,6 +762,7 @@ func (m *Monitor) Observe(counters map[string]Counters, states map[string]string
 	now := m.clock()
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.countLocked(now) // the time until now belongs to the state until now
 	flipped := false
 	defer func() {
 		if flipped {
@@ -827,6 +834,7 @@ func (m *Monitor) recordWake(d *disk, now float64) {
 		t = d.firstAct
 	}
 	m.wakeSeq++
+	d.woke++
 	w := Wake{ID: m.wakeSeq, T: t, Observed: now, Disk: d.name, Paused: now < m.pausedUntil,
 		Reads: d.pendR, Writes: d.pendW, HadIO: hadIO, Pending: true}
 	d.firstAct, d.lastAct, d.pendR, d.pendW = 0, 0, 0, 0

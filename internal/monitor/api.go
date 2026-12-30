@@ -176,7 +176,7 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, string, []byte) {
 	var want string
 	switch {
 	case p == "/api/state", p == "/api/wakes", strings.HasPrefix(p, "/api/wakes/"), p == "/api/stats", p == "/api/notes",
-		p == "/api/culprits", p == "/api/advice", p == "/api/timeline", p == "/api/summary", p == "/api/holders", p == "/api/pool-io":
+		p == "/api/culprits", p == "/api/advice", p == "/api/timeline", p == "/api/summary", p == "/api/widget", p == "/api/metrics", p == "/api/holders", p == "/api/pool-io":
 		want = "GET"
 	case p == "/api/pause", p == "/api/resume", p == "/api/note":
 		want = "POST"
@@ -328,6 +328,14 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, string, []byte) {
 			return fail(400, "%v", err)
 		}
 		return reply(200, m.Summary(hours))
+	case p == "/api/widget":
+		hours, err := intParam(q, "hours", 24, 1, 720)
+		if err != nil {
+			return fail(400, "%v", err)
+		}
+		return reply(200, m.Widget(hours))
+	case p == "/api/metrics":
+		return 200, "text/plain; version=0.0.4; charset=utf-8", m.Metrics()
 	case p == "/api/timeline":
 		hours, err := intParam(q, "hours", 24, 1, 720)
 		if err != nil {

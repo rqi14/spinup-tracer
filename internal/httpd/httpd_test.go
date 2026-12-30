@@ -113,7 +113,8 @@ func TestServeKeyed(t *testing.T) {
 		t.Skip(err)
 	}
 	defer ln.Close()
-	go ServeKeyed(ln, key, echo)
+	go ServeKeyed(ln, key, map[string]Page{"/page": {"text/html", []byte("free")}}, echo)
+	path := "/secret"
 	ask := func(head string) string {
 		c, err := net.Dial("tcp", ln.Addr().String())
 		if err != nil {
@@ -121,7 +122,7 @@ func TestServeKeyed(t *testing.T) {
 		}
 		defer c.Close()
 		c.SetDeadline(time.Now().Add(5 * time.Second))
-		io.WriteString(c, "GET /secret HTTP/1.1\r\nHost: x\r\n"+head+"\r\n")
+		io.WriteString(c, "GET "+path+" HTTP/1.1\r\nHost: x\r\n"+head+"\r\n")
 		b, _ := io.ReadAll(c)
 		return string(b)
 	}
@@ -130,15 +131,27 @@ func TestServeKeyed(t *testing.T) {
 			t.Fatalf("right key: %q", got)
 		}
 	}
-	for _, h := range []string{"", "X-API-Key:\r\n", "X-API-Key: 0123456789abcdeF\r\n", "X-API-Key: " + key + "0\r\n", "X-API-Key: 0\r\n"} {
+	for _, h := range []string{"", "X-API-Key:\r\n", "X-API-Key: 0123456789abcdeF\r\n", "X-API-Key: " + key + "0\r\n", "X-API-Key: 0\r\n", "Authorization: Bearer\r\n", "Authorization: Basic " + key + "\r\n", "Authorization: Bearer " + key + "0\r\n"} {
 		if got := ask(h); !strings.HasPrefix(got, "HTTP/1.0 401") || strings.Contains(got, "secret") {
 			t.Errorf("%q: %q", h, got)
+		}
+	}
+	if got := ask("Authorization: Bearer " + key + "\r\n"); !strings.HasPrefix(got, "HTTP/1.0 200") {
+		t.Errorf("bearer: %q", got)
+	}
+	path = "/page?x"
+	if got := ask(""); !strings.HasPrefix(got, "HTTP/1.0 200") || !strings.HasSuffix(got, "\r\n\r\nfree") {
+		t.Errorf("page: %q", got)
+	}
+	for _, path = range []string{"/page/", "/page/../secret", "//page", "/"} {
+		if got := ask(""); !strings.HasPrefix(got, "HTTP/1.0 401") {
+			t.Errorf("%s: %q", path, got)
 		}
 	}
 	cl, sv := net.Pipe()
 	defer cl.Close()
 	empty := ""
-	go serveConn(sv, &empty, echo)
+	go serveConn(sv, &empty, nil, echo)
 	go io.WriteString(cl, "GET /x HTTP/1.0\r\n\r\n")
 	if b, _ := io.ReadAll(cl); !strings.HasPrefix(string(b), "HTTP/1.0 401") {
 		t.Errorf("no key set must not mean open: %q", b)

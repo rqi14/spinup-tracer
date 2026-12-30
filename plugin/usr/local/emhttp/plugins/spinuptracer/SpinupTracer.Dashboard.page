@@ -49,70 +49,24 @@ $mytiles[$pluginname]['column2'] = <<<EOT
 EOT;
 $st_tz = $GLOBALS['var']['timeZone'] ?? date_default_timezone_get();
 ?>
-<style>
-#spinuptracer-dashboard .st-row{margin:6px 0 10px}
-#spinuptracer-dashboard .st-top{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
-#spinuptracer-dashboard .st-mut{opacity:.65;font-size:.9em}
-#spinuptracer-dashboard .st-slept{margin-left:auto;font-weight:bold}
-#spinuptracer-dashboard .st-foot{display:flex;gap:10px;align-items:baseline;margin-top:2px;line-height:1.5}
-#spinuptracer-dashboard .st-last{flex:1 1 0;width:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#spinuptracer-dashboard .st-foot .st-trend{flex:none;font-size:.9em}
-#spinuptracer-dashboard .st-sum{display:flex;gap:12px;align-items:center;margin:0 0 12px;line-height:1.5}
-#spinuptracer-dashboard .st-sum b{font-size:2.4em;line-height:1}
-/* Small text: mixed with the colour of the text around it, so that it is lighter on dark themes and darker on light ones. */
-#spinuptracer-dashboard .st-up{color:color-mix(in srgb,var(--green-800,#4f8a10) 65%,currentColor)}
-#spinuptracer-dashboard .st-down{color:color-mix(in srgb,var(--orange-300,#e68a00) 80%,currentColor)}
-#spinuptracer-dashboard .stl-axis{margin-top:2px}
-</style>
-<script src="/plugins/spinuptracer/include/timeline.js?v=<?=@filemtime('/usr/local/emhttp/plugins/spinuptracer/include/timeline.js')?>"></script>
+<?php foreach (['timeline.js', 'tile.js'] as $st_js): ?>
+<script src="/plugins/spinuptracer/include/<?=$st_js?>?v=<?=@filemtime("/usr/local/emhttp/plugins/spinuptracer/include/$st_js")?>"></script>
+<?php endforeach; ?>
 <script>
 (function boot(retries){
 var tile=document.getElementById('spinuptracer-dashboard');
 // This script is emitted before the dashboard inserts the tile, so the element may not exist yet: retry
 // briefly while the page loads (found on a real dashboard; the tile stayed on "Loading..." without it).
-if(!tile||!window.SpinupTimeline){ if(retries>0) setTimeout(function(){boot(retries-1)},250); return; }
-var T=window.SpinupTimeline, E=T.esc, get=T.call, TZ=<?=json_encode($st_tz)?>, REFRESH_MS=30000, HOURS=<?=$dashHours?>, SHADE=<?=json_encode($dashShade)?>;
+if(!tile||!window.SpinupTile){ if(retries>0) setTimeout(function(){boot(retries-1)},250); return; }
+var T=window.SpinupTimeline, get=T.call, TZ=<?=json_encode($st_tz)?>, REFRESH_MS=30000, HOURS=<?=$dashHours?>, SHADE=<?=json_encode($dashShade)?>;
 var status=document.getElementById('st-dash-status'), lostEl=document.getElementById('st-dash-lost'), body=document.getElementById('st-dash-body'), timer=null, busy=false;
 // The dashboard may evaluate this script more than once: stop the previous instance's timer first.
 if(window.stDashStop) window.stDashStop();
 
-// "18 h 16 min", or "5 d 3 h".
-function span(s){
-  var m=Math.round(s/60), h=Math.floor(m/60);
-  return h>=48?Math.floor(h/24)+' d '+h%24+' h':(h?h+' h ':'')+m%60+' min';
-}
-var RANGE=HOURS>24?HOURS/24+' days':'24 hours', USUAL='Compared with the '+Math.max(7,HOURS/24)+' days before';
-// More or less than usual: up, down or neither.
-function trend(diff,small,text){
-  var c=Math.abs(diff)<small?'':diff>0?'st-up':'st-down';
-  return '<span class="st-trend '+(c||'st-mut')+'" title="'+USUAL+'">'+(c?(diff>0?'\u25b2 ':'\u25bc ')+E(text):'as usual')+'</span>';
-}
-// How much of the time the disks slept, all of them together. Without a trend when that is not known for each.
-function sumHtml(l){
-  var n=0, now=0, was=0, known=true;
-  l.forEach(function(d){if(d.seen_s>0){n++; now+=d.slept_s/d.seen_s; if(d.usual==null) known=false; else was+=d.usual}});
-  if(!n) return '';
-  now=Math.round(now/n*100); was=Math.round(was/n*100);
-  return '<div class="st-sum"><b>'+now+'%</b><span>asleep in the last '+RANGE+(known?'<br>'+trend(now-was,1,Math.abs(now-was)+' pp from the usual '+was+'%'):'')+'</span></div>';
-}
-
 // Build everything first, then touch the DOM once: a failed refresh never leaves a half-updated tile.
 function build(st,tl,wk){
-  var today=T.dayStart(st.now||tl.to,TZ), disks=st.disks||{};
-  var rows=T.names(disks).map(function(n){
-    var d=disks[n], dk=(tl.disks&&tl.disks[n])||{segments:[],wakes:[]}, wakes=dk.wakes||[];
-    var n_today=wakes.filter(function(w){return w.t>=today}).length;
-    var last=wakes.length?wakes[wakes.length-1]:null;
-    var slept=dk.seen_s>0?'<span class="st-slept">slept '+span(dk.slept_s)+'</span>':'', diff=dk.slept_s-dk.usual*dk.seen_s;
-    var lastLine=last?T.fmt(last.t,TZ,HOURS<=24)+' '+(last.who||last.summary):'no wake-ups in the last '+(HOURS>24?HOURS/24+' days':'24 h');
-    return '<div class="st-row"><div class="st-top"><b>'+E(n)+'</b>'+T.stateHtml(d.state)
-      +'<span class="st-mut">'+(d.since?'since '+E(T.fmt(d.since,TZ,st.now-d.since<86400)):'')+' \u00b7 '+T.count(n_today,'wake-up')+' today</span>'+slept+'</div>'
-      +T.barHtml(dk,tl.from,tl.to,TZ,true,n,SHADE)
-      +'<div class="st-foot"><div class="st-last st-mut" title="'+E(last?last.summary:'')+'">'+E(lastLine)+'</div>'
-      +(slept&&dk.usual!=null?trend(diff,HOURS*75,span(Math.abs(diff))+' vs. usual'):'')+'</div></div>';
-  }).join('');
   var w=(wk.wakes||[])[0];
-  return {html:sumHtml(T.names(disks).map(function(n){return (tl.disks&&tl.disks[n])||{}}))+(rows||'<span class="st-mut">No spinning disks tracked.</span>')+T.axisHtml(tl.from,tl.to,TZ,0),
+  return {html:window.SpinupTile.html(st,tl,{tz:TZ,hours:HOURS,shade:SHADE}),
           latest:w?'Latest wake-up: '+w.disk+' '+T.fmt(w.t,TZ):'', why:w&&w.shown.summary||'', ok:!!st.trace_ok, paused:!!st.paused, lost:(st.lost_at||0)>st.now-86400, tl:tl};
 }
 function show(b){
