@@ -233,6 +233,28 @@ func TestClockSetBack(t *testing.T) {
 	}
 }
 
+// After the clock was set back by an hour a sleeping disk still gets its cause.
+func TestClockSetBackCause(t *testing.T) {
+	e := newEnv(t, "")
+	e.c.t = 1e6
+	e.m.Observe(allCtr, st("asleep", "asleep", "asleep"))
+	e.m.noticeGap()
+	e.c.t += 30
+	e.m.Observe(allCtr, st("awake", "asleep", "asleep"))
+	e.c.t += 30
+	e.m.Observe(allCtr, st("asleep", "asleep", "asleep"))
+	e.m.countAt = e.c.t
+	e.c.t -= 3600
+	e.m.noticeGap()
+	e.c.t += 30
+	e.m.OnAccess(attrib.Access{T: e.c.t, Dev: dev(9, 1), Disk: true, Via: "direct", Proc: attrib.Proc{PID: 9, Comm: "cat"}})
+	e.m.Observe(allCtr, st("awake", "asleep", "asleep"))
+	w := e.m.wakes[len(e.m.wakes)-1]
+	if !strings.Contains(string(w.Attribution), "cat") {
+		t.Errorf("%+v %s", w, w.Attribution)
+	}
+}
+
 // A day that begins at 01:00.
 func TestNoMidnight(t *testing.T) {
 	z, err := time.LoadLocation("America/Santiago")

@@ -20,12 +20,15 @@ func TestUsedButNotSeen(t *testing.T) {
 			t.Errorf("used %v: %+v", used, at.Execs)
 		}
 	}
-	m.wakes = []Wake{{ID: 1, T: 1000, Observed: 1000, Disk: "disk2", HadIO: true, Pending: true}}
-	m.pend[1] = 1020
-	m.finalizeLocked(1)
-	var at Attribution
-	if json.Unmarshal(m.wakes[0].Attribution, &at) != nil || !strings.Contains(at.Summary, "parity check") || causeOf(m.wakes[0]).short() != "cause unknown" {
-		t.Errorf("%s", m.wakes[0].Attribution)
+	for tracing, want := range map[bool]string{true: "parity check", false: "tracing was not working"} {
+		m.SetTraceStatus(tracing, 0, tracing)
+		m.wakes = []Wake{{ID: 1, T: 1000, Observed: 1000, Disk: "disk2", HadIO: true, Pending: true}}
+		m.pend[1] = 1020
+		m.finalizeLocked(1)
+		var at Attribution
+		if json.Unmarshal(m.wakes[0].Attribution, &at) != nil || !strings.Contains(at.Summary, want) || causeOf(m.wakes[0]).short() != "cause unknown" {
+			t.Errorf("%s", m.wakes[0].Attribution)
+		}
 	}
 }
 

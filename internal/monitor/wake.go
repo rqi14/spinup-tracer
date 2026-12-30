@@ -221,6 +221,8 @@ func (m *Monitor) finalizeLocked(id int) {
 	switch {
 	case at.Trigger == nil && held:
 		at.Summary = "a program used the disk through the user share; which one could not be seen, as its request was not finished"
+	case at.Trigger == nil && !m.traceOK && len(at.Execs) == 0:
+		at.Summary = "the cause is not known: tracing was not working"
 	case at.Trigger == nil && w.HadIO:
 		at.Summary = "the disk was used, but no program was seen doing it; probably the array itself: a parity check, a rebuild or a turbo write (reconstruct write)"
 	default:

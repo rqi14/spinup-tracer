@@ -1285,6 +1285,9 @@ func (m *Monitor) noticeGap() {
 			t := &m.transitions[i]
 			t.T, t.GapFrom = min(t.T, now), min(t.GapFrom, now)
 		}
+		for _, d := range m.disks { // nor may the next access count as one from before the disk went to sleep
+			d.asleepAt = min(d.asleepAt, now)
+		}
 	}
 	if m.countAt == 0 || now-m.countAt-busy <= maxGap {
 		return
