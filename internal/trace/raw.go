@@ -436,7 +436,7 @@ func (l *layout) event(p []byte, ts uint64) (Event, bool) {
 		if !ok {
 			return Event{}, false
 		}
-		e.Name = l.intern(str)
+		e.Name = l.intern(host(str))
 	case KindXfsLookup:
 		str, ok := dataLoc(p, d.fname)
 		if !ok {
@@ -498,6 +498,18 @@ func cstr(b []byte) []byte {
 
 // intern avoids one allocation per event for the few distinct comms and executable paths. The map is
 // capped so a fork-bomb of unique names cannot grow it without bound.
+// host is the address without the port, which is another one each time the client connects: 192.0.2.7:845, [2001:db8::7]:845.
+func host(b []byte) []byte {
+	i := bytes.LastIndexByte(b, ':')
+	if i > 1 && b[0] == '[' && b[i-1] == ']' {
+		return b[1 : i-1]
+	}
+	if i > 0 && bytes.IndexByte(b, ':') == i {
+		return b[:i]
+	}
+	return b
+}
+
 func (l *layout) intern(b []byte) string {
 	if s, ok := l.comms[string(b)]; ok { // no allocation for the lookup
 		return s

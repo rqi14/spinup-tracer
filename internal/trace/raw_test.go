@@ -268,14 +268,20 @@ func dataLocWord(off, n int) uint32 { return uint32(off) | uint32(n)<<16 }
 
 func TestDecodeNFS(t *testing.T) {
 	l := fixtureLayout(t)
-	b := make([]byte, 32, 64)
-	binary.LittleEndian.PutUint16(b, 2079) // id from the real format fixture
-	binary.LittleEndian.PutUint32(b[4:], 900)
-	binary.LittleEndian.PutUint32(b[28:], dataLocWord(32, 10))
-	b = append(b, "192.0.2.7\x00"...)
-	evs, _ := l.decodePage(page(4096, 5000, 0, rec(1, b)), nil)
-	if len(evs) != 1 || evs[0].Kind != KindNFS || evs[0].TID != 900 || evs[0].Name != "192.0.2.7" {
-		t.Fatalf("%+v", evs)
+	// The kernel writes the port behind the address.
+	for addr, want := range map[string]string{"192.0.2.7:845": "192.0.2.7", "[2001:db8::7]:845": "2001:db8::7", "192.0.2.7": "192.0.2.7", "2001:db8::7": "2001:db8::7", "": ""} {
+		b := make([]byte, 32, 64)
+		binary.LittleEndian.PutUint16(b, 2079) // id from the real format fixture
+		binary.LittleEndian.PutUint32(b[4:], 900)
+		binary.LittleEndian.PutUint32(b[28:], dataLocWord(32, len(addr)+1))
+		b = append(append(b, addr...), 0)
+		for len(b)%4 != 0 {
+			b = append(b, 0)
+		}
+		evs, _ := l.decodePage(page(4096, 5000, 0, rec(1, b)), nil)
+		if len(evs) != 1 || evs[0].Kind != KindNFS || evs[0].TID != 900 || evs[0].Name != want {
+			t.Fatalf("%s: %+v", addr, evs)
+		}
 	}
 }
 
