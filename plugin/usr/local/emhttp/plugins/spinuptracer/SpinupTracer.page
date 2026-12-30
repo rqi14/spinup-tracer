@@ -265,6 +265,15 @@ For Homepage, Prometheus with Grafana and similar on your network. Opens the por
 <?php if ($st_api === 'enable'): ?>
 <dt>Timeline for Homepage:</dt>
 <dd><input type="button" value="Copy for services.yaml" onclick="dwCopy(this,'dw-homepage')"></dd>
+<?php if (preg_match('/\.(app|dev|page|new|day|foo|zip|mov|ing|meme|nexus|channel)(:\d+)?$/i', $_SERVER['HTTP_HOST'] ?? '', $st_tld)): ?>
+<dt>&nbsp;</dt>
+<dd><span class="orange-text">Browsers open .<?=htmlspecialchars(strtolower($st_tld[1]))?> names over https only, and this port has no https: keep the IP address, or put a reverse proxy in front.</span></dd>
+<?php endif; ?>
+</dl>
+<blockquote class="inline_help">
+Copies the configuration of the timeline with the IP address of this server. A host name works too, unless browsers insist on https for it, as for all names that end in .dev or .app. If you open Homepage itself over https, the timeline needs https as well: put the port behind your reverse proxy.
+</blockquote>
+<dl>
 <?php endif; ?>
 <dt>&nbsp;</dt>
 <dd><span><input type="submit" name="#apply" value="Apply"><input type="button" value="Done" onclick="done()"></span></dd>
