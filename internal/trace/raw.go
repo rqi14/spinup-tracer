@@ -172,6 +172,7 @@ func (l *layout) add(name, text string) error {
 		get("parent_pid", &d.ppid)
 		get("child_pid", &d.pid)
 		get("child_comm", &d.comm)
+		d.commLen = f.fields["child_comm"].size // 4 = a __data_loc, else the name itself (Linux 6.12)
 	case "xfs/xfs_lookup":
 		d.kind = KindXfsLookup
 		get("dev", &d.dev)
@@ -374,7 +375,10 @@ func (l *layout) event(p []byte, ts uint64) (Event, bool) {
 		e.Exe = l.intern(str)
 		e.ExecPID = int(int32(le.Uint32(p[d.pid:])))
 	case KindFork:
-		str, ok := dataLoc(p, d.comm)
+		str, ok := cstr(p[d.comm:d.comm+d.commLen]), true
+		if d.commLen == 4 {
+			str, ok = dataLoc(p, d.comm)
+		}
 		if !ok {
 			return Event{}, false
 		}

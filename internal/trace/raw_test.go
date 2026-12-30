@@ -266,6 +266,35 @@ func BenchmarkDecodeFixtures(b *testing.B) {
 
 func dataLocWord(off, n int) uint32 { return uint32(off) | uint32(n)<<16 }
 
+// In Linux 6.12 (Unraid 7.1, 7.2) the names in this event are arrays of 16 characters.
+func TestDecodeForkFixedNames(t *testing.T) {
+	l := fixtureLayout(t)
+	if err := l.add("sched/sched_process_fork", `name: sched_process_fork
+ID: 311
+format:
+	field:unsigned short common_type;	offset:0;	size:2;	signed:0;
+	field:int common_pid;	offset:4;	size:4;	signed:1;
+
+	field:char parent_comm[16];	offset:8;	size:16;	signed:0;
+	field:pid_t parent_pid;	offset:24;	size:4;	signed:1;
+	field:char child_comm[16];	offset:28;	size:16;	signed:0;
+	field:pid_t child_pid;	offset:44;	size:4;	signed:1;
+`); err != nil {
+		t.Fatal(err)
+	}
+	b := make([]byte, 48)
+	binary.LittleEndian.PutUint16(b, 311)
+	binary.LittleEndian.PutUint32(b[4:], 700)
+	copy(b[8:], "bash")
+	binary.LittleEndian.PutUint32(b[24:], 700)
+	copy(b[28:], "bash")
+	binary.LittleEndian.PutUint32(b[44:], 701)
+	evs, _ := l.decodePage(page(4096, 5000, 0, rec(1, b)), nil)
+	if len(evs) != 1 || evs[0].PPID != 700 || evs[0].ChildPID != 701 || evs[0].ChildComm != "bash" {
+		t.Fatalf("%+v", evs)
+	}
+}
+
 func TestDecodeForkAndLookup(t *testing.T) {
 	l := fixtureLayout(t)
 	forkID, lookID := uint16(110), uint16(980) // ids from the real format fixtures

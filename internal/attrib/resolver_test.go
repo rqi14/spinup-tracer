@@ -84,12 +84,15 @@ func TestResolverGoneAndExec(t *testing.T) {
 	if p := r.Lookup(4242, "<...>"); p.Comm != "smartctl" || p.Cmd != "/usr/sbin/smartctl" {
 		t.Fatalf("%+v", p)
 	}
-	// entries expire
+	// it is still the same process, however long ago that was: another one with this pid would have been forked
 	now := time.Now()
-	r.now = func() time.Time { return now.Add(11 * time.Minute) }
-	r.cache = map[int]procEnt{}
-	if p := r.Lookup(4242, "x"); p.Cmd != "" {
-		t.Fatalf("exec note should have expired: %+v", p)
+	r.now = func() time.Time { return now.Add(24 * time.Hour) }
+	if p := r.Lookup(4242, ""); p.Comm != "smartctl" {
+		t.Fatalf("%+v", p)
+	}
+	r.NoteFork(1, 4242, "cron")
+	if p := r.Lookup(4242, ""); p.Comm != "cron" || p.Cmd != "" {
+		t.Fatalf("%+v", p)
 	}
 }
 
@@ -292,7 +295,7 @@ func TestAncestorSeenEarlierAndGone(t *testing.T) {
 	r2.NoteFork(1, 600, "x")
 	r2.NoteExec(600, "/boot/job.sh")
 	for i := 0; i < 5; i++ {
-		now = now.Add(nodeTTL * 2 / 3)
+		now = now.Add(7 * time.Minute)
 		r2.NoteFork(600, 610+i, "job.sh")
 		r2.NoteExec(610+i, "/usr/bin/rm")
 	}
@@ -335,27 +338,52 @@ func TestForkOfThread(t *testing.T) {
 	}
 }
 
-func TestNodeTableCapAndAging(t *testing.T) {
-	r := NewProcResolver(t.TempDir(), "")
-	for i := 0; i < nodeCap+500; i++ {
-		r.NoteFork(1, 1000+i, "x")
-	}
-	if len(r.nodes) > nodeCap {
-		t.Fatalf("table grew to %d", len(r.nodes))
-	}
-	// aging: after the TTL, old entries are ignored and swept when the cap is next hit
+// A busy server starts a hundred programs a second and fills the table in minutes. What still runs must stay in it:
+// a copy that ends after hours does its last write as it ends, and is gone when that write is looked at.
+func TestNodeTableKeepsWhatRuns(t *testing.T) {
+	root := t.TempDir()
+	r := NewProcResolver(root, "")
 	now := time.Now()
-	r.now = func() time.Time { return now.Add(nodeTTL + time.Second) }
-	r.NoteFork(1, 5, "new")
-	if p := r.Lookup(1000+nodeCap+400, "q"); p.Comm != "q" || len(p.Parents) != 0 {
-		t.Fatalf("%+v", p)
+	r.now = func() time.Time { return now }
+	fakeProc(t, root, 50, 1, "/usr/bin/rsync\x00-a\x00", "rsync", "0::/\n", 0) // older than the daemon
+	r.Lookup(50, "")
+	r.NoteFork(1, 60, "sh")
+	r.NoteExec(60, "/usr/bin/cp")
+	fakeProc(t, root, 60, 1, "/usr/bin/cp\x00", "cp", "0::/\n", 0)
+	for i := 0; i < nodeCap*2; i++ {
+		now = now.Add(10 * time.Millisecond)
+		r.NoteFork(1, 1000+i, "x"+strconv.Itoa(i))
+		if len(r.nodes) > nodeCap {
+			t.Fatalf("table grew to %d", len(r.nodes))
+		}
 	}
-	r2 := NewProcResolver(t.TempDir(), "")
-	r2.NoteFork(1, 9, "sh")
-	r2.NoteExec(9, "/bin/old")
-	r2.now = func() time.Time { return now.Add(nodeTTL + time.Second) }
-	if p := r2.Lookup(9, ""); p.Cmd != "" {
-		t.Fatalf("%+v", p)
+	for _, pid := range []string{"50", "60"} {
+		if err := os.RemoveAll(filepath.Join(root, pid)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if p := r.Lookup(50, ""); p.Comm != "rsync" || p.Cmd != "/usr/bin/rsync -a" {
+		t.Errorf("%+v", p)
+	}
+	if p := r.Lookup(60, ""); p.Comm != "cp" {
+		t.Errorf("%+v", p)
+	}
+	for i := nodeCap * 5 / 4; i < nodeCap*2; i++ { // of those that ended the latest stay
+		if r.nodes[1000+i].comm == "" {
+			t.Fatalf("%d is gone", i)
+		}
+	}
+}
+
+func TestNameLearnedLate(t *testing.T) {
+	r := NewProcResolver(t.TempDir(), "")
+	r.Lookup(70, "") // a file system event has no name
+	if p := r.Lookup(70, "tar"); p.Comm != "tar" {
+		t.Errorf("%+v", p)
+	}
+	r.NoteFork(2, 71, "kthreadd") // a kernel worker that is over
+	if p := r.Lookup(71, ""); !p.Kernel {
+		t.Errorf("%+v", p)
 	}
 }
 
@@ -412,7 +440,7 @@ func TestContainerInheritedThroughTable(t *testing.T) {
 	}
 	// a dead ancestor that was resolved alive after its child forked still counts
 	r.NoteFork(999, 400, "x")
-	r.noteCont(999, 1, "other")
+	r.noteAlive(999, 1, "x", "", "other")
 	r.NoteExec(400, "/bin/true")
 	if p := r.Lookup(400, ""); p.Container != "other" {
 		t.Fatalf("learned from ancestor: %+v", p)

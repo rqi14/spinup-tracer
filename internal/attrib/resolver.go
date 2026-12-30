@@ -17,7 +17,6 @@ import (
 
 const (
 	procTTL        = 60 * time.Second // pids are reused; short enough to not matter
-	nodeTTL        = 10 * time.Minute
 	nodeCap        = 20000
 	maxParents     = 8
 	chainTTL       = 10 * time.Second
@@ -41,14 +40,15 @@ type procEnt struct {
 	exp time.Time
 }
 
-// node is what fork and exec events taught us about a pid, so ancestry survives short-lived processes.
+// node is what is known about a pid: from fork and exec events, or read while it ran. It is what remains when the
+// process is over, and holds until another process with that pid is forked.
 type node struct {
 	ppid      int
 	comm, exe string
 	args      string // its command line, NUL separated and not masked: see cmd
 	next      string // the arguments of an exec that is under way
 	cont      string // container, when known: inherited at fork, or learned while the process was alive
-	exp       time.Time
+	seen      time.Time
 }
 
 type pathKey struct {
@@ -150,13 +150,39 @@ func capMap[V any](m map[int]V, max int, expired func(V) bool) {
 	}
 }
 
+// roomForNode keeps the table bounded. A busy server fills it within minutes, so what still runs has to stay: the last
+// write of a long copy is looked at when the copy is over. Of the others the oldest go. (r.mu held)
+func (r *ProcResolver) roomForNode() {
+	if len(r.nodes) < nodeCap {
+		return
+	}
+	pids := make([]int, 0, len(r.nodes))
+	for pid := range r.nodes {
+		pids = append(pids, pid)
+	}
+	sort.Slice(pids, func(i, j int) bool { return r.nodes[pids[i]].seen.Before(r.nodes[pids[j]].seen) })
+	for _, evenRunning := range []bool{false, true} {
+		for _, pid := range pids {
+			if len(r.nodes) < nodeCap*3/4 {
+				return
+			}
+			if !evenRunning {
+				if _, err := os.Stat(filepath.Join(r.root, strconv.Itoa(pid))); err == nil {
+					continue
+				}
+			}
+			delete(r.nodes, pid)
+		}
+	}
+}
+
 func (r *ProcResolver) NoteExec(pid int, exe string) {
 	now := r.now()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	capMap(r.nodes, nodeCap, func(n node) bool { return now.After(n.exp) })
+	r.roomForNode()
 	n := r.nodes[pid] // keeps the ppid learned at fork time
-	n.exe, n.args, n.next, n.exp = exe, n.next, "", now.Add(nodeTTL)
+	n.exe, n.args, n.next, n.seen = exe, n.next, "", now
 	r.nodes[pid] = n
 	delete(r.cache, pid) // a cached "gone" answer for this pid is now stale
 	delete(r.ancs, pid)
@@ -166,7 +192,7 @@ func (r *ProcResolver) NoteArgs(pid int, args string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	n := r.nodes[pid]
-	n.next, n.exp = args, r.now().Add(nodeTTL)
+	n.next, n.seen = args, r.now()
 	r.nodes[pid] = n // NoteExec, which follows, keeps the size of the map
 }
 
@@ -182,12 +208,12 @@ func (r *ProcResolver) NoteFork(parent, child int, childComm string) {
 	now := r.now()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	capMap(r.nodes, nodeCap, func(n node) bool { return now.After(n.exp) })
+	r.roomForNode()
 	if n, ok := r.nodes[parent]; ok { // still at work: a script can run for hours before the command that matters
-		n.exp = now.Add(nodeTTL)
+		n.seen = now
 		r.nodes[parent] = n
 	}
-	r.nodes[child] = node{ppid: parent, comm: childComm, cont: r.nodes[parent].cont, exp: now.Add(nodeTTL)}
+	r.nodes[child] = node{ppid: parent, comm: childComm, cont: r.nodes[parent].cont, seen: now}
 	delete(r.cache, child) // pid reuse: drop what we knew about the previous owner
 	delete(r.ancs, child)
 }
@@ -199,17 +225,19 @@ func (r *ProcResolver) Parent(pid int) int {
 	return r.nodes[pid].ppid
 }
 
-// noteCont remembers a container learned while pid was alive, so a descendant that outlives it still gets one.
-func (r *ProcResolver) noteCont(pid, ppid int, cont string) {
-	if cont == "" {
-		return
-	}
+// noteAlive remembers what was read about a process while it ran, for when it is over and for its descendants.
+func (r *ProcResolver) noteAlive(pid, ppid int, comm, args, cont string) {
 	r.mu.Lock()
 	n, ok := r.nodes[pid]
-	if !ok {
-		n.ppid = ppid
+	if !ok { // older than the daemon
+		r.roomForNode()
+		n.ppid, n.args = ppid, args
 	}
-	n.cont, n.exp = cont, r.now().Add(nodeTTL)
+	n.comm = comm // a thread or kernel worker names itself after it was started
+	n.seen = r.now()
+	if cont != "" {
+		n.cont = cont
+	}
 	r.nodes[pid] = n
 	r.mu.Unlock()
 }
@@ -217,7 +245,7 @@ func (r *ProcResolver) noteCont(pid, ppid int, cont string) {
 func (r *ProcResolver) Lookup(tid int, comm string) Proc {
 	now := r.now()
 	r.mu.Lock()
-	if e, ok := r.cache[tid]; ok && now.Before(e.exp) {
+	if e, ok := r.cache[tid]; ok && now.Before(e.exp) && (e.p.Comm != "" || comm == "") { // now it has a name
 		r.mu.Unlock()
 		return e.p
 	}
@@ -347,13 +375,15 @@ func (r *ProcResolver) read(tid int, comm string) Proc {
 		if cg, err := r.readFile(filepath.Join(dir, "cgroup")); err == nil {
 			p.Container = r.container(string(cg))
 		}
-		r.noteCont(tid, ppid, p.Container)
 		if ok {
 			p.Parents, _, p.Remote = r.ancestry(ppid, p.Cmd, false)
 			if (p.Comm == "smbd" || strings.HasPrefix(p.Comm, "smbd[")) && p.Container == "" { // one process per client
 				p.Remote = r.peer(tid, 0)
 			}
 		}
+	}
+	if ok {
+		r.noteAlive(tid, ppid, p.Comm, string(raw), p.Container)
 	}
 	if p.Comm == "nfsd" { // a kernel thread, but it works for a client on the network: as much a cause as smbd
 		p.Kernel = false
@@ -365,9 +395,6 @@ func (r *ProcResolver) read(tid int, comm string) Proc {
 func (r *ProcResolver) readGone(tid int, comm string) Proc {
 	r.mu.Lock()
 	n, ok := r.nodes[tid]
-	if ok && !r.now().Before(n.exp) {
-		ok = false
-	}
 	r.mu.Unlock()
 	p := Proc{PID: tid, Comm: comm}
 	if !ok {
@@ -380,6 +407,7 @@ func (r *ProcResolver) readGone(tid int, comm string) Proc {
 			p.Comm = filepath.Base(n.exe)
 		}
 	}
+	p.Kernel = n.ppid == 2 && p.Comm != "nfsd" // 2 = kthreadd, which starts the kernel's own; see read about nfsd
 	// The dead process's cgroup is unreadable; its nearest living ancestor is in the same container.
 	var c string
 	p.Parents, c, p.Remote = r.ancestry(n.ppid, p.Cmd, p.Container == "")
@@ -546,19 +574,20 @@ func (r *ProcResolver) walk(pid int, wantContainer bool) (parents []string, cont
 					container = r.nodes[pid].cont
 					r.mu.Unlock()
 				}
-				r.noteCont(pid, next, container)
+				r.noteAlive(pid, next, a.comm, "", container)
 			}
 		} else {
 			usedTable = true
 			r.mu.Lock()
 			n, ok := r.nodes[pid]
 			r.mu.Unlock()
-			if !ok || !r.now().Before(n.exp) {
+			if !ok {
 				break
 			}
 			name := n.comm
+			label = n.cmd()
 			if n.exe != "" {
-				label, name = n.cmd(), filepath.Base(n.exe)
+				name = filepath.Base(n.exe)
 				if len(name) > 15 {
 					name = name[:15] // comm is 15 chars
 				}
