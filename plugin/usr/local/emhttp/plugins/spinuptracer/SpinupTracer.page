@@ -276,7 +276,7 @@ For Homepage, Prometheus with Grafana and similar on your network. Opens the por
         icon: mdi-harddisk
         widget:
           type: iframe
-          src: http://<?=htmlspecialchars(explode(':', $_SERVER['HTTP_HOST'] ?? '')[0] ?: '<server>')?>:<?=htmlspecialchars($st_api_port)?>/widget#hours=24&amp;theme=dark&amp;key=<?=htmlspecialchars($st_api_key)?>
+          src: http://<?=htmlspecialchars((@parse_ini_file('/var/local/emhttp/network.ini', true)['eth0']['IPADDR:0'] ?? '') ?: '<server>')?>:<?=htmlspecialchars($st_api_port)?>/widget#hours=24&amp;theme=dark&amp;key=<?=htmlspecialchars($st_api_key)?>
 
           classes: h-60</pre>
 <?php endif; ?>

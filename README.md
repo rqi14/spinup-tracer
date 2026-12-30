@@ -241,7 +241,7 @@ For [Homepage](https://gethomepage.dev), in `services.yaml` (the settings page h
 | `text`, `background`, `asleep`, `awake`, `wake` | Own colours, as hex without `#`: `awake=38bdf8`. The background is transparent by default; `wake` is the mark of a wake-up in `style=unraid`. |
 | `shade` | `0`: do not show how much the disk was used (`wave` and `unraid`). |
 
-The browser loads this page from the server directly. If you open Homepage over https, it refuses a page over http: then put the port behind your reverse proxy too. Whoever can open your Homepage can read the key in its page.
+The browser loads this page from the server directly. Use the IP address of the server: for some names, such as all that end in `.dev` or `.app`, browsers insist on https, which the port does not speak. If you open Homepage itself over https, the browser refuses a page over http: then put the port behind your reverse proxy too. Whoever can open your Homepage can read the key in its page.
 
 #### Homepage: numbers only
 
