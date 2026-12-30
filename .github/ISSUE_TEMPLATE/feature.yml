@@ -2,15 +2,19 @@ name: Feature request
 description: Something the plugin should be able to do.
 labels: [enhancement]
 body:
+  - type: markdown
+    attributes:
+      value: >-
+        Issues are public, and an AI reads them to write a first answer. Only a rough idea so far?
+        [Talk about it first](https://github.com/rqi14/spinup-tracer/discussions/new?category=ideas).
   - type: textarea
     id: problem
     attributes:
-      label: What you want to find out or do
-      description: The problem behind the wish. There may be a way already, or a simpler one.
+      label: What do you want to find out or do?
+      description: What problem would it solve? There may be a way already, or a simpler one.
     validations:
       required: true
   - type: textarea
     id: idea
     attributes:
-      label: How it could work
-      description: Optional.
+      label: How could it work?

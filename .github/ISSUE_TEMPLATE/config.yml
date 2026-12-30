@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Question, or not sure
+  - name: Ask a question
     url: https://github.com/rqi14/spinup-tracer/discussions/new?category=q-a
-    about: How something works, what a wake-up means, or how to let a disk sleep.
+    about: How something works, what a wake-up means, or how to let a disk sleep. Also when you are not sure where to write.
   - name: Security problem
     url: https://github.com/rqi14/spinup-tracer/security/advisories/new
-    about: Please report it here, where only the maintainer can read it.
+    about: Please report it privately here.

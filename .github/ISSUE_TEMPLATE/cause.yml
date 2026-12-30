@@ -1,7 +1,12 @@
-name: Wrong cause or useless suggestion
+name: Wrong cause or suggestion
 description: It names the wrong program for a wake-up, does not know the cause, or suggests something that makes no sense.
 labels: [bug]
 body:
+  - type: markdown
+    attributes:
+      value: >-
+        Issues are public, and an AI reads them to write a first answer. Before you post, remove passwords, API keys,
+        and private names, paths and addresses from texts and screenshots.
   - type: dropdown
     id: kind
     attributes:
@@ -9,7 +14,7 @@ body:
       options:
         - The cause of a wake-up is wrong
         - The cause of a wake-up is unknown
-        - What kept a disk awake is wrong
+        - The wrong program is said to keep a disk awake
         - A suggestion is wrong or useless
     validations:
       required: true
@@ -18,24 +23,22 @@ body:
     attributes:
       label: What the plugin shows
       description: >-
-        Click the entry to open it, then copy its text here. Replace names of files, users and computers that you do not
-        want to make public.
+        Copy the text of the entry or the suggestion. Click an entry first to see its details. Commands can contain
+        passwords that the plugin did not recognise.
     validations:
       required: true
   - type: textarea
     id: really
     attributes:
-      label: What you think it was
-      description: And how you know, if you do.
-    validations:
-      required: true
+      label: What do you think happened, or why is the suggestion wrong?
+      description: If you know, tell us how you found out.
   - type: textarea
     id: report
     attributes:
       label: Diagnostic report
       description: >-
-        On the Spinup Tracer page, under Settings: Diagnostic report, Show, Copy report. It has the versions and the log.
-        This issue is public, so look through the report first and remove what you do not want to share.
+        On the Spinup Tracer page, go to Settings, Diagnostic report. Click Show, then Copy report. It has the versions and
+        the log. If you cannot share it, write your Unraid and Spinup Tracer versions instead.
       render: text
     validations:
       required: true
