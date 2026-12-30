@@ -61,7 +61,7 @@ func (m *Monitor) sampleMoved() {
 	var devs []poolDev
 	m.mu.Lock()
 	for _, n := range m.order {
-		devs = append(devs, poolDev{n, m.disks[n].device})
+		devs = append(devs, poolDev{name: n, device: m.disks[n].device})
 	}
 	m.mu.Unlock()
 	cur := m.readDevs(devs)

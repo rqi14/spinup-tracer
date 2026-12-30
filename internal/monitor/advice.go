@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -334,7 +335,7 @@ func together(us []use, jobs []job, delay, off map[string]float64, days float64)
 	for _, to := range jobs {
 		cur, n, moved := us, base, []job{}
 		for _, j := range jobs {
-			if d := math.Abs(apart(to.at, j.at)); j.key == to.key || d < sameTime || d > 180 {
+			if d := math.Abs(apart(to.at, j.at)); j.key == to.key || slices.ContainsFunc(moved, func(x job) bool { return x.key == j.key }) || d < sameTime || d > 180 {
 				continue
 			}
 			next := cur
@@ -437,15 +438,15 @@ func awakeWithout(us []use, r run, key string, disks []string, delay map[string]
 	return best
 }
 
-// ownScripts returns the scripts that belong to the user: they are kept on the flash drive or a pool, while those of
-// the system are in memory. Only the user's own can take another line.
+// ownScripts returns the shell scripts that belong to the user: they are kept on the flash drive or a pool, while those
+// of the system are in memory. Only the user's own can take another line.
 func ownScripts(wakes []Wake, cron []cronJob) map[string]bool {
 	own := map[string]bool{}
 	note := func(cmd string) {
 		cmd = unquote.Replace(cmd)
 		if strings.Contains(cmd, "/boot/config/plugins/user.scripts/scripts/") || strings.Contains(cmd, "/tmp/user.scripts/") || strings.Contains(cmd, "/mnt/") || strings.Contains(cmd, "/boot/") {
 			j := scriptKey(cmd)
-			own[j] = own[j] || strings.HasPrefix(j, "script:")
+			own[j] = own[j] || strings.HasPrefix(j, "script:") && !notShell.MatchString(cmd)
 		}
 	}
 	for i := range cron {
@@ -459,11 +460,13 @@ func ownScripts(wakes []Wake, cron []cronJob) map[string]bool {
 	return own
 }
 
+var notShell = regexp.MustCompile(`(?:^|[/\s])(?:python[0-9.]*|perl|php|ruby|node)\s|\.(?:py|pl|php|rb|js)(?:\s|$)`)
+
 // canWait: a script that could have waited until something else had woken all the disks it needs.
-func canWait(us []use, jobs []job, own map[string]bool, skip []string, delay, off map[string]float64, days, now float64) (a *Advice) {
+func canWait(us []use, jobs []job, own map[string]bool, skip []string, often func(key string) bool, delay, off map[string]float64, days, now float64) (a *Advice) {
 	base := total(us, delay)
 	for _, j := range jobs {
-		if contains(skip, j.key) || !own[j.key] || len(j.disks) == 0 || !onlyRuns(us, j) {
+		if contains(skip, j.key) || !own[j.key] || often(j.key) || len(j.disks) == 0 || !onlyRuns(us, j) {
 			continue
 		}
 		cur, found, runs := us, 0, 0
@@ -490,7 +493,7 @@ func canWait(us []use, jobs []job, own map[string]bool, skip []string, delay, of
 			a = &Advice{ID: "wait:" + j.key, Kind: "wait", Saves: saves, Days: days, score: saves, keys: []string{j.key}, disks: j.disks,
 				Text: fmt.Sprintf("%s runs at about %s and uses %s. On %d of %d days within 20 hours something else had %s. Waiting for that, there would have been about %d fewer wake-ups in the last %s.", groupLabel(j.key), clock(j.at), list(j.disks), found, runs, it, saved, count(days, "day")),
 				How:  "If it is not urgent, add this as the second line of the script, below #!/bin/bash: spinuptracer wait " + strings.Join(j.disks, " ") + " --max 20h",
-				Lose: "It can run up to 20 hours later, also when you start it by hand."}
+				Lose: "It can run up to 20 hours later, also when you start it by hand. When the array is stopped meanwhile it goes on at once, so it has to check that its folders are there."}
 		}
 	}
 	return a
@@ -604,6 +607,8 @@ type history struct {
 	trs       []Transition
 	wakes     []Wake
 	cron      []cronJob
+	notes     []Note // pauses too
+	perDay    map[string]float64
 }
 
 type diskHistory struct {
@@ -629,8 +634,8 @@ func (m *Monitor) history() *history {
 	now := m.clock()
 	m.readDelaysLocked(now)
 	from := now - adviceDays*86400
-	h := &history{now: now, from: max(from, m.uses.from), loc: m.loc, pool: len(m.pool.devs) > 0, method: m.uses.writeMethod,
-		def: float64(m.uses.defDelay), trs: slices.Clone(m.transitions)}
+	h := &history{now: now, from: max(from, m.uses.from), loc: m.loc, pool: slices.ContainsFunc(m.pool.devs, func(d poolDev) bool { return d.mounted }), method: m.uses.writeMethod,
+		def: float64(m.uses.defDelay), trs: slices.Clone(m.transitions), notes: slices.Clone(m.notes)}
 	for i := range m.wakes {
 		if w := &m.wakes[i]; w.T >= from && !w.Expected && len(w.Attribution) > 0 {
 			w.groupLocked()
@@ -671,14 +676,23 @@ func nameable(key string) bool {
 		return false
 	}
 	typ, name, _ := strings.Cut(key, ":")
-	return contains([]string{"container", "plugin", "script", "cron"}, typ) && !strings.Contains(name, "mover")
+	return contains([]string{"container", "plugin", "script", "cron"}, typ) && !moverName.MatchString(name)
+}
+
+var moverName = regexp.MustCompile(`(?:^|[^a-z])mover`) // not "remover"
+
+// noted: a note or a pause covers a part of this time.
+func (h *history) noted(a, b float64) bool {
+	return slices.ContainsFunc(h.notes, func(n Note) bool { return n.T0 <= b && a <= n.T1 })
 }
 
 // jobs returns the suggestions about programs that run at a fixed time, without those in skip.
 func (h *history) jobs(skip []string) (out []Advice) {
 	since := h.from
 	for _, d := range h.disks {
-		since = max(since, d.since) // a replay goes by one delay
+		if d.known && d.delay > 0 {
+			since = max(since, d.since) // a replay goes by one delay
+		}
 	}
 	days := h.days(since)
 	if days < minHistory {
@@ -691,9 +705,9 @@ func (h *history) jobs(skip []string) (out []Advice) {
 			continue
 		}
 		delay[d.name] = d.delay
-		for k, s := range d.spans {
+		for k, s := range h.usesOf(d) {
 			for _, v := range s {
-				if float64(v[1]) >= since {
+				if float64(v[1]) >= since && !h.noted(float64(v[0]), float64(v[1])) {
 					us = append(us, use{d.name, k, float64(v[0]), float64(v[1])})
 				}
 			}
@@ -709,7 +723,7 @@ func (h *history) jobs(skip []string) (out []Advice) {
 	for d := range delay {
 		real := 0
 		for _, tr := range h.trs {
-			if tr.Disk == d && tr.To == "awake" && !tr.Base && tr.T >= since {
+			if tr.Disk == d && tr.To == "awake" && !tr.Base && tr.T >= since && !h.noted(tr.T, tr.T) {
 				real++
 			}
 		}
@@ -735,7 +749,7 @@ func (h *history) jobs(skip []string) (out []Advice) {
 	if a := together(ok, jobs, delay, off, days); a != nil {
 		out, used = append(out, *a), a.keys
 	}
-	if a := canWait(ok, jobs, ownScripts(h.wakes, h.cron), used, delay, off, days, h.now); a != nil {
+	if a := canWait(ok, jobs, ownScripts(h.wakes, h.cron), used, h.often, delay, off, days, h.now); a != nil {
 		out = append(out, *a)
 	}
 	return out

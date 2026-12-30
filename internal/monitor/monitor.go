@@ -428,7 +428,7 @@ func (m *Monitor) Discover() error {
 	for _, s := range parseINI(string(b)) {
 		kv := s.kv
 		if kv["type"] == "Cache" && kv["rotational"] == "0" && kv["device"] != "" {
-			m.pool.devs = append(m.pool.devs, poolDev{s.name, kv["device"]})
+			m.pool.devs = append(m.pool.devs, poolDev{s.name, kv["device"], kv["fsStatus"] == "Mounted"})
 		}
 		if kv["rotational"] != "1" || kv["device"] == "" || kv["type"] == "Flash" {
 			continue

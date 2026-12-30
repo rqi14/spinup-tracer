@@ -225,7 +225,7 @@ as the worker, joined by a socket pair (length-prefixed JSON, `internal/helper`)
 | `GET /api/notes` | |
 | `POST /api/pause?minutes=N`, `POST /api/resume`, `POST /api/note?text=&minutes=` | |
 
-Wake record: `{id, t, observed, disk, paused, reads, writes, had_io, note, expected, attribution}` with
+Wake record: `{id, t, observed, disk, paused, reads, writes, had_io, note, expected, attribution}`, in answers also `shown`: `{who, summary, files}`, the words the page prints; with
 `attribution = {trigger: Access|null, clients:[{proc, container, cmd, via, kernel, ops:{name:count}, n, read_kb, write_kb}], files:[{dev, ino, path, rw, n}], dirtiers:[same as clients], execs:[{exe, container, n}], block_kb:{R, W}}`
 (`null` while paused). `clients` sorted trigger first, then by count.
 

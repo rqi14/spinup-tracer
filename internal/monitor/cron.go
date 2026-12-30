@@ -23,7 +23,7 @@ type cronField struct {
 type cronJob struct {
 	expr string
 	cmd  string // as it appears among the parents of what it started: passwords masked
-	key  string // cause key of the script or plugin it runs, or ""
+	key  string // cause key of the script, plugin or program it runs, or ""
 	min, hour, dom,
 	month, dow cronField
 }
@@ -103,7 +103,11 @@ func parseCron(line string) (j cronJob, ok bool) {
 	}
 	j.dow.set[0] = j.dow.set[0] || j.dow.set[7]
 	j.expr, j.cmd = strings.Join(f[:], " "), attrib.MaskSecrets(line)
-	j.key = scriptKey(unquote.Replace(line))
+	if j.key = scriptKey(unquote.Replace(line)); j.key == "" {
+		if n := jobName("", []string{"/bin/sh -c " + line, "crond"}); n != "" {
+			j.key = groupKey("cron", n)
+		}
+	}
 	return j, true
 }
 

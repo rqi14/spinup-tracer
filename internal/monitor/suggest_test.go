@@ -6,6 +6,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -167,7 +168,10 @@ func TestIdleRemedies(t *testing.T) {
 		{"script:report", "starts it several times a day. If", []string{custom("*/20 * * * *", "report"), custom("0 * * * *", "report")}},
 		{"script:report", "starts it several times a day. If", []string{custom("*/20 1-22 * * *", "report")}},
 		{"script:report", "If it scans", []string{custom("0 3 * * *", "report")}}, // that is not what keeps the disk awake
-		{"cron:look", "starts it several times a day. If", nil},
+		{"script:report", "starts it several times a day. If", []string{custom("0 1 * * *", "report"), custom("0 7 * * *", "report"), custom("0 13 * * *", "report")}},
+		{"cron:look", "starts it every 20 minutes. If", []string{"*/20 * * * * /usr/bin/look -a /x"}},
+		{"cron:look", "If it scans", []string{"0 3 * * * /usr/bin/look -a /x"}}, // it says nothing of several times
+		{"cron:look", "If it scans", nil},
 		{"container:cache_dirs", "Let it include fewer folders.", nil},
 		{"container:syncthing", "Full Rescan Interval", nil},
 	} {
@@ -350,7 +354,12 @@ func TestAdviceNever(t *testing.T) {
 		}
 		settle()
 		never(e, "disk2")
+		slept := e.m.transitions
+		e.m.transitions = append([]Transition{{T: day0, Disk: "disk2", To: "awake", Base: true}}, slices.DeleteFunc(slices.Clone(slept), func(t Transition) bool { return t.Disk == "disk2" })...)
 		do(e)
+		if e.m.transitions == nil {
+			e.m.transitions = slept
+		}
 		return has(e.ask(t), "never")
 	}
 	a := ask(func(e *env) {})
@@ -364,6 +373,9 @@ func TestAdviceNever(t *testing.T) {
 	})
 	if check == nil || check.Hours > a.Hours-17.4 {
 		t.Errorf("a parity check made it %+v", check)
+	}
+	if b := ask(func(e *env) { e.m.transitions = nil }); b != nil {
+		t.Errorf("it was asleep all the same: nothing to gain: %+v", b)
 	}
 	if a := ask(func(e *env) { e.vars(t, "0", "auto") }); a != nil {
 		t.Errorf("the default is never: %+v", a)
@@ -384,6 +396,9 @@ func TestAdviceNever(t *testing.T) {
 	e.m.transitions = []Transition{{T: day0, Disk: "disk5", To: "asleep"}}
 	for _, d := range e.m.order {
 		e.m.moved[d] = &BusyLog{From: int64(day0) / busyStep, Pct: make([]byte, 8*288)}
+		if d != "disk5" {
+			e.m.transitions = append(e.m.transitions, Transition{T: day0, Disk: d, To: "awake", Base: true})
+		}
 	}
 	never(e, "disk1", "disk2", "disk3", "disk4")
 	if as := e.ask(t); len(as) != 0 {

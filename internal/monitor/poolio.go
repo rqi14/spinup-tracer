@@ -30,7 +30,10 @@ const (
 
 type rw struct{ r, w int64 }
 
-type poolDev struct{ name, device string }
+type poolDev struct {
+	name, device string
+	mounted      bool
+}
 
 type poolIO struct {
 	devs  []poolDev

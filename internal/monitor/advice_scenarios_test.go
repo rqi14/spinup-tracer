@@ -66,6 +66,7 @@ type scnServer struct {
 	cron       []string
 	acts       []scnAct
 	pauses     []float64 // when tracing was paused for 12 hours
+	noted      []float64 // when a note for half an hour began
 	movedSince float64   // before that a version ran which did not record the amounts
 	visits     int
 	pid        int
@@ -570,7 +571,7 @@ func (s *scnServer) ini(state map[string]string) []byte {
 		}
 	}
 	if s.pool {
-		b.WriteString("[\"cache\"]\nname=\"cache\"\ndevice=\"nvme0n1\"\nrotational=\"0\"\nspundown=\"0\"\ntype=\"Cache\"\n")
+		b.WriteString("[\"cache\"]\nname=\"cache\"\ndevice=\"nvme0n1\"\nrotational=\"0\"\nspundown=\"0\"\ntype=\"Cache\"\nfsStatus=\"Mounted\"\n")
 	}
 	return []byte(b.String())
 }
@@ -719,6 +720,9 @@ func (s *scnServer) record(t *testing.T, sys string, files bool) (scnList, []byt
 	for _, p := range s.pauses {
 		add(p, func() { m.Pause(720) })
 	}
+	for _, p := range s.noted {
+		add(p, func() { m.Note("x", 30) })
+	}
 	if s.changed > 0 {
 		add(s.changed, func() {
 			put(vars, s.varIni(s.def))
@@ -861,6 +865,36 @@ var scnFind = []scnCase{
 		s.films(s.container("jellyfin"), .8, "disk1", "disk2")
 		s.people(s.smbd(), 18, 23, 100, 0, scnRead(5000, "disk3"))
 	}},
+	{name: "turbo write: moving one job would cost another its partner", days: 11, first: "together:script:backup", text: "sync (script)|!media", build: func(s *scnServer) {
+		s.turbo = true
+		s.job(s.script("sync", "0 4 * * *"), 4, 5, scnDo{disks: []string{"disk1"}, kb: 20000})
+		s.job(s.script("backup", "0 5 * * *"), 5, 5, scnDo{disks: []string{"disk3"}, kb: 20000, write: true})
+		s.job(s.script("media", "12 5 * * *"), 5.2, 5, scnDo{disks: []string{"disk1", "disk2"}, kb: 20000})
+	}},
+	{name: "turbo write and Docker files on the array", days: 10, first: "files", build: func(s *scnServer) {
+		s.turbo = true
+		s.every(s.container("immich"), 0, scnEnd, 9, scnWrite(30, "disk1").in("appdata/immich/db.log"))
+	}},
+	{name: "a script that runs twice, and a job between", days: 11, first: "together", build: func(s *scnServer) {
+		p := s.script("sync", "0 2 * * *")
+		s.cron = append(s.cron, strings.Replace(s.cron[len(s.cron)-1], "0 2 * * *", "12 4 * * *", 1))
+		s.job(p, 2, 5, scnDo{disks: []string{"disk1"}, kb: 20000})
+		s.job(p, 4.2, 5, scnDo{disks: []string{"disk1"}, kb: 20000})
+		s.job(s.container("media"), 3.1, 5, scnDo{disks: []string{"disk1"}, kb: 20000})
+	}},
+	{name: "a container that scans and writes", days: 10, first: "idle:container:photos", how: "set that to once a day", build: func(s *scnServer) {
+		p := s.container("photos")
+		s.every(p, 0, scnEnd, 20, scnRead(300, "disk1"))
+		s.every(p, 0, scnEnd, 50, scnWrite(100, "disk1"))
+	}},
+	{name: "a poller, and notes that cut the time", days: 10, first: "idle:container:sonarr", text: "!fewer wake-ups", build: func(s *scnServer) {
+		s.every(s.container("sonarr"), 0, scnEnd, 20, scnRead(300, "disk1"))
+		for d := day0; d < s.now; d += 8 * 3600 {
+			if d > s.from {
+				s.noted = append(s.noted, d)
+			}
+		}
+	}},
 	{name: "two jobs one after the other", days: 11, first: "together", text: "All started at about", build: func(s *scnServer) {
 		s.job(s.container("media"), 3.1, 5, scnDo{disks: []string{"disk1", "disk2"}, kb: 20000})
 		s.job(s.container("photos"), 4.5, 5, scnDo{disks: []string{"disk1"}, kb: 20000})
@@ -919,6 +953,20 @@ var scnOverlap = []scnCase{
 }
 
 var scnQuiet = []scnCase{
+	{name: "turbo write: another job wakes the disk first anyway", days: 11, build: func(s *scnServer) {
+		s.turbo = true
+		s.job(s.script("backup", "0 5 * * *"), 5, 5, scnDo{disks: []string{"disk3"}, kb: 20000, write: true})
+		s.job(s.script("media", "12 5 * * *"), 5.2, 5, scnDo{disks: []string{"disk1"}, kb: 20000})
+		s.films(s.smbd(), 1, "disk1")
+	}},
+	{name: "without it the disk would only wake more often", days: 10, build: func(s *scnServer) {
+		s.every(s.smbd(), 0, scnEnd, 40, scnRead(50, "disk1"))
+		s.every(s.container("sonarr"), 0, scnEnd, 60, scnRead(100, "disk1"))
+	}},
+	{name: "a script that runs at two and at three would wait twice at once", days: 11, build: func(s *scnServer) {
+		s.job(s.script("copy", "0 2,3 * * *"), 2, 65, scnDo{disks: []string{"disk2"}, kb: 20000})
+		s.films(s.smbd(), 1, "disk2")
+	}},
 	{name: "film evenings", days: 14, build: func(s *scnServer) {
 		s.films(s.container("jellyfin"), .8, "disk1", "disk2", "disk3")
 		s.films(s.smbd(), .3, "disk1", "disk2", "disk3")
@@ -1079,7 +1127,7 @@ func (c *scnCase) check(s *scnServer, got scnList) (bad []string, said, real flo
 		return
 	}
 	for _, x := range strings.Split(c.text, "|") {
-		if !strings.Contains(a.Text, x) {
+		if not, isNot := strings.CutPrefix(x, "!"); strings.Contains(a.Text, not) == isNot {
 			fail("no %q in: %s", x, a.Text)
 		}
 	}

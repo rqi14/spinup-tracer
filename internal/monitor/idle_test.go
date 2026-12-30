@@ -142,7 +142,7 @@ func find(evs []ev, days int, dl float64) (out map[string]spare, h hist) {
 	}
 	out = map[string]spare{}
 	for k, p := range idleOn(h.sp, dl, h.aw, h.moved, can) {
-		if s := spareOf(p, h.aw, dl, now, strings.Count(k, "\x00")+1); s.steady(now) {
+		if s := spareOf(p, h.aw, float64(strings.Count(k, "\x00")+1)*dl/3600, now, strings.Count(k, "\x00")+1); s.steady(now) {
 			out[k] = s
 		}
 	}
@@ -387,7 +387,7 @@ func findLate(evs []ev, days int, dl float64, r *rand.Rand, aw []cut, extra map[
 	}
 	out := map[string]spare{}
 	for k, p := range idleOn(h.sp, dl, aw, h.moved, can) {
-		if s := spareOf(p, aw, dl, now, strings.Count(k, "\x00")+1); s.steady(now) {
+		if s := spareOf(p, aw, float64(strings.Count(k, "\x00")+1)*dl/3600, now, strings.Count(k, "\x00")+1); s.steady(now) {
 			out[k] = s
 		}
 	}
@@ -533,7 +533,7 @@ func TestFinalNeverDisk(t *testing.T) {
 		evs := events(r, 7, person("a", 8, 23, 600+r.Float64()*9000, .3, 200), bulk("", 3, 60+r.Float64()*600), stream("b", 4000, 60, 2))
 		now := day0 + 7*86400.0
 		h := build(evs, dly, day0, now)
-		x, y := couldSleep(h.moved, dly, day0, now), 168-hoursAwake(h.aw)
+		x, y := couldSleep(h.moved, dly, day0, now, []cut{{day0, now}}), 168-hoursAwake(h.aw)
 		said, real = said+x, real+y
 		if x > y+.01 {
 			over++
@@ -596,7 +596,7 @@ func TestParityWriters(t *testing.T) {
 			now := day0 + 9*86400.0
 			h := build(events(rand.New(rand.NewSource(s)), 9, x.g...), dly, day0, now)
 			for _, p := range idleOn(h.sp, dly, h.aw, h.moved, func(string) bool { return true }) {
-				if r := spareOf(p, h.aw, dly, now, 1); r.steady(now) {
+				if r := spareOf(p, h.aw, dly/3600., now, 1); r.steady(now) {
 					n++
 				}
 			}

@@ -26,7 +26,7 @@ func TestTrade(t *testing.T) {
 		for s := int64(0); s < 200; s++ {
 			evs := events(rand.New(rand.NewSource(s)), 7, x.g...)
 			a := awakeOf(evs, dly)
-			m, saved, hours := tradeDelay(segsOf(a), dly)
+			m, saved, hours := tradeDelay(segsOf(a), dly, func(a, b float64) bool { return false })
 			if m == 0 {
 				continue
 			}

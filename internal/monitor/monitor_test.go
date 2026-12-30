@@ -52,6 +52,7 @@ device="nvme0n1"
 rotational="0"
 spundown="0"
 type="Cache"
+fsStatus="Mounted"
 fsType="btrfs"
 ["tank"]
 name="tank"
