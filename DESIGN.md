@@ -143,7 +143,7 @@ The point of the tool is to let disks sleep; it must not cost noticeable power i
   Field offsets and event ids are read from the kernel's `format` files at start, not hardcoded.
 - In-kernel filters keep block/xfs events to tracked devices only. Process lookups (`/proc`) happen only for tasks
   that end up in an emitted access or a non-noise exec, not for every FUSE request. docker.sock is queried only on an unknown container id.
-- State file is written hourly only if something changed. By default it is on an SSD pool; if the user puts it on a hard disk pool, it is not saved while that pool sleeps.
+- State file is written hourly only if something changed. By default it is on an SSD pool; if the user puts it on a hard disk pool, it is not saved while that pool sleeps. Starting and stopping the daemon still reads and writes it there.
 - The page refreshes only while its tab is visible.
 - `/api/state` reports the daemon's own CPU seconds (`cpu_s`) so the cost is visible. Target on a 4-core N-series
   box: under 0.5 % of one core when the array is idle (~600 FUSE requests/s); idle figure still to be measured.
@@ -203,7 +203,7 @@ Wake record: `{id, t, observed, disk, paused, reads, writes, had_io, note, expec
 ## Plugin (`plugin/`)
 
 - `spinuptracer.plg`: install/remove; package `spinuptracer-<version>.txz` unpacks to `/usr/local/emhttp/plugins/spinuptracer/` (binary included).
-- `event/disks_mounted` starts, `event/unmounting_disks` stops, via `scripts/rc.spinuptracer start|stop|restart|status`
+- `event/disks_mounted` starts, `event/unmounting_disks` stops, via `scripts/rc.spinuptracer start|stop|restart|apply|status`
   (pid file; stops only what it started). No watchdog loops.
 - `SpinupTracer.page` under Tools: disk cards + tracing health, recent wake-ups, sleep share per day, pause/resume, and the two settings.
 - `api.php`: relays the table above to the socket (path whitelist + parameter validation); POST protected by Unraid's `csrf_token`.

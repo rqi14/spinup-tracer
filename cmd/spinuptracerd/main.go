@@ -227,7 +227,7 @@ func dataDir(explicit string) string {
 	if dir == "" {
 		log.Print("spinuptracer: the appdata share is not on an SSD pool; the history is kept in memory until a data directory is set")
 	} else if old != "" {
-		monitor.MoveDataDir(old, dir)
+		return monitor.MoveDataDir(old, dir)
 	}
 	return dir
 }

@@ -760,6 +760,7 @@ func (m *Monitor) Observe(counters map[string]Counters, states map[string]string
 					d.firstAct, d.pendR, d.pendW = now, 0, 0
 				}
 				d.lastAct, d.lastIO = now, now
+				m.touchedLocked(d)
 				d.busySecs += sampleSecs
 				d.pendR += max(0, c.Reads-d.ctr.Reads)
 				d.pendW += max(0, c.Writes-d.ctr.Writes)
@@ -780,6 +781,7 @@ func (m *Monitor) Observe(counters map[string]Counters, states map[string]string
 				d.asleepAt = now
 			}
 			d.firstAct, d.lastAct, d.pendR, d.pendW = 0, 0, 0, 0
+			d.last = lastUse{}
 		}
 		tr := Transition{T: now, Disk: name, To: st}
 		if prev == "" {
@@ -1093,10 +1095,22 @@ func (m *Monitor) Stop() {
 // dataDirAsleepLocked: the history is on a hard disk pool that sleeps. Saving would wake it, which is news to save again
 // an hour later, without end. It waits until something else has woken the pool.
 func (m *Monitor) dataDirAsleepLocked() bool {
+	d := m.disks[m.dataPool()]
+	return d != nil && d.state == "asleep"
+}
+
+func (m *Monitor) dataPool() string {
 	rest, _ := strings.CutPrefix(filepath.ToSlash(m.o.DataDir), "/mnt/")
 	pool, _, _ := strings.Cut(rest, "/")
-	d := m.disks[pool]
-	return d != nil && d.state == "asleep"
+	return pool
+}
+
+// touchedLocked: the disk is still in use, which is worth saving. Not on the pool with the history: there it can be the
+// last save itself, and the pool would be used every hour for ever.
+func (m *Monitor) touchedLocked(d *disk) {
+	if !m.dirty && d.name != m.dataPool() {
+		m.dirty = true
+	}
 }
 
 // Tick is one periodic pass. Exported so the daemon can drive it from the same ticker that drains the
@@ -1114,7 +1128,8 @@ func (m *Monitor) Tick() {
 	m.sampleUsage()
 	m.samplePool()
 	m.mu.Lock()
-	due := m.dirty && m.clock()-m.lastSave >= saveEvery && !m.dataDirAsleepLocked()
+	m.readDelaysLocked(m.clock())
+	due := m.dirty && m.o.DataDir != "" && m.dataDirErr == nil && m.clock()-m.lastSave >= saveEvery && !m.dataDirAsleepLocked()
 	m.mu.Unlock()
 	if due {
 		if err := m.Save(); err != nil {

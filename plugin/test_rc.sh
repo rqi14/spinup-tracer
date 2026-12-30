@@ -1,0 +1,28 @@
+#!/bin/bash
+# rc.spinuptracer apply: restarts only for a setting the daemon uses. Linux; a copy of sleep stands for the daemon.
+# bash plugin/test_rc.sh
+cd "$(dirname "$0")" || exit 1
+W=$(mktemp -d)
+P=usr/local/emhttp/plugins/spinuptracer
+sed -e "s|^BIN=.*|BIN=$W/spinuptracerd|; s|^PIDFILE=.*|PIDFILE=$W/pid|; s|^LOG=.*|LOG=$W/log|; s|^CFG=.*|CFG=$W/cfg|" \
+	-e "s|^DEFAULTS=.*|DEFAULTS=$PWD/$P/default.cfg|; s|/var/run/\$PLUGIN.lock|$W/lock|; s|/var/local/emhttp/var.ini|$W/var.ini|" \
+	-e 's|setsid "$BIN"|setsid "$BIN" 60|; s|logger |: |' "$P/scripts/rc.spinuptracer" >"$W/rc"
+cp "$(command -v sleep)" "$W/spinuptracerd"
+trap 'bash "$W/rc" stop >/dev/null; rm -rf "$W"' EXIT
+echo 'mdState="STARTED"' >"$W/var.ini"
+fail=0
+apply() { # apply name same|new|none settings...
+	local name=$1 want=$2 was now got; shift 2
+	printf '%s\n' "$@" >"$W/cfg"
+	was=$(cat "$W/pid" 2>/dev/null); bash "$W/rc" apply >"$W/out" 2>&1; now=$(cat "$W/pid" 2>/dev/null)
+	if [ -z "$now" ]; then got=none; elif [ "$now" = "$was" ]; then got=same; else got=new; fi
+	if [ $got = "$want" ]; then echo "ok   $name"; else echo "FAIL $name: $got: $(cat "$W/out")"; fail=1; fi
+}
+apply "not running: starts" new 'SERVICE="enable"'
+apply "a dashboard setting" same 'SERVICE="enable"' 'DASHBOARD_HOURS="168"'
+apply "another directory" new 'SERVICE="enable"' 'DATA_DIR="/mnt/ssd/a b"'
+apply "the same directory" same 'SERVICE="enable"' 'DATA_DIR="/mnt/ssd/a b"' 'DASHBOARD="disable"'
+apply "default directory" new 'SERVICE="enable"' 'DATA_DIR=""'
+apply "switched off" none 'SERVICE="disable"'
+apply "stays off" none 'SERVICE="disable"' 'DASHBOARD="enable"'
+exit $fail

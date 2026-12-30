@@ -2,7 +2,6 @@ package attrib
 
 import (
 	"os"
-	"path/filepath"
 	"syscall"
 	"testing"
 )
@@ -13,11 +12,11 @@ func TestRealOpenFiles(t *testing.T) {
 	if d := os.Getenv("ST_TEST_DIR"); d != "" { // another file system
 		dir = d
 	}
-	name := filepath.Join(dir, "a file")
-	f, err := os.Create(name)
+	f, err := os.CreateTemp(dir, "a file *")
 	if err != nil {
 		t.Fatal(err)
 	}
+	name := f.Name()
 	defer os.Remove(name)
 	defer f.Close()
 	var st syscall.Stat_t

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Usage: rc.spinuptracer start|stop|restart|status
+# Usage: rc.spinuptracer start|stop|restart|apply|status
 # No loops or watchdogs: the daemon is the only long-running process.
 
 PLUGIN=spinuptracer
@@ -89,13 +89,22 @@ do_stop() {
 	say "spinuptracer stopped"
 }
 
+# The daemon runs with the settings as they are now. The others are for the pages only, and a restart would lose a history
+# that is kept in memory.
+applied() {
+	local pid
+	pid=$(running_pid) && [ "$(cfgval SERVICE)" = "enable" ] &&
+		[ "$(tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | sed -n 's/^ST_DATA=//p')" = "$(cfgval DATA_DIR)" ]
+}
+
 # One start or stop at a time: two overlapping starts would leave two daemons on one socket.
-case "$1" in start|stop|restart) exec 9>"/var/run/$PLUGIN.lock"; flock -w 30 9 ;; esac
+case "$1" in start|stop|restart|apply) exec 9>"/var/run/$PLUGIN.lock"; flock -w 30 9 ;; esac
 
 case "$1" in
 	start)   do_start ;;
 	stop)    do_stop ;;
 	restart) do_stop && do_start ;;
+	apply)   if applied; then echo "spinuptracer keeps running: nothing it uses has changed"; else do_stop && do_start; fi ;;
 	status)  if pid=$(running_pid); then echo "spinuptracer running (pid $pid)"; else echo "spinuptracer not running"; exit 3; fi ;;
-	*)       echo "Usage: $(basename "$0") start|stop|restart|status"; exit 1 ;;
+	*)       echo "Usage: $(basename "$0") start|stop|restart|apply|status"; exit 1 ;;
 esac

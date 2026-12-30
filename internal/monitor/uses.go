@@ -274,7 +274,9 @@ func (m *Monitor) useAccess(a *attrib.Access) {
 	case a.Via != "kernel":
 		key = u.keyOf(&a.Proc)
 		if !a.Disk { // the write reaches the disk later, by a kernel thread
-			u.dirt[a.Dev] = dirtier{key, a.T}
+			if a.T >= u.dirt[a.Dev].t { // a user share request is known only when it is answered
+				u.dirt[a.Dev] = dirtier{key, a.T}
+			}
 		}
 	case !a.Disk:
 		return
@@ -297,6 +299,9 @@ func (m *Monitor) useAccess(a *attrib.Access) {
 		}
 		m.useAt(x.d, key, int64(a.T))
 		l := &x.d.last
+		if a.T < l.T || a.T < x.d.asleepAt { // known late: something newer is there, or the disk slept since
+			continue
+		}
 		if l.key != key || a.T-l.T > 60 {
 			l.File = ""
 		}
@@ -319,6 +324,7 @@ func (m *Monitor) useAt(d *disk, key string, t int64) {
 	if n := len(s); n > 0 && t-s[n-1][1] <= d.hold() {
 		if t > s[n-1][1] {
 			s[n-1][1] = t
+			m.touchedLocked(d)
 		}
 		return
 	}

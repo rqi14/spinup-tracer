@@ -3,6 +3,7 @@ package monitor
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -38,7 +39,24 @@ func TestHostileHistory(t *testing.T) {
 	os.Truncate(p, helper.MaxState+1)
 	load("huge")
 
-	l := filepath.Join(d, "link")
+}
+
+// privateMnt gives the calling test an empty /mnt of its own. The thread is never unlocked, so it ends with the test.
+func privateMnt(t *testing.T) {
+	t.Helper()
+	runtime.LockOSThread()
+	if err := syscall.Unshare(syscall.CLONE_FS | syscall.CLONE_NEWNS); err != nil {
+		t.Skip("needs root:", err)
+	}
+	must(t, syscall.Mount("", "/", "", syscall.MS_REC|syscall.MS_PRIVATE, ""))
+	if err := syscall.Mount("tmpfs", "/mnt", "tmpfs", 0, ""); err != nil {
+		t.Skip("cannot mount here:", err)
+	}
+}
+
+func TestLinkToTheArray(t *testing.T) {
+	privateMnt(t)
+	l := filepath.Join(t.TempDir(), "link")
 	os.Symlink("/mnt/user", l)
 	os.MkdirAll("/mnt/user", 0o755)
 	if err := DirStore(l).Save([]byte("{}")); err == nil || !strings.Contains(err.Error(), "array") {
@@ -94,9 +112,12 @@ func TestDataDirIsChecked(t *testing.T) {
 	if err := s.Corrupt(); err != nil {
 		t.Error(err)
 	}
+}
+
+func TestPoolNotMounted(t *testing.T) {
+	privateMnt(t)
 	os.MkdirAll("/mnt/nopool", 0o755)
-	defer os.Remove("/mnt/nopool")
-	s = "/mnt/nopool/appdata/spinuptracer"
+	s := DirStore("/mnt/nopool/appdata/spinuptracer")
 	if err := s.Save(nil); err == nil || !strings.Contains(err.Error(), "not mounted") {
 		t.Errorf("no pool: %v", err)
 	}
@@ -119,6 +140,7 @@ func (*stuckStore) Corrupt() error { return os.ErrPermission }
 
 // Unassigned Devices keeps a small tmpfs on /mnt/disks; the folder of a disk that is not mounted yet is only that.
 func TestDiskNotMountedOnTmpfs(t *testing.T) {
+	privateMnt(t)
 	os.MkdirAll("/mnt/disks", 0o755)
 	if err := syscall.Mount("tmpfs", "/mnt/disks", "tmpfs", 0, ""); err != nil {
 		t.Skip("cannot mount here:", err)

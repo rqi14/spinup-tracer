@@ -47,7 +47,7 @@ The page lists recent wake-ups, newest first. The examples below are made up, bu
 
 The first line is a one-sentence summary; the chain of parent processes is what tells you which script or scheduled job ran the command. The record keeps up to 8 ancestors (the summary names the nearest 4; the Tools page shows 3 and expands the rest on click; `spinuptracer wake <id> -v` prints them all).
 
-A write that a kernel thread flushed later is attributed to whoever dirtied the disk first:
+A write that a kernel thread flushed later is attributed to the program that had written most to that disk shortly before:
 
 ```
 2026-12-19 03:20:44   parity
@@ -279,6 +279,7 @@ go test ./...
 php plugin/test_api.php         # endpoint whitelist and parameter validation
 php plugin/test_e2e.php         # relay and 502 behaviour against a fake daemon
 bash plugin/test_wait.sh        # the "spinuptracer wait" command
+bash plugin/test_rc.sh          # which settings restart the daemon (Linux)
 ```
 
 The tracing tests run against recorded trace fixtures in `internal/trace/testdata/`, so they do not need Unraid or root.

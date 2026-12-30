@@ -186,10 +186,12 @@ func culprits(wakes []Wake, now float64, days int, disk string, includeExpected 
 			continue
 		}
 		c := causeOf(w)
-		g := groups[c.key()]
+		in := groupKey(c.group()) // two scripts run by the same interpreter are two causes
+		k := c.key() + "\x00" + in
+		g := groups[k]
 		if g == nil {
 			g = &Culprit{Who: c.label(), Kind: c.kind, PerDisk: map[string]int{}, First: w.T, Last: w.T}
-			groups[c.key()], keys[g] = g, groupKey(c.group())
+			groups[k], keys[g] = g, in
 		}
 		g.Count++
 		g.PerDisk[w.Disk]++

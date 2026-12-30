@@ -64,34 +64,34 @@ func sharePool(cfg string) string {
 }
 
 // MoveDataDir moves the history from old to dir and removes old, and the appdata folder above it, if that leaves them
-// empty. When both hold a history the newer one is used and the other kept as state.json.old.
-func MoveDataDir(old, dir string) {
+// empty. When both hold a history the newer one is used and the other kept as state.json.old. It returns the directory
+// to use: old, if its history could not be moved.
+func MoveDataDir(old, dir string) string {
 	if fi, err := os.Lstat(dir); err == nil && !fi.IsDir() {
-		return // a link
+		return dir // a link
 	}
 	src, dst := filepath.Join(old, "state.json"), filepath.Join(dir, "state.json")
 	from, err := os.Lstat(src)
 	if err == nil && from.Mode().IsRegular() {
-		if to, err := os.Lstat(dst); err == nil {
-			if to.ModTime().After(from.ModTime()) {
-				dst += ".old"
-			} else if err := os.Rename(dst, dst+".old"); err != nil {
-				log.Printf("spinuptracer: moving the history: %v", err)
-				return
-			}
+		use := old
+		if to, err := os.Lstat(dst); err == nil && to.ModTime().After(from.ModTime()) {
+			dst += ".old"
+			use = dir
 		}
 		if err := moveFile(src, dst); err != nil {
 			log.Printf("spinuptracer: moving the history: %v", err)
-			return
+			return use
 		}
 		log.Printf("spinuptracer: moved the history from %s to %s, where the appdata share is", old, dir)
 	}
 	if os.Remove(old) == nil { // fails unless empty
 		_ = os.Remove(filepath.Dir(old))
 	}
+	return dir
 }
 
-// moveFile copies src to dst (another file system, so no rename) and removes src once the copy is on disk.
+// moveFile copies src to dst (another file system, so no rename) and removes src once the copy is on disk. A dst that is
+// there becomes dst.old, but only when the copy is complete.
 func moveFile(src, dst string) error {
 	in, err := os.Open(src)
 	if err != nil {
@@ -116,8 +116,13 @@ func moveFile(src, dst string) error {
 	if cerr := out.Close(); err == nil {
 		err = cerr
 	}
+	if _, e := os.Lstat(dst); err == nil && e == nil {
+		err = os.Rename(dst, dst+".old")
+	}
 	if err == nil {
-		err = os.Rename(tmp, dst)
+		if err = os.Rename(tmp, dst); err != nil {
+			_ = os.Rename(dst+".old", dst)
+		}
 	}
 	if err != nil {
 		os.Remove(tmp)

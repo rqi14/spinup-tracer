@@ -214,7 +214,7 @@ Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoin
 <form name="spinuptracer_settings" method="POST" action="/update.php" target="progressFrame">
 <input type="hidden" name="#file" value="spinuptracer/spinuptracer.cfg">
 <input type="hidden" name="#command" value="/usr/local/emhttp/plugins/spinuptracer/scripts/rc.spinuptracer">
-<input type="hidden" name="#arg[1]" value="restart">
+<input type="hidden" name="#arg[1]" value="apply">
 <dl>
 <dt>Enable Spinup Tracer:</dt>
 <dd><select name="SERVICE" size="1" class="narrow">
@@ -544,7 +544,7 @@ function procHtml(name,ctr,cmd,parents){
 }
 function hours(h){return h>=10?Math.round(h)+' h':h>=1?h.toFixed(1)+' h':Math.round(h*60)+' min'}
 function causeDetail(x){
-  var one=x.uses===1, out='It used the disks '+(one?'once':'in '+E(x.uses||x.count)+' separate periods')+'. A disk stays awake for the spin-down delay after its last use, so that makes '+(x.estimated?'at least ':'')+hours(x.awake_h)+' awake, not '+hours(x.awake_h)+' of reading and writing.';
+  var one=x.uses===1, out='It used the disks in '+(one?'one period':E(x.uses||x.count)+' separate periods')+'. A disk stays awake for the spin-down delay after its last use, so that makes '+(x.estimated?'at least ':'')+hours(x.awake_h)+' awake, not '+hours(x.awake_h)+' of reading and writing.';
   if(x.type==='system') out='The system looked up or saved data, and the program behind it was not seen. Only the time in which no program had used the disk is counted here.';
   if(x.name==='basic commands') out='rm, mkdir, mv, cp and the like, from a script or session whose name is not known.<br>'+out;
   if(x.type!=='system'&&!x.estimated) out+=' For '+hours(x.alone_h)+' of it nothing else had used the disk.';
