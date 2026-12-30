@@ -175,7 +175,7 @@ Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoin
 <span class="dw-mut">Puts these records and a question into one text that you can paste into any AI chat. Nothing is sent from here.</span></p>
 <div id="dw-ai" style="margin:0 10px" hidden>
 <p><input type="button" value="Copy text" onclick="dwCopy(this,'dw-ai-text')">
-<span class="orange-text">Look through it first: it contains names of files, scripts, containers, users and computers on your network.</span></p>
+<span class="orange-text">Look through it first: it contains commands, file names, user names and addresses from your network. Known kinds of passwords are replaced by ***, others are not.</span></p>
 <pre id="dw-ai-text" class="dw-rep"></pre>
 </div>
 <table class="dw-t" id="dw-causes"></table>
@@ -318,10 +318,10 @@ document.querySelectorAll('details.dw-sec').forEach(function(x){
 function call(path,params,method){
   var q='path='+encodeURIComponent(path);
   for(var k in (params||{})) q+='&'+encodeURIComponent(k)+'='+encodeURIComponent(params[k]);
-  var h={};
-  if(method==='POST') h['X-CSRF-Token']=(typeof csrf_token!=='undefined')?csrf_token:'';
-  return fetch(API+'?'+q,{method:method||'GET',headers:h,credentials:'same-origin',cache:'no-store'}).then(function(r){
-    return r.json().catch(function(){return {error:'HTTP '+r.status}}).then(function(j){
+  // The token goes in a field: Unraid 7.1 and 7.2 do not read the header.
+  var body=method==='POST'?new URLSearchParams({csrf_token:typeof csrf_token!=='undefined'?csrf_token:''}):undefined;
+  return fetch(API+'?'+q,{method:method||'GET',body:body,credentials:'same-origin',cache:'no-store'}).then(function(r){
+    return r.json().catch(function(){if(r.ok) throw new Error('the server did not answer as expected. You may have been logged out: reload the page.'); return {error:'HTTP '+r.status}}).then(function(j){
       if(!r.ok) {var x=new Error(j.error||('HTTP '+r.status)); x.status=r.status; throw x} return j;});
   });
 }
@@ -500,7 +500,7 @@ function brief(x){
 }
 function wakeRow(x){
   var a=x.attribution||{}, b=a.block_kb, open=wView.all||expanded[x.id]===true, f=open?[]:fileList(x), more=f.length-1, name=more<0?'':f[0].text, none=x.legacy||x.paused||x.pending?'':mut('not recorded');
-  var rw=x.reads==null?'-':E(x.reads)+' / '+E(x.writes);
+  var rw=x.reads==null||!x.had_io&&!x.reads&&!x.writes?'-':E(x.reads)+' / '+E(x.writes);
   var arrow=wView.all?'':'<button type="button" class="dw-more" data-wake="'+E(x.id)+'" aria-expanded="'+open+'" aria-label="Details of '+E(x.disk+' '+F(x.t))+'">'+arrowOf(open)+'</button>'+F(x.t);
   var head='<tr id="dw-wake-'+E(x.id)+'"'+(open?'':' class="dw-one"')+'><td>'+(arrow||F(x.t))+'<td>'+E(x.disk)+'<td>'+rw;
   if(!open) return head+'<td title="'+E(a.summary||'')+'">'+brief(x)+(x.note?' '+tag(x.note):'')+'<td title="'+E(name)+'">'+(more>0?mut('+'+more+' ')+' ':'')+(E(name)||none);
@@ -607,11 +607,11 @@ function renderAdvice(a){
   if(a) advice=a;
   var l=advice.advice.filter(function(x){return hidden.indexOf(x.id)<0});
   var early=advice.recorded_days<advice.needed_days
-    ?'Suggestions about jobs that could run together or later need '+advice.needed_days+' days of records; there '+(advice.recorded_days<1?'is less than one':'are '+Math.floor(advice.recorded_days))+' so far.'
+    ?'Suggestions about jobs that could run together or later need '+E(advice.needed_days)+' days of records; there '+(advice.recorded_days<1?'is less than one':'are '+Math.floor(advice.recorded_days))+' so far.'
     :l.length?'':'Nothing to suggest.';
   var fixed=(advice.fixed||[]).map(function(f){
-    var ds=Object.keys(f.woke).sort().map(function(d){return E(d)+' '+f.woke[d]+'×'}).join(', ');
-    return '<tr><td>'+(f.schedule?'<span title="cron: '+E(f.cron)+'">'+E(f.schedule)+'</span>':'about '+E(f.at)+' '+mut('seen'))+'</td><td>'+E(f.who)+'</td><td>'+ds+'</td><td>'+f.days+'</td><td>'+F(f.last)+'</td></tr>'}).join('');
+    var ds=Object.keys(f.woke).sort().map(function(d){return E(d)+' '+E(f.woke[d])+'×'}).join(', ');
+    return '<tr><td>'+(f.schedule?'<span title="cron: '+E(f.cron)+'">'+E(f.schedule)+'</span>':'about '+E(f.at)+' '+mut('seen'))+'</td><td>'+E(f.who)+'</td><td>'+ds+'</td><td>'+E(f.days)+'</td><td>'+F(f.last)+'</td></tr>'}).join('');
   document.getElementById('dw-fixed').innerHTML=fixed
     ?'<p>Jobs that woke disks. '+mut('From the schedules of the server, or seen at the same time on 3 or more days. Disks that were awake already are not listed.')+'</p><table class="dw-t"><thead><tr><th>When</th><th>Who</th><th>Woke</th><th>Days</th><th>Last</th></tr></thead><tbody>'+fixed+'</tbody></table>'
     :'<p>'+mut('No scheduled job has woken a disk.')+'</p>';
@@ -656,7 +656,7 @@ sel.addEventListener('change',function(){
 // ---- filter of the wake-up list. The daemon filters by disk; the text is looked up here in the latest 500 wake-ups.
 var fDisk=document.getElementById('dw-f-disk'), fText=document.getElementById('dw-f-text'), fTimer=null, shown=15, disk='', diskNames=null;
 function needle(){return fText.value.trim().toLowerCase()}
-function wakesQuery(){var q={limit:needle()||wView.view!=='short'?ALL:shown+1}; if(disk) q.disk=disk; return q}
+function wakesQuery(){var q={limit:needle()||wView.view!=='short'?ALL:Math.min(shown+1,ALL)}; if(disk) q.disk=disk; return q}
 function fDisks(names){
   if(names&&diskNames&&names.join()===diskNames.join()) return;
   if(names) diskNames=names;

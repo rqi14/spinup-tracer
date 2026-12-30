@@ -3,7 +3,7 @@ package attrib
 import "spinuptracer/internal/trace"
 
 const (
-	pendingTimeout = 30.0  // spin-up takes 8-15 s before the FuseEnd arrives, so not shorter
+	pendingTimeout = 120.0 // one request can wake several disks in turn, each 8-15 s, before its FuseEnd arrives
 	sendTimeout    = 120.0 // a send whose end never shows up
 	idleThread     = 600.0 // forget server-thread state after this long without events
 	lastFileWindow = 2.0   // direct reader: block event attaches to the file event this recent
@@ -94,7 +94,6 @@ type Correlator struct {
 	on      openNoter  // likewise
 	sends   map[key]send
 	servers map[int]*thread
-	srvComm map[string]bool      // comms of known server threads (new threads of the same pool are recognised)
 	direct  map[int]lastFile     // direct readers: the file their next block event belongs to
 	looks   map[int]lastLook     // direct readers: last name looked up
 	paths   map[pathKey]pathMemo // eagerly resolved paths, see SetAsleep
@@ -111,7 +110,6 @@ func New(r Resolver) *Correlator {
 		r:       r,
 		sends:   make(map[key]send, 1024),
 		servers: make(map[int]*thread),
-		srvComm: make(map[string]bool),
 		direct:  make(map[int]lastFile),
 		looks:   make(map[int]lastLook),
 		paths:   make(map[pathKey]pathMemo),
@@ -238,8 +236,10 @@ func (c *Correlator) disk(ev trace.Event) []Access {
 		c.eager(ev)
 	}
 	th := c.servers[ev.TID]
-	if th == nil && ev.Comm != "" && ev.Comm != unknownComm && c.srvComm[ev.Comm] {
-		th = c.thread(ev.TID)
+	if th == nil { // shfs starts threads as it needs them, and one that was idle for long is forgotten
+		if p := c.r.Lookup(ev.TID, ev.Comm); p.Comm == "shfs" && p.Container == "" && !p.Kernel {
+			th = c.thread(ev.TID)
+		}
 	}
 	if th != nil {
 		th.lastAct = ev.T
@@ -303,9 +303,6 @@ func (c *Correlator) disk(ev trace.Event) []Access {
 func (c *Correlator) end(ev trace.Event) []Access {
 	th := c.thread(ev.TID)
 	th.lastAct = ev.T
-	if ev.Comm != "" && ev.Comm != unknownComm {
-		c.srvComm[ev.Comm] = true
-	}
 	k := key{ev.Conn, ev.Req}
 	s := c.sends[k] // zero value (tid 0) = unknown client
 	delete(c.sends, k)
@@ -331,6 +328,18 @@ func (c *Correlator) end(ev trace.Event) []Access {
 	acc := c.group(c.scratch, s, ev.TID)
 	th.resetStall()
 	return acc
+}
+
+// Holding reports whether a request that is not finished yet has used a device that match accepts.
+func (c *Correlator) Holding(match func(dev uint32, write bool) bool) bool {
+	for _, th := range c.servers {
+		for _, d := range th.pend {
+			if d.kind == trace.KindBlock && match(d.dev, d.write) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Flush applies the timeouts; call it once per tick.

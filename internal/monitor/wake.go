@@ -200,12 +200,20 @@ func (m *Monitor) finalizeLocked(id int) {
 	if w.Paused || d == nil {
 		return // attribution stays null: tracing was off
 	}
-	at := m.attribute(d, w.Observed, floor)
+	held := m.diskHeldLocked(d)
+	at := m.attribute(d, w.Observed, floor, held || w.HadIO)
 	if at.Trigger != nil {
 		w.T = at.Trigger.T
 	}
 	m.resolveRemotes(at)
-	at.Summary = summarize(at, d.typ == "Parity")
+	switch {
+	case at.Trigger == nil && held:
+		at.Summary = "a program used the disk through the user share; which one could not be seen, as its request was not finished"
+	case at.Trigger == nil && w.HadIO:
+		at.Summary = "the disk was used, but no program was seen doing it; probably the array itself: a parity check, a rebuild or a turbo write (reconstruct write)"
+	default:
+		at.Summary = summarize(at, d.typ == "Parity")
+	}
 	if b, err := json.Marshal(at); err == nil {
 		w.Attribution = b
 	}
@@ -213,7 +221,8 @@ func (m *Monitor) finalizeLocked(id int) {
 
 // attribute builds the record for a wake observed at flip. Nothing before floor (the moment the disk was seen
 // going to sleep) may count: the disk was awake then. The dirtier look-back is the one exception, see below.
-func (m *Monitor) attribute(d *disk, flip, floor float64) *Attribution {
+// used: the disk did read or write, so a program that was only started at the time is not the cause.
+func (m *Monitor) attribute(d *disk, flip, floor float64, used bool) *Attribution {
 	devs, writesOnly := m.devSet(d)
 	var in []attrib.Access
 	for _, a := range m.acc {
@@ -291,6 +300,9 @@ func (m *Monitor) attribute(d *disk, flip, floor float64) *Attribution {
 			}
 			at.Files = append(at.Files, *f)
 		}
+		return at
+	}
+	if used {
 		return at
 	}
 	// No data access at all (e.g. a SMART command): list programs started around the flip, most unusual first.

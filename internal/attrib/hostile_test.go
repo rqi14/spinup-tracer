@@ -48,7 +48,7 @@ func TestPendingIsCapped(t *testing.T) {
 		c.Feed(trace.Event{Kind: trace.KindXfsWrite, T: 2, TID: 5, Comm: "srv", Dev: 9, Ino: uint64(i + 1), Bytes: 1})
 	}
 	t0 := time.Now()
-	if n := len(c.Flush(100)); n != maxPend || time.Since(t0) > 2*time.Second {
+	if n := len(c.Flush(200)); n != maxPend || time.Since(t0) > 2*time.Second {
 		t.Errorf("%d in %v", n, time.Since(t0))
 	}
 	if _, p := c.Stats(); p != 0 {

@@ -179,6 +179,8 @@ type Monitor struct {
 	disks map[string]*disk
 	order []string // disks.ini order, for deterministic iteration
 
+	holding func(match func(dev uint32, write bool) bool) bool // see SetHolding
+
 	transitions []Transition
 	wakes       []Wake
 	notes       []Note
@@ -305,7 +307,7 @@ func ValidateDataDir(p string) error {
 		return fmt.Errorf("data dir %q is not a full path", p)
 	}
 	if onArray(filepath.ToSlash(filepath.Clean(p))) {
-		return fmt.Errorf("data dir %q is on the array; use a pool or /boot", p)
+		return fmt.Errorf("data dir %q is on the array; use an SSD pool", p)
 	}
 	return nil
 }
@@ -601,7 +603,7 @@ func (m *Monitor) housekeep() {
 	defer m.mu.Unlock()
 	now := m.clock()
 	for id, due := range m.pend {
-		if now >= due {
+		if now >= due && (now >= due+maxPostpone || !m.heldLocked(id)) {
 			m.finalizeLocked(id)
 		}
 	}
@@ -619,6 +621,34 @@ func (m *Monitor) housekeep() {
 		i++
 	}
 	m.execs = dropFront(m.execs, i)
+}
+
+// maxPostpone is how much longer a record stays open while a request that used the disk is not finished: the accesses
+// must still be in the rings then.
+const maxPostpone = 55
+
+// SetHolding installs the correlator's view of unfinished requests, see Correlator.Holding. It is called in Tick and Stop.
+func (m *Monitor) SetHolding(fn func(match func(dev uint32, write bool) bool) bool) { m.holding = fn }
+
+// heldLocked: a request through a user share has used the disk of this wake-up and still waits, perhaps for the next disk.
+func (m *Monitor) heldLocked(id int) bool {
+	if m.holding == nil {
+		return false
+	}
+	for i := len(m.wakes) - 1; i >= 0; i-- {
+		if m.wakes[i].ID == id {
+			return m.diskHeldLocked(m.disks[m.wakes[i].Disk])
+		}
+	}
+	return false
+}
+
+func (m *Monitor) diskHeldLocked(d *disk) bool {
+	if m.holding == nil || d == nil {
+		return false
+	}
+	devs, writesOnly := m.devSet(d)
+	return m.holding(func(dev uint32, write bool) bool { return devs[dev] && (write || !writesOnly) })
 }
 
 // dropFront removes the first n elements in place (no reallocation) and zeroes the tail so the strings
@@ -812,6 +842,7 @@ func (m *Monitor) Pause(minutes int) float64 {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.clock()
+	m.endPausesLocked(now)
 	m.pausedUntil = now + float64(minutes)*60
 	m.addNote(Note{now, m.pausedUntil, "Monitoring paused (attribution tracing off, state sampling continues)", "pause"})
 	return m.pausedUntil
@@ -823,6 +854,11 @@ func (m *Monitor) Resume() {
 	now := m.clock()
 	m.pausedUntil = 0
 	m.dirty = true
+	m.endPausesLocked(now)
+}
+
+// endPausesLocked cuts the notes of a pause that still runs: they hide the time they cover.
+func (m *Monitor) endPausesLocked(now float64) {
 	for i := range m.notes {
 		if m.notes[i].Kind == "pause" && m.notes[i].T1 > now {
 			m.notes[i].T1 = now
@@ -860,7 +896,7 @@ type stateFile struct {
 
 	WakeSeq  int     `json:"wake_seq"`
 	LastSeen float64 `json:"last_seen"`
-	Masked   bool    `json:"masked"` // written by a version that masks passwords
+	MaskV    int     `json:"mask_v"` // attrib.MaskVersion it was written with
 }
 
 // sane removes what no version writes. Others can often write to appdata, and a time far in the future would keep loops
@@ -937,10 +973,10 @@ func (m *Monitor) load() {
 	for i := range m.wakes {
 		w := &m.wakes[i]
 		m.wakeSeq = max(m.wakeSeq, w.ID)
-		if s.Masked {
+		if s.MaskV >= attrib.MaskVersion {
 			continue
 		}
-		if b, ok := maskAttribution(w.Attribution); ok { // recorded before masking existed
+		if b, ok := maskAttribution(w.Attribution); ok { // recorded with fewer rules
 			w.Attribution = b
 			m.dirty, m.lastSave = true, 0
 		}
@@ -956,9 +992,20 @@ func (m *Monitor) load() {
 	}
 	if s.About != nil {
 		m.uses.about = s.About
+		if s.MaskV < attrib.MaskVersion {
+			for _, b := range s.About {
+				b.Cmd, b.Runs, b.By = attrib.MaskSecrets(b.Cmd), attrib.MaskSecrets(b.Runs), attrib.MaskSecrets(b.By)
+			}
+			m.dirty, m.lastSave = true, 0
+		}
 	}
 	if s.UsesFrom > 0 {
 		m.uses.from = s.UsesFrom
+	}
+	for _, n := range m.notes { // a pause goes on after a restart, at most as long as one can be
+		if now := m.clock(); n.Kind == "pause" && n.T0 <= now && n.T1 > now && n.T1 <= now+720*60 {
+			m.pausedUntil = max(m.pausedUntil, n.T1)
+		}
 	}
 	m.lastSeen = s.LastSeen
 	if m.lastSeen == 0 && len(m.transitions) > 0 {
@@ -1017,7 +1064,7 @@ func (m *Monitor) Save() error {
 	m.lastSave, m.dirty = now, false
 	m.pruneUsesLocked(now)
 	b, err := json.Marshal(stateFile{Transitions: m.transitions, Wakes: m.wakes, Notes: m.notes, Busy: m.busyLocked(now),
-		Uses: m.uses.spans, UsesFrom: m.uses.from, About: m.uses.about, WakeSeq: m.wakeSeq, LastSeen: now, Masked: true})
+		Uses: m.uses.spans, UsesFrom: m.uses.from, About: m.uses.about, WakeSeq: m.wakeSeq, LastSeen: now, MaskV: attrib.MaskVersion})
 	m.mu.Unlock()
 	if err != nil {
 		return err
@@ -1043,6 +1090,15 @@ func (m *Monitor) Stop() {
 	}
 }
 
+// dataDirAsleepLocked: the history is on a hard disk pool that sleeps. Saving would wake it, which is news to save again
+// an hour later, without end. It waits until something else has woken the pool.
+func (m *Monitor) dataDirAsleepLocked() bool {
+	rest, _ := strings.CutPrefix(filepath.ToSlash(m.o.DataDir), "/mnt/")
+	pool, _, _ := strings.Cut(rest, "/")
+	d := m.disks[pool]
+	return d != nil && d.state == "asleep"
+}
+
 // Tick is one periodic pass. Exported so the daemon can drive it from the same ticker that drains the
 // trace buffer: one wakeup for everything.
 func (m *Monitor) Tick() {
@@ -1058,7 +1114,7 @@ func (m *Monitor) Tick() {
 	m.sampleUsage()
 	m.samplePool()
 	m.mu.Lock()
-	due := m.dirty && m.clock()-m.lastSave >= saveEvery
+	due := m.dirty && m.clock()-m.lastSave >= saveEvery && !m.dataDirAsleepLocked()
 	m.mu.Unlock()
 	if due {
 		if err := m.Save(); err != nil {

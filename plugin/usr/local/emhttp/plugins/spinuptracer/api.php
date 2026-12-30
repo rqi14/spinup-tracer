@@ -6,7 +6,7 @@
  *   path   one of the whitelisted daemon endpoints (see st_routes())
  *   others the endpoint's own parameters, each validated; unknown ones are rejected
  * POST endpoints (pause, resume, note) take their parameters in the same query string.
- * Unraid's local_prepend.php enforces csrf_token on every POST (field or X-CSRF-Token header).
+ * Unraid's local_prepend.php enforces csrf_token on every POST (the field; Unraid 7.1 and 7.2 do not read the X-CSRF-Token header).
  */
 
 defined('ST_SOCKET') || define('ST_SOCKET', '/var/run/spinuptracer.sock');   // overridable only by tests
@@ -19,7 +19,7 @@ function st_int(int $min, int $max): callable {
 		return ($n >= $min && $n <= $max) ? (string)$n : null;
 	};
 }
-function st_disk($v) { return (is_string($v) && preg_match('/^[a-z0-9]{1,32}$/', $v)) ? $v : null; }
+function st_disk($v) { return (is_string($v) && preg_match('/^[a-z0-9~._-]{1,48}$/D', $v)) ? $v : null; }
 /* unix seconds, or a duration back from now: 90m, 24h, 7d */
 function st_since($v) { return (is_string($v) && preg_match('/^([0-9]{1,15}(\.[0-9]{1,9})?|[0-9]{1,9}[smhd])$/', $v)) ? $v : null; }
 function st_format($v) { return ($v === 'json' || $v === 'text') ? $v : null; }

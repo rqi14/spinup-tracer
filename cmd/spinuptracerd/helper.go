@@ -83,7 +83,7 @@ func helperMain() int {
 			stop = s.(syscall.Signal)
 			_ = cmd.Process.Signal(stop)
 			if late == nil {
-				late = time.After(8 * time.Second) // the rc script waits 10
+				late = time.After(6 * time.Second) // the rc script waits 10; 3 more for the save
 				again = time.NewTicker(500 * time.Millisecond)
 				tick = again.C
 			}
@@ -99,14 +99,14 @@ func helperMain() int {
 		}
 		break
 	}
+	if e := trace.Remove(trace.Dir(instance())); e != nil {
+		log.Printf("spinuptracer: removing the trace instance: %v", e)
+	}
 	select { // a save that is still being written
 	case <-served:
 	case <-time.After(3 * time.Second):
 	}
 	os.Remove(sockPath())
-	if e := trace.Remove(trace.Dir(instance())); e != nil {
-		log.Printf("spinuptracer: removing the trace instance: %v", e)
-	}
 	if err != nil {
 		var x *exec.ExitError
 		if !errors.As(err, &x) || x.ExitCode() != 1 { // 1: it said why

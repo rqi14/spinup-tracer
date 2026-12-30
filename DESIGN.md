@@ -55,12 +55,12 @@ Correlation (`internal/attrib`, streaming, raw events are not kept):
 
 1. `FuseSend` → `sends[(conn, req)] = client task, opcode, time`.
 2. A disk-side event (Block / Xfs*) emitted by task T:
-   - T is a FUSE server thread (has emitted a `FuseEnd`, or shares its comm with one that has) → append to `pending[T]`;
+   - T is a FUSE server thread (has emitted a `FuseEnd`, or is a thread of the host's `shfs`) → append to `pending[T]`;
    - T is a kernel thread → emit now, `via=kernel`;
    - otherwise → emit now, `via=direct`, the process is T.
 3. `FuseEnd(conn, req)` emitted by T → everything in `pending[T]` belongs to the client in `sends[(conn, req)]`;
    emit as `via=fuse`, drop both entries.
-4. Timeouts: `pending[T]` older than 30 s without a `FuseEnd` (spin-up takes 8–15 s, so not shorter) → emit
+4. Timeouts: `pending[T]` older than 120 s without a `FuseEnd` (one request can wake several disks in turn, 8–15 s each; a wake record stays open for it, up to 75 s after the flip) → emit
    `via=fuse` with unknown client; `sends` older than 120 s are dropped.
 5. `Access.Disk=true` means a bio was queued; `Disk=false` means only cache/journal was dirtied (`XfsWrite`,
    `XfsMeta`) and is kept for the writeback look-back. Within one request, xfs file events and block events are
@@ -104,7 +104,8 @@ kernel write-back) the process that dirtied the disk.
      **trigger** and gives the wake time; the rest are grouped by process (count, bytes, opcodes, paths).
   2. Trigger is a kernel-thread write → also list `Disk=false` accesses (dirtiers) on those devices in
      `[trigger−DIRTY_LOOKBACK (60 s, env-tunable), trigger]`.
-  3. No access at all (e.g. a SMART command) → list non-noise programs started in `[flip−30 s, flip+5 s]`.
+  3. No access seen, but the disk's counters moved (parity check, rebuild, turbo write: the md driver reads below the traced device) → say so and name no program.
+  4. No access at all (e.g. a SMART command) → list non-noise programs started in `[flip−30 s, flip+5 s]`.
 - Kept in memory: 10 minutes of accesses and execs; 5000 wake records and 40000 state transitions, capped by count, never by age.
 - Stats per day (asleep/awake minutes, share, wake/sleep counts, longest sleep), day boundaries in host local time.
 - **Who keeps a disk awake** (`uses.go`). Every access starts the spin-down delay again, so each disk has, per container, VM,
@@ -142,7 +143,7 @@ The point of the tool is to let disks sleep; it must not cost noticeable power i
   Field offsets and event ids are read from the kernel's `format` files at start, not hardcoded.
 - In-kernel filters keep block/xfs events to tracked devices only. Process lookups (`/proc`) happen only for tasks
   that end up in an emitted access or a non-noise exec, not for every FUSE request. docker.sock is queried only on an unknown container id.
-- State file is written hourly only if something changed, and only to a non-rotational pool.
+- State file is written hourly only if something changed. By default it is on an SSD pool; if the user puts it on a hard disk pool, it is not saved while that pool sleeps.
 - The page refreshes only while its tab is visible.
 - `/api/state` reports the daemon's own CPU seconds (`cpu_s`) so the cost is visible. Target on a 4-core N-series
   box: under 0.5 % of one core when the array is idle (~600 FUSE requests/s); idle figure still to be measured.

@@ -72,7 +72,7 @@ function get(path,params){
   var q='path='+encodeURIComponent(path);
   for(var k in (params||{})) q+='&'+encodeURIComponent(k)+'='+encodeURIComponent(params[k]);
   return fetch(API+'?'+q,{credentials:'same-origin',cache:'no-store'}).then(function(r){
-    if(!r.ok) throw new Error('HTTP '+r.status);
+    if(!r.ok){var x=new Error('HTTP '+r.status); x.http=r.status; throw x}
     return r.json();
   });
 }
@@ -103,7 +103,8 @@ function show(b){
   status.title=b.ok&&!b.paused?b.why:'';
   lostEl.hidden=!b.lost;
 }
-function down(){
+function down(e){
+  if(e&&!e.http){status.className='orange-text'; status.textContent='No answer: reload the page'; status.title=''; return}   // logged out, or the server is away: keep what is shown
   T.close(body);
   body.innerHTML='<span class="st-mut">Open the Spinup Tracer page (gear) to see why.</span>';
   status.className='red-text';

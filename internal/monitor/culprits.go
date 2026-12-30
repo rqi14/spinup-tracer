@@ -145,8 +145,13 @@ func causeOf(w Wake) cause {
 			return cause{kind: "kernel"}
 		}
 		add(t.Proc.Remote)
-		for _, c := range at.Clients {
-			add(c.Remote)
+		for _, c := range at.Clients { // several sessions of the program that woke it, not who else used the disk
+			if normName(c.Proc) == normName(t.Proc.Comm) && c.Container == t.Proc.Container {
+				add(c.Remote)
+			}
+		}
+		if (t.Via == "kernel" || t.Proc.Kernel) && t.Proc.Comm != "nfsd" {
+			return cause{kind: "kernel"}
 		}
 		return cause{viaKind(t.Via), normName(t.Proc.Comm), t.Proc.Container, nearest(t.Proc.Parents), remotes, origin(t.Proc.Cmd, t.Proc.Parents), jobName(t.Proc.Cmd, t.Proc.Parents), t.Proc.Parents}
 	}

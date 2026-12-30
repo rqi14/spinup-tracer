@@ -39,7 +39,7 @@ func send_(t float64, tid int, req uint64, op int) trace.Event {
 	return trace.Event{T: t, Kind: trace.KindFuseSend, TID: tid, Comm: "<...>", Conn: 47, Req: req, Op: op}
 }
 func end_(t float64, tid int, req uint64) trace.Event {
-	return trace.Event{T: t, Kind: trace.KindFuseEnd, TID: tid, Comm: "shfs", Conn: 47, Req: req}
+	return trace.Event{T: t, Kind: trace.KindFuseEnd, TID: tid, Conn: 47, Req: req} // no comm, as in the raw buffer
 }
 func blk(t float64, tid int, comm string, bytes int64) trace.Event {
 	return trace.Event{T: t, Kind: trace.KindBlock, TID: tid, Comm: comm, Dev: dev91, Bytes: bytes}
@@ -177,25 +177,33 @@ func TestFlushTimeouts(t *testing.T) {
 	if s, p := c.Stats(); s != 1 || p != 1 {
 		t.Fatalf("%d %d", s, p)
 	}
-	if acc := c.Flush(39); len(acc) != 0 {
+	if acc := c.Flush(129); len(acc) != 0 {
 		t.Fatalf("early flush %+v", acc)
 	}
-	acc := c.Flush(41)
+	acc := c.Flush(131)
 	if len(acc) != 1 || acc[0].Proc.Comm != "?" || acc[0].Via != "fuse" {
 		t.Fatalf("%+v", acc)
 	}
-	if s, p := c.Stats(); s != 1 || p != 0 {
+	if s, p := c.Stats(); s != 0 || p != 0 {
 		t.Fatalf("%d %d", s, p)
 	}
-	c.Flush(123)
-	if s, _ := c.Stats(); s != 0 {
-		t.Fatal("send not dropped")
+}
+
+func TestHolding(t *testing.T) {
+	c := New(newFake())
+	any := func(uint32, bool) bool { return true }
+	feed(c, send_(2, 500, 5, 28), blk(3, 10, "shfs", 512))
+	if !c.Holding(any) || c.Holding(func(dev uint32, write bool) bool { return write }) {
+		t.Fatal("a read of an unfinished request is held")
+	}
+	if acc := feed(c, end_(60, 10, 5)); len(acc) != 1 || acc[0].Proc.PID != 500 || c.Holding(any) { // several disks later
+		t.Fatalf("%+v", acc)
 	}
 }
 
 func TestServerThreadLearnedByComm(t *testing.T) {
 	c := warm(New(newFake()), 10)
-	feed(c, end_(1, 10, 1)) // learns comm shfs
+	// thread 99 has not answered anything yet
 	if acc := feed(c, blk(2, 99, "shfs", 512)); len(acc) != 0 {
 		t.Fatalf("new shfs thread treated as direct: %+v", acc)
 	}

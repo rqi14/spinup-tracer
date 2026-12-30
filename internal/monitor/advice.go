@@ -483,7 +483,7 @@ func longerDelay(disk string, segs []Segment, delay, weeks float64) (a *Advice) 
 func smallWrites(parity string, wakes []Wake, weeks, now float64) (a *Advice) {
 	n, last := map[string]float64{}, map[string]*Wake{}
 	for i := range wakes {
-		if w := &wakes[i]; w.Disk == parity {
+		if w := &wakes[i]; w.Disk == parity && causeOf(*w).kind != "no-io" { // a guess: nothing was seen being written
 			n[w.group]++
 			last[w.group] = w
 		}

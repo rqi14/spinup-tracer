@@ -15,14 +15,14 @@ func openPipe(path string) (pipe, error) {
 	return pipe{fd}, err
 }
 
-// read returns 0, nil when the pipe is empty (EAGAIN).
+// read returns 0, nil when the pipe is empty (EAGAIN) or its CPU is switched off (ENODEV).
 func (p pipe) read(b []byte) (int, error) {
 	for {
 		n, err := syscall.Read(p.fd, b)
 		switch err {
 		case nil:
 			return n, nil
-		case syscall.EAGAIN:
+		case syscall.EAGAIN, syscall.ENODEV:
 			return 0, nil
 		case syscall.EINTR:
 			continue
@@ -52,6 +52,10 @@ func watchPipes(pipes []pipe, rearm <-chan struct{}) chan struct{} {
 				continue
 			} else if err != nil || n == 0 {
 				return
+			}
+			if evs[0].Events&syscall.EPOLLERR != 0 { // its CPU is switched off, and it would report that without end; the ticker still reads it
+				_ = syscall.EpollCtl(ep, syscall.EPOLL_CTL_DEL, int(evs[0].Fd), nil)
+				continue
 			}
 			ch <- struct{}{}
 			<-rearm

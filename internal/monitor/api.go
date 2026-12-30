@@ -49,8 +49,12 @@ func (m *Monitor) stateJSON() map[string]any {
 			s.Delay = &v
 		}
 		if d.state == "awake" {
-			if d.lastIO > 0 {
-				v := max(0, now-d.lastIO)
+			io := d.lastIO
+			if !d.hasCtr { // the disks of a pool have no counters
+				io = max(io, d.last.T)
+			}
+			if io > 0 {
+				v := max(0, now-io)
 				s.Idle = &v
 			}
 			if d.last.T > 0 {

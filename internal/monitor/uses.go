@@ -120,12 +120,14 @@ func (c cause) group() (typ, name string) {
 	switch {
 	case c.kind == "unattributed" || c.kind == "no-io/unknown":
 		return "unknown", ""
-	case c.kind == "kernel" || strings.HasPrefix(c.name, "kworker/"):
-		return "system", ""
 	case strings.HasPrefix(c.container, "vm:"):
 		return "vm", c.container[3:]
-	case c.container != "":
+	case c.container != "": // before the names below, which a program can give itself
 		return "container", c.container
+	case c.name == "?": // the client of a user share request was not seen
+		return "unknown", ""
+	case c.kind == "kernel" || strings.HasPrefix(c.name, "kworker/"):
+		return "system", ""
 	case strings.HasPrefix(c.origin, "in plugin "):
 		return "plugin", c.origin[10:]
 	case strings.HasPrefix(c.origin, "in "):
@@ -267,7 +269,7 @@ func (m *Monitor) useAccess(a *attrib.Access) {
 	}
 	var key string
 	switch {
-	case a.Proc.Comm == "?": // the client of a user share request was not seen
+	case a.Proc.Comm == "?" && a.Proc.Container == "": // the client of a user share request was not seen
 		key = "unknown:"
 	case a.Via != "kernel":
 		key = u.keyOf(&a.Proc)
@@ -478,8 +480,12 @@ func holdTimes(spans map[string][]span, delay float64, awake []cut) map[string]*
 	sort.Slice(edges, func(i, j int) bool { return edges[i].t < edges[j].t })
 	active, prev := map[string]int{}, 0.0
 	for _, e := range edges {
-		if len(active) == 1 {
-			for k := range active {
+		programs := len(active)
+		if active[systemKey] > 0 { // it works for the programs, late: that does not make it another user of the disk
+			programs--
+		}
+		for k := range active {
+			if programs == 1 && k != systemKey || programs == 0 {
 				out[k].alone += e.t - prev
 			}
 		}

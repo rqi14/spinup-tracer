@@ -134,6 +134,7 @@ func workerMain() {
 	corr.SetWriteWakes(mon.WriteWakes)
 	corr.SetNaming(mon.JustWoke)
 	corr.SetShare(mon.OnShare)
+	mon.SetHolding(corr.Holding)
 	go func() { log.Printf("spinuptracer: api stopped: %v", httpd.Serve(ln, mon.Serve)) }()
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)

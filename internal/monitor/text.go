@@ -24,6 +24,8 @@ func putf(b *strings.Builder, format string, a ...any) {
 			a[i] = strings.Map(func(r rune) rune {
 				if unicode.IsControl(r) {
 					return ' '
+				} else if unicode.Is(unicode.Cf, r) { // invisible: text hidden in a name must not get past who reads this
+					return '\uFFFD'
 				}
 				return r
 			}, s)

@@ -134,10 +134,23 @@ func hideDisks() error {
 			}
 		}
 		if left == "" {
-			return nil
+			return coverTmp()
 		}
 	}
 	return errors.New(left + " is still visible")
+}
+
+// coverTmp puts an empty, read-only directory over those where anyone can leave files: root runs scripts from /tmp.
+func coverTmp() error {
+	for _, d := range []string{"/tmp", "/var/tmp", "/dev/shm"} {
+		if fi, err := os.Stat(d); err != nil || !fi.IsDir() {
+			continue
+		}
+		if err := syscall.Mount("tmpfs", d, "tmpfs", syscall.MS_RDONLY|syscall.MS_NOSUID|syscall.MS_NODEV|syscall.MS_NOEXEC, "size=4k,mode=555"); err != nil {
+			return fmt.Errorf("covering %s: %w", d, err)
+		}
+	}
+	return nil
 }
 
 // dropRoot gives up root for good, in every thread.

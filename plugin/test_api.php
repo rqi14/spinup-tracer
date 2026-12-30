@@ -18,7 +18,8 @@ t('wakes limit abc', target('GET', '/api/wakes', ['limit' => 'abc']) === 'ERR400
 t('wakes limit array', target('GET', '/api/wakes', ['limit' => ['1']]) === 'ERR400');
 t('wakes disk upper', target('GET', '/api/wakes', ['disk' => 'Disk1']) === 'ERR400');
 t('wakes disk slash', target('GET', '/api/wakes', ['disk' => '../x']) === 'ERR400');
-t('wakes disk 33 chars', target('GET', '/api/wakes', ['disk' => str_repeat('a', 33)]) === 'ERR400');
+t('wakes disk 49 chars', target('GET', '/api/wakes', ['disk' => str_repeat('a', 49)]) === 'ERR400');
+t('wakes pool name', target('GET', '/api/wakes', ['disk' => 'media_pool-1']) === '/api/wakes?disk=media_pool-1');
 t('wakes since negative', target('GET', '/api/wakes', ['since' => '-1']) === 'ERR400');
 t('wakes since junk', target('GET', '/api/wakes', ['since' => '1e9']) === 'ERR400');
 t('wake id', target('GET', '/api/wakes/123') === '/api/wakes/123');
