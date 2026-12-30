@@ -571,11 +571,12 @@ func seenBefore(evs []diskEv, i int, f func(diskEv) bool) bool {
 
 func (c *Correlator) mergeBlock(out []Access, evs []diskEv, b diskEv) []Access {
 	var bytes int64
-	t := b.t
+	t, named, unnamed := b.t, false, false // on ZFS a block says of which file it is, or that it is of none
 	for _, p := range evs {
 		if p.kind == trace.KindBlock && p.dev == b.dev && p.write == b.write {
 			bytes += p.bytes
 			t = min(t, p.t)
+			named, unnamed = named || p.ino != 0, unnamed || p.ino == 0
 		}
 	}
 	var files []diskEv // distinct inodes
@@ -587,7 +588,7 @@ func (c *Correlator) mergeBlock(out []Access, evs []diskEv, b diskEv) []Access {
 			}
 		}
 	}
-	if len(files) == 1 {
+	if len(files) == 1 && !(named && unnamed) {
 		return append(out, Access{T: t, Dev: b.dev, Disk: true, Bytes: bytes, Ino: files[0].ino, FS: files[0].fs})
 	}
 	out = append(out, Access{T: t, Dev: b.dev, Disk: true, Write: b.write, Meta: true, Bytes: bytes})

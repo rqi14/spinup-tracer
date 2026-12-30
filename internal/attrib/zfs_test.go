@@ -81,3 +81,16 @@ func TestZfsShareTwoDatasets(t *testing.T) {
 		}
 	}
 }
+
+// The first block of the request is of no file: the file that follows is not put down for it.
+func TestZfsFirstBlockOfNoFile(t *testing.T) {
+	f := newFake()
+	f.comms[500] = "cat"
+	c := warm(New(f), 10)
+	b := blk(100.2, 10, "shfs", 8192)
+	b.Ino, b.FS = 42, 7
+	a := feed(c, send_(100, 500, 1, 15), blk(100.1, 10, "shfs", 4096), b, end_(100.3, 10, 1))
+	if len(a) != 2 || a[0].Ino != 0 || !a[0].Meta || a[0].T != 100.1 || a[1].Ino != 42 {
+		t.Errorf("%+v", a)
+	}
+}
