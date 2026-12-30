@@ -242,7 +242,7 @@ func findJobs(us []use, delay map[string]float64, days float64, loc *time.Locati
 					j.disks = append(j.disks, d)
 				}
 			}
-			sort.Strings(j.disks)
+			sortDisks(j.disks)
 			out = append(out, j)
 		}
 	}

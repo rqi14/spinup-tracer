@@ -1,7 +1,6 @@
 package monitor
 
 import (
-	"encoding/json"
 	"fmt"
 	"sort"
 	"strconv"
@@ -53,7 +52,7 @@ func (m *Monitor) textState(st map[string]any) string {
 	for n := range disks {
 		names = append(names, n)
 	}
-	sort.Strings(names)
+	sortDisks(names)
 	for _, n := range names {
 		d := disks[n]
 		if d.Since != nil {
@@ -105,10 +104,11 @@ func (m *Monitor) textWakes(ws []Wake, verbose bool) string {
 	var b strings.Builder
 	for _, w := range ws {
 		putf(&b, "#%d  %s  %s  ", w.ID, m.ts(w.T), w.Disk)
-		if c := causeOf(w); c.kind != "unattributed" {
-			putf(&b, "%s | ", c.short())
+		who, summary := w.words()
+		if who != "" {
+			putf(&b, "%s | ", who)
 		}
-		putf(&b, "%s", wakeSummary(w))
+		putf(&b, "%s", summary)
 		if w.Note != nil {
 			putf(&b, "  [note: %s]", *w.Note)
 		}
@@ -124,15 +124,15 @@ func (m *Monitor) textWakes(ws []Wake, verbose bool) string {
 }
 
 func detail(w Wake) string {
-	var at Attribution
-	if w.Paused || len(w.Attribution) == 0 || json.Unmarshal(w.Attribution, &at) != nil {
+	at := w.decoded()
+	if at == nil {
 		return ""
 	}
 	var b strings.Builder
 	line := func(format string, a ...any) { putf(&b, "    "+format+"\n", a...) }
 	putf(&b, "    reads %d, writes %d\n", w.Reads, w.Writes)
 	if t := at.Trigger; t != nil {
-		line("trigger: pid %d %s via %s%s", t.Proc.PID, t.Proc.Comm, t.Via, ifs(t.Proc.Remote, " for "))
+		line("trigger: pid %d %s via %s", t.Proc.PID, ran(t.Proc.Comm, t.Proc.Container, t.Proc.Remote), t.Via)
 		if t.Proc.Cmd != "" {
 			line("cmd: %s", t.Proc.Cmd)
 		}
@@ -145,23 +145,21 @@ func detail(w Wake) string {
 			line("... %d more processes", len(at.Clients)-3)
 			break
 		}
-		line("process: %s%s%s via %s, %d requests, %d KB read, %d KB written", c.Proc, ifs(c.Container, " in "), ifs(c.Remote, " for "), c.Via, c.N, c.ReadKB, c.WriteKB)
+		line("process: %s via %s, %d requests, %d KB read, %d KB written", ran(c.Proc, c.Container, c.Remote), c.Via, c.N, c.ReadKB, c.WriteKB)
 	}
-	for i, f := range at.Files {
-		if i == 5 {
+	files := filesOf(w.Disk, at)
+	for i, f := range files {
+		if i == 6 {
+			line("... %d more files", len(files)-i)
 			break
 		}
-		p := f.Path
-		if p == "" && f.Name != "" {
-			p = "…/" + f.Name // the folder is not known
-		}
-		line("file: %s (%s, %d)", firstNonEmpty(p, "inode "+f.Ino), f.RW, f.N)
+		line("file: %s (%s)", f.Text, f.Tag)
 	}
 	for i, d := range at.Dirtiers {
 		if i == 5 {
 			break
 		}
-		line("dirtied by: %s%s%s, %d", d.Proc, ifs(d.Container, " in "), ifs(strings.Join(d.Parents, " ← "), ", started by "), d.N)
+		line("dirtied by: %s%s, %d", ran(d.Proc, d.Container, d.Remote), ifs(strings.Join(d.Parents, " ← "), ", started by "), d.N)
 	}
 	for i, e := range at.Execs {
 		if i == 6 {
@@ -171,7 +169,7 @@ func detail(w Wake) string {
 		if e.Background {
 			bg = " (also runs regularly)"
 		}
-		line("started: %s%s%s%s", e.Exe, ifs(e.Container, " in "), ifs(strings.Join(e.Parents, " ← "), ", started by "), bg)
+		line("started: %s%s%s", ran(e.Exe, e.Container, ""), ifs(strings.Join(e.Parents, " ← "), ", started by "), bg)
 	}
 	return b.String()
 }
@@ -181,15 +179,6 @@ func ifs(s, prefix string) string {
 		return ""
 	}
 	return prefix + s
-}
-
-func firstNonEmpty(s ...string) string {
-	for _, x := range s {
-		if x != "" && x != "inode " {
-			return x
-		}
-	}
-	return "?"
 }
 
 // textCulprits: `<who>  kept awake 12.5h (3.0h alone)  woke 7x  disks: a=5 b=2  hours: 03(4) 04(1)  last: <time>  e.g. #<id>`,
@@ -204,7 +193,7 @@ func (m *Monitor) textCulprits(cs []Culprit) string {
 		for d, n := range c.PerDisk {
 			disks = append(disks, fmt.Sprintf("%s=%d", d, n))
 		}
-		sort.Strings(disks)
+		sortDisks(disks)
 		var hrs []string
 		for h, n := range c.Hours {
 			if n > 0 {
@@ -242,7 +231,7 @@ func textStats(st map[string]map[string]DayStats) string {
 	for d := range st {
 		disks = append(disks, d)
 	}
-	sort.Strings(disks)
+	sortDisks(disks)
 	for _, d := range disks {
 		days := make([]string, 0, len(st[d]))
 		for day := range st[d] {
@@ -271,7 +260,7 @@ func (m *Monitor) textTimeline(tl TimelineResult) string {
 	for n := range tl.Disks {
 		names = append(names, n)
 	}
-	sort.Strings(names)
+	sortDisks(names)
 	for _, n := range names {
 		for _, s := range tl.Disks[n].Segments {
 			a, z := m.ts(s.T0), m.ts(s.T1)

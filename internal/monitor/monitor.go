@@ -528,11 +528,13 @@ type wokeKey struct {
 }
 
 // JustWoke reports whether an access to dev at time t still goes into the record of a wake-up that was seen already, see
-// attribute. As cheap as DevAsleep. The first 20 seconds of every 10 minutes count as well: a disk that never sleeps would
-// never get a path otherwise.
+// attribute. As cheap as DevAsleep. 20 seconds of every 10 minutes count as well: a disk that never sleeps would
+// never get a path otherwise. They are at another place each time, so that what runs by the clock is neither always
+// missed nor always has to share the lookups.
 func (m *Monitor) JustWoke(dev uint32, write bool, t float64) bool {
 	p := m.wokeDevs.Load()
-	return int64(t)%600 < 20 || p != nil && t <= (*p)[wokeKey{dev, write}]
+	slot := int64(t) / 600
+	return int64(t)%600/20 == slot*7%30 || p != nil && t <= (*p)[wokeKey{dev, write}]
 }
 
 // DevAsleep reports whether dev belongs to a tracked disk that is currently spun down. It takes no lock:
@@ -956,7 +958,10 @@ func (s *stateFile) sane() {
 			b.File = map[string]string{}
 		}
 		if b != nil {
-			b.From = b.From[:min(len(b.From), maxFrom)]
+			for d, l := range b.From {
+				l = slices.DeleteFunc(l, func(v visit) bool { return !ok(float64(v.T)) })
+				b.From[d] = l[:min(len(l), maxFrom)]
+			}
 			for d, a := range b.App {
 				if !ok(float64(a.First), float64(a.Last)) || !contains(appShares, a.Share) {
 					delete(b.App, d)

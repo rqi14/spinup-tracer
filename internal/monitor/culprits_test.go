@@ -170,7 +170,7 @@ func TestCulpritsFiltersExpectedDiskLimitWindow(t *testing.T) {
 func TestCulpritsRemotesCappedAtFive(t *testing.T) {
 	var ws []Wake
 	for i := 0; i < 8; i++ {
-		ws = append(ws, wakeAt(i+1, hr(float64(i)), "disk1", fuseAt("smbd", "", nil, "u"+string(rune('a'+i))+"@m")))
+		ws = append(ws, wakeAt(i+1, hr(float64(i)), "disk1", fuseAt("smbd", "", nil, "u@m"+string(rune('a'+i)))))
 	}
 	got := Culprits(ws, hr(20), 7, "", 20, false, utc8)
 	if len(got) != 1 || got[0].Count != 8 || len(got[0].Remotes) != 5 {

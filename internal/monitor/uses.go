@@ -31,6 +31,7 @@ type lastUse struct {
 	File  string  `json:"file,omitempty"`
 	Write bool    `json:"write"`
 	key   string
+	from  string // the machine it came from
 }
 
 type devUser struct {
@@ -64,12 +65,12 @@ func (u *devUse) repeated(a *attrib.Access) bool {
 
 // about tells the user which program a short name stands for.
 type about struct {
-	Cmd  string            `json:"cmd"`            // command line of the process seen last; of the script, if it belongs to one
-	Runs string            `json:"runs,omitempty"` // what that script ran
-	By   string            `json:"by,omitempty"`   // what started it
-	From []string          `json:"from,omitempty"` // machines it came from, the latest first
-	File map[string]string `json:"file,omitempty"` // disk -> file used last
-	App  map[string]appUse `json:"app,omitempty"`  // disk -> files of Docker or VMs used there
+	Cmd  string             `json:"cmd"`                // command line of the process seen last; of the script, if it belongs to one
+	Runs string             `json:"runs,omitempty"`     // what that script ran
+	By   string             `json:"by,omitempty"`       // what started it
+	File map[string]string  `json:"file,omitempty"`     // disk -> file used last
+	App  map[string]appUse  `json:"app,omitempty"`      // disk -> files of Docker or VMs used there
+	From map[string][]visit `json:"machines,omitempty"` // disk -> where it came from, the latest first
 }
 
 // appShares are the shares in which Unraid keeps the files of containers and VMs.
@@ -93,7 +94,10 @@ func (b *about) noteApp(disk, path string, t int64) {
 		b.App = map[string]appUse{}
 	}
 	a := b.App[disk]
-	if t-a.Last > adviceDays*86400 {
+	if a.Share != share && t-a.Last < 86400 { // it uses both: stay with one, or neither would be seen for long
+		return
+	}
+	if t-a.Last > adviceDays*86400 || a.Share != share {
 		a.First = t
 	}
 	b.App[disk] = appUse{share, a.First, t}
@@ -114,7 +118,6 @@ func (b *about) note(p *attrib.Proc) {
 		}
 	}
 	b.Cmd, b.Runs, b.By = clip(lines[at], 200), "", ""
-	b.From = addFrom(b.From, cmp.Or(p.Remote, commAddr(p.Comm)))
 	if at > 0 {
 		b.Runs = clip(lines[0], 200)
 	}
@@ -132,8 +135,8 @@ type procLabel struct {
 }
 
 type dirtier struct {
-	key string
-	t   float64
+	key, from string
+	t         float64
 }
 
 // useBook is the part of Monitor that this file owns; m.mu guards it.
@@ -272,6 +275,11 @@ func groupLabel(key string) string {
 
 const systemKey = "system:"
 
+// procKey is the key of a process.
+func procKey(comm, container, cmd string, parents []string) string {
+	return groupKey(cause{kind: "direct", name: normName(comm), container: container, origin: origin(cmd, parents), job: jobName(cmd, parents)}.group())
+}
+
 func (u *useBook) keyOf(p *attrib.Proc) string {
 	l := procLabel{comm: p.Comm, container: p.Container, cmd: p.Cmd}
 	if len(p.Parents) > 0 {
@@ -285,7 +293,7 @@ func (u *useBook) keyOf(p *attrib.Proc) string {
 	if len(u.labels) >= maxLabels {
 		clear(u.labels)
 	}
-	s := groupKey(cause{kind: "direct", name: normName(p.Comm), container: p.Container, origin: origin(p.Cmd, p.Parents), job: jobName(p.Cmd, p.Parents)}.group())
+	s := procKey(p.Comm, p.Container, p.Cmd, p.Parents)
 	b := u.about[s]
 	if b == nil {
 		if len(u.about) >= maxLabels {
@@ -308,15 +316,15 @@ func (m *Monitor) useAccess(a *attrib.Access) {
 	if on == nil || on.repeated(a) {
 		return
 	}
-	var key string
+	var key, from string
 	switch {
 	case a.Proc.Comm == "?" && a.Proc.Container == "": // the client of a user share request was not seen
 		key = "unknown:"
 	case a.Via != "kernel":
-		key = u.keyOf(&a.Proc)
+		key, from = u.keyOf(&a.Proc), cmp.Or(a.Proc.Remote, commAddr(a.Proc.Comm))
 		if !a.Disk { // the write reaches the disk later, by a kernel thread
 			if a.T >= u.dirt[a.Dev].t { // a user share request is known only when it is answered
-				u.dirt[a.Dev] = dirtier{key, a.T}
+				u.dirt[a.Dev] = dirtier{key, from, a.T}
 			}
 		}
 	case !a.Disk:
@@ -324,20 +332,23 @@ func (m *Monitor) useAccess(a *attrib.Access) {
 	default:
 		key = systemKey
 		if d, ok := u.dirt[a.Dev]; ok && a.T-d.t <= m.o.DirtyLookback.Seconds() {
-			key = d.key
+			key, from = d.key, d.from
 		}
 	}
 	var info *about
-	if a.Path != "" {
+	if a.Path != "" || from != "" {
 		info = u.about[key]
 	}
 	for _, x := range on.users {
 		if x.writesOnly && !a.Write {
 			continue
 		}
-		if info != nil {
+		if info != nil && a.Path != "" {
 			info.File[x.d.name] = a.Path
 			info.noteApp(x.d.name, a.Path, int64(a.T))
+		}
+		if info != nil {
+			info.visit(x.d.name, from, int64(a.T))
 		}
 		m.useAt(x.d, key, int64(a.T))
 		l := &x.d.last
@@ -346,6 +357,9 @@ func (m *Monitor) useAccess(a *attrib.Access) {
 		}
 		if l.key != key || a.T-l.T > 60 {
 			l.File = ""
+		}
+		if l.key != key || from != "" {
+			l.from = from
 		}
 		l.T, l.key, l.Write = a.T, key, a.Write
 		if a.Path != "" {
@@ -649,7 +663,7 @@ func (m *Monitor) Holders(disk string, hours int) Holders {
 		typ, _, _ := strings.Cut(key, ":")
 		h := Holder{Type: typ}
 		if b := m.uses.about[key]; b != nil {
-			h.Cmd, h.Runs, h.By, h.From, h.File = b.Cmd, b.Runs, b.By, b.From, b.File[disk]
+			h.Cmd, h.Runs, h.By, h.From, h.File = b.Cmd, b.Runs, b.By, machines(b.From[disk], from), b.File[disk]
 		}
 		h.Who = whoLabel(key, h.From)
 		for _, s := range spans {
@@ -701,20 +715,27 @@ func (m *Monitor) Causes(days int, disk string, limit int, expected bool) CauseL
 			spans[n][k] = append([]span(nil), s...)
 		}
 	}
-	known := make(map[string]about, len(m.uses.about))
+	from := now - float64(days)*86400
+	known, visits := make(map[string]about, len(m.uses.about)), map[string][]visit{}
 	for k, b := range m.uses.about {
-		known[k] = about{Cmd: b.Cmd, Runs: b.Runs, By: b.By, From: b.From}
+		known[k] = about{Cmd: b.Cmd, Runs: b.Runs, By: b.By}
+		for n, l := range b.From {
+			for _, v := range l {
+				if (disk == "" || n == disk) && float64(v.T) >= from {
+					visits[k] = addVisit(visits[k], v.From, v.T)
+				}
+			}
+		}
 	}
 	m.mu.Unlock()
 
-	from := now - float64(days)*86400
 	groups := map[string]*Culprit{}
 	get := func(key string) *Culprit {
 		g := groups[key]
 		if g == nil {
 			typ, name, _ := strings.Cut(key, ":")
 			g = &Culprit{Type: typ, Name: name, PerDisk: map[string]int{}, AwakePerDisk: map[string]float64{},
-				Cmd: known[key].Cmd, Runs: known[key].Runs, By: known[key].By, Remotes: known[key].From}
+				Cmd: known[key].Cmd, Runs: known[key].Runs, By: known[key].By, visits: visits[key]}
 			groups[key] = g
 		}
 		return g
@@ -736,10 +757,8 @@ func (m *Monitor) Causes(days int, disk string, limit int, expected bool) CauseL
 		if p.Last >= g.Last {
 			g.Last, g.Example = p.Last, p.Example
 		}
-		for _, r := range p.Remotes {
-			if len(g.Remotes) < maxFrom {
-				g.Remotes = addFrom(g.Remotes, r)
-			}
+		for _, v := range p.visits {
+			g.visits = addVisit(g.visits, v.From, v.T)
 		}
 		g.Parts = append(g.Parts, p)
 	}
@@ -777,6 +796,7 @@ func (m *Monitor) Causes(days int, disk string, limit int, expected bool) CauseL
 	}
 	out := make([]Culprit, 0, len(groups))
 	for k, g := range groups {
+		g.Remotes = machines(g.visits, 0)
 		g.Who = whoLabel(k, g.Remotes)
 		out = append(out, *g)
 	}

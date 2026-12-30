@@ -111,10 +111,7 @@ func summarizeNoIO(at *Attribution) string {
 		if i == 3 {
 			break
 		}
-		p := e.Exe
-		if e.Container != "" {
-			p += " (" + where(e.Container) + ")"
-		}
+		p := ran(e.Exe, e.Container, "")
 		if len(e.Parents) > 0 {
 			p += " [started by " + chain(e.Parents) + "]"
 		}
@@ -143,23 +140,39 @@ func describe(comm, cmd, container, remote string, parents []string, pid int) st
 		}
 		return name
 	}
-	ssh := strings.HasPrefix(remote, "ssh ") // "ssh alice from 192.0.2.9": the session that started it, not a network client of this process
+	ssh := strings.HasPrefix(remote, "ssh ")
 	switch {
 	case container != "":
 		name += " " + where(container)
 	case remote == "" || ssh:
 		name += " (host)"
 	}
-	if remote != "" && !ssh {
-		name += " for " + remote
+	if !ssh {
+		name += by(remote)
 	}
 	if len(parents) > 0 {
 		name += ", started by " + chain(parents)
 	}
 	if ssh {
-		name += " (ssh session: " + strings.TrimPrefix(remote, "ssh ") + ")"
+		name += by(remote)
 	}
 	return name
+}
+
+// by says for whom a process worked: a client on the network, or the ssh session that started it.
+func by(remote string) string {
+	if s, ok := strings.CutPrefix(remote, "ssh "); ok {
+		return " (ssh session: " + s + ")"
+	}
+	return ifs(remote, " for ")
+}
+
+// ran names a process in the details: its program, where it ran and for whom.
+func ran(name, container, remote string) string {
+	if container != "" {
+		name += " " + where(container)
+	}
+	return name + by(remote)
 }
 
 // where renders a container field: a docker name, or "vm:<name>" for a libvirt guest.

@@ -322,7 +322,10 @@ func TestAppFilesNoted(t *testing.T) {
 		}
 	}
 	see(1, "/mnt/disk1/system/docker/docker.img")
-	if b := see(9, "/mnt/disk1/appdata/db/x"); len(b.App) != 1 || b.App["disk1"] != (appUse{"appdata", int64(day0) + 86400, int64(day0) + 9*86400}) {
+	if b := see(9, "/mnt/disk1/appdata/db/x"); len(b.App) != 1 || b.App["disk1"] != (appUse{"appdata", int64(day0) + 9*86400, int64(day0) + 9*86400}) {
+		t.Errorf("%+v", b.App)
+	}
+	if b := see(9.5, "/mnt/disk1/system/x"); b.App["disk1"].Share != "appdata" {
 		t.Errorf("%+v", b.App)
 	}
 	if b := see(24, "/mnt/disk1/domains/db/x"); b.App["disk1"].First != int64(day0)+24*86400 {

@@ -13,8 +13,8 @@ import (
 const sshTTL = 10 * time.Minute
 
 type sshEnt struct {
-	remote string
-	exp    time.Time
+	addr string
+	exp  time.Time
 }
 
 // sshSessionUser returns the user of an sshd session process command line: "sshd-session: alice@pts/0",
@@ -38,34 +38,39 @@ func sshSessionUser(label string) (string, bool) {
 	return user, true
 }
 
-// sshRemote finds the client address of the live sshd session process pid, "ssh alice from 192.0.2.9". No
-// external command: the TCP socket the process holds (/proc/<pid>/fd -> socket:[inode], the session process
-// first, then its direct parent, the privileged sshd) is looked up in /proc/net/tcp and tcp6. The result,
-// including "not found", is cached per pid for 10 minutes. It never fails: unknown is "".
+// sshRemote names the client of the live sshd session process pid, "ssh alice from 192.0.2.9".
 func (r *ProcResolver) sshRemote(pid, ppid int, user string) string {
+	addr := r.peer(pid, ppid)
+	switch {
+	case addr == "":
+		return ""
+	case user == "":
+		return "ssh from " + addr
+	}
+	return "ssh " + user + " from " + addr
+}
+
+// peer finds the address of the client that the live process pid works for. No external command: the TCP socket the process holds (/proc/<pid>/fd -> socket:[inode], the process
+// itself first, then its parent ppid, which for ssh is the privileged sshd) is looked up in /proc/net/tcp and tcp6. The result,
+// including "not found", is cached per pid for 10 minutes. It never fails: unknown is "".
+func (r *ProcResolver) peer(pid, ppid int) string {
 	now := r.now()
 	r.mu.Lock()
 	if e, ok := r.ssh[pid]; ok && now.Before(e.exp) {
 		r.mu.Unlock()
-		return e.remote
+		return e.addr
 	}
 	if !r.sshScans.take(now, maxScansPerSec) { // any program can call itself "sshd: a@b"
 		r.mu.Unlock()
 		return ""
 	}
 	r.mu.Unlock()
-	remote := ""
-	if addr := r.ops.SSHAddr(pid, ppid); addr != "" {
-		remote = "ssh from " + addr
-		if user != "" {
-			remote = "ssh " + user + " from " + addr
-		}
-	}
+	addr := r.ops.SSHAddr(pid, ppid)
 	r.mu.Lock()
 	capMap(r.ssh, 256, func(e sshEnt) bool { return !now.Before(e.exp) })
-	r.ssh[pid] = sshEnt{remote, now.Add(sshTTL)}
+	r.ssh[pid] = sshEnt{addr, now.Add(sshTTL)}
 	r.mu.Unlock()
-	return remote
+	return addr
 }
 
 func (r *ProcResolver) sshClientAddr(pid, ppid int) string {

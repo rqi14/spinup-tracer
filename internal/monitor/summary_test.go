@@ -50,7 +50,7 @@ func TestSummarize(t *testing.T) {
 			false, "an unidentified process (pid 77), read /mnt/disk1/x directly on the disk"},
 		{"no I/O but execs", &Attribution{
 			Execs: []ExecCount{{Exe: "smartctl", Parents: []string{"smartd"}}, {Exe: "hdparm", Container: "tools"}}},
-			false, `no I/O seen; programs started just before: smartctl [started by smartd], hdparm (in container "tools")`},
+			false, `no I/O seen; programs started just before: smartctl [started by smartd], hdparm in container "tools"`},
 		{"nothing at all", &Attribution{}, false,
 			"nothing identified: no disk I/O and no new programs were seen around the wake (a command that reads no data, or tracing missed it)"},
 	}

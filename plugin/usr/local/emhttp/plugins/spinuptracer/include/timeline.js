@@ -45,8 +45,27 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){retur
 function clip(s,n){s=String(s==null?'':s);return s.length>n?s.slice(0,n-1)+'\u2026':s}
 function pad(n){return ('0'+n).slice(-2)}
 
-// Compact duration for labels: 1h05m, 5m07s, 42s.
-function dur(s){s=Math.round(s);var h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?h+'h'+pad(m)+'m':m?m+'m'+pad(s%60)+'s':s+'s'}
+// "1 wake-up", "3 wake-ups".
+function count(n,what){return n+' '+what+(n===1?'':'s')}
+// The names in an object of disks, disk2 before disk10.
+function names(o){return Object.keys(o||{}).sort(function(a,b){return a.localeCompare(b,'en',{numeric:true})})}
+// How the state of a disk is shown.
+var STATE={asleep:['green-text','asleep'],awake:['orange-text','awake']}, NOSTATE=['','unknown'];
+function stateHtml(s){var x=STATE[s]||NOSTATE; return '<span class="'+x[0]+'">'+x[1]+'</span>'}
+// Asks the daemon, by way of api.php. as: 'text' for the plain-text form. The error of an HTTP status has it in .status;
+// one without means that there was no usable answer.
+function call(path,params,method,as){
+  var q=new URLSearchParams(params||{}); q.set('path',path); if(as) q.set('format',as);
+  // The token goes in a field: Unraid 7.1 and 7.2 do not read the header.
+  var body=method==='POST'?new URLSearchParams({csrf_token:typeof csrf_token!=='undefined'?csrf_token:''}):undefined;
+  return fetch('/plugins/spinuptracer/api.php?'+q,{method:method||'GET',body:body,credentials:'same-origin',cache:'no-store'}).then(function(r){
+    if(r.ok&&as) return r.text();
+    return r.json().catch(function(){if(r.ok) throw new Error('the server did not answer as expected. You may have been logged out: reload the page.'); return {}}).then(function(j){
+      if(r.ok) return j;
+      var x=new Error(j.error||'HTTP '+r.status); x.status=r.status; throw x});
+  });
+}
+
 // Spoken duration for details: 42s, 5m 07s, 2h 34m 51s, 1d 3h 05m.
 function durLong(s){
   s=Math.round(s);
@@ -64,12 +83,10 @@ function parts(t,tz){
   var p={}; f.formatToParts(new Date(t*1000)).forEach(function(x){p[x.type]=x.value});
   return {date:p.year+'-'+p.month+'-'+p.day,time:p.hour+':'+p.minute+':'+p.second};
 }
-// Short local date and time for lists: MM/DD HH:MM:SS (or HH:MM when short).
+// Date and time for lists: 12-30 14:05:12, or 14:05 when short.
 function fmt(t,tz,short){
   if(!t) return '-';
-  var o={timeZone:tz,hour:'2-digit',minute:'2-digit',hour12:false};
-  if(!short){o.month='2-digit';o.day='2-digit';o.second='2-digit'}
-  return new Date(t*1000).toLocaleString([],o);
+  var p=parts(t,tz); return short?p.time.slice(0,5):p.date.slice(5)+' '+p.time;
 }
 // Offset of zone tz from UTC at that moment, in seconds.
 function tzOff(sec,tz){
@@ -139,7 +156,7 @@ function barHtml(dk,from,to,tz,thin,name,shaded){
     if(t<g.t1) list.push({t0:t,t1:g.t1,state:g.state});
   });
   var segs=list.map(function(g){
-    var cls=g.state==='asleep'?'green-text':g.nouse?'orange-text stl-nouse':g.state==='awake'?'orange-text':'stl-seg-unknown';
+    var cls=STATE[g.state]?STATE[g.state][0]+(g.nouse?' stl-nouse':''):'stl-seg-unknown';
     return '<i class="stl-seg '+cls+'" style="left:'+((g.t0-from)/span*100).toFixed(4)+'%;width:'+((g.t1-g.t0)/span*100).toFixed(4)+'%'+(shaded&&g.state==='awake'&&!g.nouse?busyMask(dk.busy,g,span):'')+'" title="'+esc(segLines(g,tz,from,to).join('\n'))+'"></i>';
   }).join('');
   var ticks=(dk.wakes||[]).map(function(w){
@@ -155,7 +172,7 @@ function axisHtml(from,to,tz,indent){
   for(var i=0;i<steps.length;i++) if(span/steps[i]<=8){step=steps[i];break}
   var off=tzOff(from,tz), h='';
   for(var t=Math.ceil((from+off)/step)*step-off;t<=to;t+=step){
-    var d=new Date((t+off)*1000), hh=d.getUTCHours(), mm=pad(d.getUTCMonth()+1)+'/'+pad(d.getUTCDate());
+    var d=new Date((t+off)*1000), hh=d.getUTCHours(), mm=pad(d.getUTCMonth()+1)+'-'+pad(d.getUTCDate());
     var lab=(step>=86400||hh===0)?mm:pad(hh)+':00';
     var x=(t-from)/span*100, edge=x<4?';transform:none':x>96?';transform:translateX(-100%)':'';   // not cut off at the ends
     h+='<span style="left:'+x.toFixed(4)+'%'+edge+'">'+esc(lab)+'</span>';
@@ -164,7 +181,7 @@ function axisHtml(from,to,tz,indent){
 }
 // All rows (name + bar) and the axis, for the Tools page.
 function rowsHtml(tl,tz){
-  return Object.keys(tl.disks||{}).sort().map(function(n){
+  return names(tl.disks).map(function(n){
     return '<div class="stl-row"><span class="stl-name" title="'+esc(n)+'">'+esc(n)+'</span>'+barHtml(tl.disks[n],tl.from,tl.to,tz,false,n)+'</div>';
   }).join('')+axisHtml(tl.from,tl.to,tz,80);
 }
@@ -193,8 +210,8 @@ function hitLines(h,tz,t,busy,from,to){
   if(h.kind==='tick') return tickLines(h.w,tz);
   var l=segLines(h.g,tz,from,to);
   if(t){
-    var p=parts(Math.min(Math.max(t,h.g.t0),h.g.t1),tz), awake=h.g.state==='awake', v=awake?busyAt(busy,t):-1;
-    l.push('At '+p.date.slice(5)+' '+p.time.slice(0,5)+(v>=0?(v?': used '+v+'% of these 5 minutes':': not used'):awake?': use not recorded':''));
+    var awake=h.g.state==='awake', v=awake?busyAt(busy,t):-1;
+    l.push('At '+fmt(Math.min(Math.max(t,h.g.t0),h.g.t1),tz).slice(0,-3)+(v>=0?(v?': used '+v+'% of these 5 minutes':': not used'):awake?': use not recorded':''));
   }
   return l;
 }
@@ -232,12 +249,12 @@ function holdLine(u,t){
 // with the bars. o = {disk, t, g: the part of the bar at t, busy}.
 function panelHtml(u,o,from,to,tz){
   var t=o.t, span=to-from, pos=function(a,b){a=Math.max(a,from);b=Math.min(b,to);return 'left:'+((a-from)/span*100).toFixed(3)+'%;width:'+((b-a)/span*100).toFixed(3)+'%'};
-  var today=parts(to,tz).date, at=function(x){var p=parts(x,tz);return (p.date!==today?p.date.slice(5)+' ':'')+p.time.slice(0,5)};
+  var today=parts(to,tz).date, at=function(x){return parts(x,tz).date===today?fmt(x,tz,true):fmt(x,tz).slice(0,-3)};
   var lines=hitLines({kind:'seg',g:o.g},tz,t,o.busy,from,to), awake=o.g.state==='awake', l=awake&&u&&!u.failed&&!u.never?heldAt(u,t):[];
   var h='<button type="button" class="stl-x" title="Close (Esc)" aria-label="Close">\u2715</button><b>'+esc(o.disk+' at '+at(t))+'</b><div>'+esc(lines[0]+', '+lines[1])+(awake?'<br>'+esc(lines[2].replace(/^At [^:]*:\d\d(: )?/,'').replace(/^./,function(c){return c.toUpperCase()})):'')+'</div>';
   if(!awake) return h;
   if(!l.length) return h+'<div>'+esc(holdLine(u,t))+'</div>';
-  h+='<div>Kept awake by '+l.length+(l.length===1?' program':' programs')+' <span class="stl-note">(strong line: it used the disk, faint line: the '+Math.round(u.hold/60)+' min after that until the disk may sleep)</span></div>';
+  h+='<div>Kept awake by '+count(l.length,'program')+' <span class="stl-note">(strong line: it used the disk, faint line: the '+Math.round(u.hold/60)+' min after that until the disk may sleep)</span></div>';
   return h+l.map(function(x){
     return '<div class="stl-who"><span>'+esc(x.who)+'</span><span class="stl-when">'+esc(at(x.s[0])+(x.s[1]-x.s[0]<60?'':' \u2192 '+at(x.s[1])))+'</span></div>'+
       about(x)+'<div class="stl-track orange-text">'+
@@ -387,7 +404,7 @@ function attach(root,tl,tz,opts){
     if(!root._stl.opts.holders) return;
     var n=b.getAttribute('data-disk'), dk=(tl.disks||{})[n]||{}, g=(dk.segments||[]).slice(-1)[0];
     b.tabIndex=0; b.setAttribute('role','button');
-    b.setAttribute('aria-label',n+': '+(g?(LABEL[g.state]||g.state)+' now, ':'')+(dk.wakes||[]).length+' wake-ups in this time. Lists what kept it awake.');
+    b.setAttribute('aria-label',n+': '+(g?(LABEL[g.state]||g.state)+' now, ':'')+count((dk.wakes||[]).length,'wake-up')+' in this time. Lists what kept it awake.');
     if(root._stlKey===n&&document.activeElement===document.body) b.focus({preventScroll:true});
   });
   if(root._stlOpen) drawPanel(root);
@@ -409,6 +426,6 @@ function attach(root,tl,tz,opts){
   if(typeof window.addEventListener==='function') window.addEventListener('blur',hideTip);
 }
 
-window.SpinupTimeline={shade:shade,esc:esc,about:about,dur:dur,durLong:durLong,fmt:fmt,parts:parts,tzOff:tzOff,dayStart:dayStart,rangeText:rangeText,segLines:segLines,tickLines:tickLines,
+window.SpinupTimeline={shade:shade,esc:esc,about:about,count:count,names:names,stateHtml:stateHtml,call:call,durLong:durLong,fmt:fmt,parts:parts,tzOff:tzOff,dayStart:dayStart,rangeText:rangeText,segLines:segLines,tickLines:tickLines,
   hit:hit,hitLines:hitLines,holdLine:holdLine,close:closePanel,barHtml:barHtml,axisHtml:axisHtml,rowsHtml:rowsHtml,attach:attach};
 })();

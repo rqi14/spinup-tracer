@@ -172,3 +172,12 @@ func removeAll(t *testing.T, p string) {
 		t.Fatal(err)
 	}
 }
+
+// A Samba session works for the machine at the other end of its socket. Its name has only 15 characters for the address.
+func TestSmbdSessionAddress(t *testing.T) {
+	r, root := sshTree(t, map[int]int{330: 777}, tcpHeader+tcpLine(0, "0A0200C0:01BD", "01", 777), tcpHeader)
+	fakeProc(t, root, 330, 1, "/usr/sbin/smbd\x00", "smbd[192.0.2.1", "0::/\n", 0)
+	if p := r.Lookup(330, "smbd[192.0.2.1"); p.Remote != "192.0.2.10" {
+		t.Errorf("%+v", p)
+	}
+}

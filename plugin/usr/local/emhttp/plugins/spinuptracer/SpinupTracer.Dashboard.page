@@ -63,36 +63,27 @@ var tile=document.getElementById('spinuptracer-dashboard');
 // This script is emitted before the dashboard inserts the tile, so the element may not exist yet: retry
 // briefly while the page loads (found on a real dashboard; the tile stayed on "Loading..." without it).
 if(!tile||!window.SpinupTimeline){ if(retries>0) setTimeout(function(){boot(retries-1)},250); return; }
-var T=window.SpinupTimeline, E=T.esc, TZ=<?=json_encode($st_tz)?>, API='/plugins/spinuptracer/api.php', REFRESH_MS=30000, HOURS=<?=$dashHours?>, SHADE=<?=json_encode($dashShade)?>;
+var T=window.SpinupTimeline, E=T.esc, get=T.call, TZ=<?=json_encode($st_tz)?>, REFRESH_MS=30000, HOURS=<?=$dashHours?>, SHADE=<?=json_encode($dashShade)?>;
 var status=document.getElementById('st-dash-status'), lostEl=document.getElementById('st-dash-lost'), body=document.getElementById('st-dash-body'), timer=null, busy=false;
 // The dashboard may evaluate this script more than once: stop the previous instance's timer first.
 if(window.stDashStop) window.stDashStop();
 
-function get(path,params){
-  var q='path='+encodeURIComponent(path);
-  for(var k in (params||{})) q+='&'+encodeURIComponent(k)+'='+encodeURIComponent(params[k]);
-  return fetch(API+'?'+q,{credentials:'same-origin',cache:'no-store'}).then(function(r){
-    if(!r.ok){var x=new Error('HTTP '+r.status); x.http=r.status; throw x}
-    return r.json();
-  });
-}
-
 // Build everything first, then touch the DOM once: a failed refresh never leaves a half-updated tile.
 function build(st,tl,wk){
   var today=T.dayStart(st.now||tl.to,TZ), disks=st.disks||{};
-  var rows=Object.keys(disks).sort().map(function(n){
+  var rows=T.names(disks).map(function(n){
     var d=disks[n], dk=(tl.disks&&tl.disks[n])||{segments:[],wakes:[]}, wakes=dk.wakes||[];
-    var cls=d.state==='asleep'?'green-text':d.state==='awake'?'orange-text':'', n_today=wakes.filter(function(w){return w.t>=today}).length;
+    var n_today=wakes.filter(function(w){return w.t>=today}).length;
     var last=wakes.length?wakes[wakes.length-1]:null;
-    var lastLine=last?T.fmt(last.t,TZ,HOURS<=24)+' '+(last.who||last.summary||'wake-up'):'no wake-ups in the last '+(HOURS>24?HOURS/24+' days':'24 h');
-    return '<div class="st-row"><div class="st-top"><b>'+E(n)+'</b><span class="'+cls+'">'+E(d.state||'unknown')+'</span>'
-      +'<span class="st-mut">'+(d.since?'since '+E(T.fmt(d.since,TZ)):'')+' \u00b7 '+n_today+' wake-up'+(n_today===1?'':'s')+' today</span></div>'
+    var lastLine=last?T.fmt(last.t,TZ,HOURS<=24)+' '+(last.who||last.summary):'no wake-ups in the last '+(HOURS>24?HOURS/24+' days':'24 h');
+    return '<div class="st-row"><div class="st-top"><b>'+E(n)+'</b>'+T.stateHtml(d.state)
+      +'<span class="st-mut">'+(d.since?'since '+E(T.fmt(d.since,TZ)):'')+' \u00b7 '+T.count(n_today,'wake-up')+' today</span></div>'
       +T.barHtml(dk,tl.from,tl.to,TZ,true,n,SHADE)
       +'<div class="st-last st-mut" title="'+E(last?last.summary:'')+'">'+E(lastLine)+'</div></div>';
   }).join('');
   var w=(wk.wakes||[])[0];
   return {html:(rows||'<span class="st-mut">No spinning disks tracked.</span>')+T.axisHtml(tl.from,tl.to,TZ,0),
-          latest:w?'Latest wake-up: '+w.disk+' '+T.fmt(w.t,TZ):'', why:w&&w.attribution&&w.attribution.summary||'', ok:!!st.trace_ok, paused:!!st.paused, lost:(st.lost_at||0)>st.now-86400, tl:tl};
+          latest:w?'Latest wake-up: '+w.disk+' '+T.fmt(w.t,TZ):'', why:w&&w.shown.summary||'', ok:!!st.trace_ok, paused:!!st.paused, lost:(st.lost_at||0)>st.now-86400, tl:tl};
 }
 function show(b){
   body.innerHTML=b.html;
@@ -104,7 +95,7 @@ function show(b){
   lostEl.hidden=!b.lost;
 }
 function down(e){
-  if(e&&!e.http){status.className='orange-text'; status.textContent='No answer: reload the page'; status.title=''; return}   // logged out, or the server is away: keep what is shown
+  if(e&&!e.status){status.className='orange-text'; status.textContent='No answer: reload the page'; status.title=''; return}   // logged out, or the server is away: keep what is shown
   T.close(body);
   body.innerHTML='<span class="st-mut">Open the Spinup Tracer page (gear) to see why.</span>';
   status.className='red-text';

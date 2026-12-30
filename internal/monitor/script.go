@@ -33,12 +33,19 @@ func pluginIn(cmd string) string {
 
 var appFile = regexp.MustCompile(`/appdata/([^/]+)/`)
 
-// scriptName is the file name, with the application in front for a script kept in an appdata folder.
+// commonNames say what a file is within its folder, not what it is for.
+var commonNames = setOf("main", "__main__", "run", "start", "index", "app", "script", "entrypoint", "init", "cron")
+
+// scriptName is the file name, with the application in front for a script kept in an appdata folder, or the folder.
 func scriptName(p string) string {
 	if m := appFile.FindStringSubmatch(p); m != nil {
 		return m[1] + "/" + path.Base(p)
 	}
-	return path.Base(p)
+	b := path.Base(p)
+	if dir := path.Base(path.Dir(p)); commonNames[strings.TrimSuffix(b, path.Ext(b))] && len(dir) > 1 {
+		return dir + "/" + b
+	}
+	return b
 }
 
 // scriptIn returns the name of the script that a command line runs, or "".

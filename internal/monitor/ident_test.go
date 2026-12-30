@@ -41,18 +41,64 @@ func TestOneNameEverywhere(t *testing.T) {
 	}
 }
 
-func TestAddFrom(t *testing.T) {
-	var l []string
-	for _, r := range []string{"192.0.2.7", "alice@laptop (192.0.2.7)", "192.0.2.70", "192.0.2.7", "", "ssh root from 192.0.2.9", "ssh root from 192.0.2.9"} {
-		l = addFrom(l, r)
+func TestAddVisit(t *testing.T) {
+	var l []visit
+	for i, r := range []string{"192.0.2.7", "alice@laptop (192.0.2.7)", "192.0.2.70", "192.0.2.7", "", "ssh root from 192.0.2.9", "ssh root from 192.0.2.9", "bob@192.0.2.70"} {
+		l = addVisit(l, r, int64(i))
 	}
-	if !slices.Equal(l, []string{"ssh root from 192.0.2.9", "alice@laptop (192.0.2.7)", "192.0.2.70"}) {
-		t.Errorf("%q", l)
+	l = addVisit(l, "192.0.2.9", 2) // known late: it does not come first
+	if got := machines(l, 0); !slices.Equal(got, []string{"bob@192.0.2.70", "ssh root from 192.0.2.9", "alice@laptop (192.0.2.7)"}) || l[1].T != 6 {
+		t.Errorf("%v", l)
+	}
+	if got := machines(l, 5); len(got) != 2 {
+		t.Errorf("since 5: %q", got)
 	}
 	for i := range 9 {
-		l = addFrom(l, string(rune('a'+i)))
+		l = addVisit(l, string(rune('a'+i)), int64(10+i))
 	}
-	if len(l) != maxFrom || l[0] != "i" {
-		t.Errorf("%q", l)
+	if l = addVisit(l, "old", 1); len(l) != maxFrom || l[0].From != "i" {
+		t.Errorf("%v", l)
+	}
+}
+
+// Two machines use the same program on different disks: neither disk names the other machine.
+func TestMachinePerDisk(t *testing.T) {
+	e := newEnv(t, "")
+	names := map[int]string{5: "alice@laptop (192.0.2.7)", 6: "bob@192.0.2.8"}
+	e.m.o.Remote = func(pid int) string { return names[pid] }
+	e.asleepAll()
+	use := func(minor uint32, pid int, addr string) {
+		e.m.OnAccess(attrib.Access{T: e.c.t, Dev: dev(9, minor), Disk: true, Via: "direct", Path: "/mnt/x", Proc: attrib.Proc{PID: pid, Comm: "smbd[" + addr, Cmd: "smbd", Remote: addr}})
+		e.c.t += 2
+	}
+	use(1, 5, "192.0.2.7")
+	e.m.Observe(map[string]Counters{"disk1": {200, 50}}, st("awake", "asleep", "asleep"))
+	e.c.t += 600
+	use(2, 6, "192.0.2.8")
+	e.m.Observe(map[string]Counters{"disk1": {200, 50}, "disk2": {200, 50}}, st("awake", "asleep", "awake"))
+	e.c.t += 600
+	e.m.Observe(map[string]Counters{"disk1": {200, 50}, "disk2": {200, 50}}, st("awake", "asleep", "awake"))
+	use(1, 5, "192.0.2.7")
+	for d, want := range map[string]string{"disk1": "smbd for alice@laptop (192.0.2.7)", "disk2": "smbd for bob@192.0.2.8"} {
+		if got := e.m.Holders(d, 24).Users[0].Who; got != want {
+			t.Errorf("timeline of %s: %q, want %q", d, got, want)
+		}
+		if got := e.m.stateJSON()["disks"].(map[string]diskState)[d].Last.Who; got != want {
+			t.Errorf("card of %s: %q, want %q", d, got, want)
+		}
+		if got := e.m.Causes(7, d, 5, false).Culprits[0].Who; got != want {
+			t.Errorf("top causes of %s: %q, want %q", d, got, want)
+		}
+	}
+	if got, want := e.m.Causes(7, "", 5, false).Culprits[0].Who, "smbd for alice@laptop (192.0.2.7) and 1 other"; got != want {
+		t.Errorf("top causes: %q, want %q", got, want)
+	}
+}
+
+// A session that comes while the disk starts did not wake it.
+func TestLocalWakeNotCreditedToSession(t *testing.T) {
+	w := Wake{Disk: "disk1", Attribution: []byte(`{"trigger":{"via":"direct","who":{"proc":"rsync","cmd":"rsync /a /b"}},"clients":[{"proc":"rsync","cmd":"rsync /a /b"},{"proc":"rsync","cmd":"rsync --server","remote":"ssh root from 192.0.2.9","parents":["rsync --server","sshd-session: root@notty"]}],"summary":"x"}`)}
+	if who, _ := w.words(); who != "rsync" {
+		t.Errorf("%q", who)
 	}
 }

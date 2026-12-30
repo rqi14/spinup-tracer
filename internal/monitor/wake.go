@@ -206,6 +206,7 @@ func (m *Monitor) finalizeLocked(id int) {
 		w.T = at.Trigger.T
 	}
 	m.resolveRemotes(at)
+	m.uses.visits(w.Disk, at)
 	switch {
 	case at.Trigger == nil && held:
 		at.Summary = "a program used the disk through the user share; which one could not be seen, as its request was not finished"

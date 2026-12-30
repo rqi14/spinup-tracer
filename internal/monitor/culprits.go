@@ -1,7 +1,7 @@
 package monitor
 
 import (
-	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -21,6 +21,7 @@ type Culprit struct {
 		Summary string `json:"summary"`
 	} `json:"example"` // the most recent wake of this group
 	Remotes []string `json:"remotes,omitempty"` // machines it came from, at most 5
+	visits  []visit
 
 	// Set on an entry of Causes, which stands for everything one container, VM, script or program did.
 	Type         string             `json:"type,omitempty"` // container | vm | plugin | script | ssh | cron | at | web | terminal | program | system | unknown
@@ -113,23 +114,18 @@ func viaKind(via string) string {
 
 // causeOf reduces a wake record to a stable identity of what woke the disk: the same script or container
 // doing the same thing gives the same cause every night, whatever files it touched.
-func causeOf(w Wake) cause {
-	var at Attribution
-	if w.Paused || len(w.Attribution) == 0 || json.Unmarshal(w.Attribution, &at) != nil ||
+func causeOf(w Wake) cause { return causeFrom(w.decoded()) }
+
+func causeFrom(at *Attribution) cause {
+	if at == nil ||
 		(at.Trigger == nil && len(at.Clients) == 0 && len(at.Execs) == 0 && at.Summary == "") {
 		return cause{kind: "unattributed"}
 	}
 	var remotes []string
 	add := func(r string) {
-		if r == "" {
-			return
+		if r != "" && !contains(remotes, r) {
+			remotes = append(remotes, r)
 		}
-		for _, x := range remotes {
-			if x == r {
-				return
-			}
-		}
-		remotes = append(remotes, r)
 	}
 	if t := at.Trigger; t != nil {
 		if at.delayed() {
@@ -142,8 +138,9 @@ func causeOf(w Wake) cause {
 			return cause{kind: "kernel"}
 		}
 		add(t.Proc.Remote)
+		key := procKey(t.Proc.Comm, t.Proc.Container, t.Proc.Cmd, t.Proc.Parents)
 		for _, c := range at.Clients { // several sessions of the program that woke it, not who else used the disk
-			if normName(c.Proc) == normName(t.Proc.Comm) && c.Container == t.Proc.Container {
+			if c.Remote != "" && procKey(c.Proc, c.Container, c.Cmd, c.Parents) == key {
 				add(c.Remote)
 			}
 		}
@@ -182,7 +179,8 @@ func culprits(wakes []Wake, now float64, days int, disk string, includeExpected 
 		if w.T < since || w.T > now || (disk != "" && w.Disk != disk) || (w.Expected && !includeExpected) {
 			continue
 		}
-		c := causeOf(w)
+		at := w.decoded()
+		c := causeFrom(at)
 		in := groupKey(c.group()) // two scripts run by the same interpreter are two causes
 		k := c.key() + "\x00" + in
 		g := groups[k]
@@ -194,17 +192,16 @@ func culprits(wakes []Wake, now float64, days int, disk string, includeExpected 
 		g.PerDisk[w.Disk]++
 		g.First, g.Last = min(g.First, w.T), max(g.Last, w.T)
 		g.Hours[time.Unix(int64(w.T), 0).In(loc).Hour()]++
-		for _, r := range c.remotes {
-			if len(g.Remotes) < 5 && !contains(g.Remotes, r) {
-				g.Remotes = append(g.Remotes, r)
-			}
+		for _, r := range slices.Backward(c.remotes) { // the one that woke it comes first
+			g.visits = addVisit(g.visits, r, int64(w.T))
 		}
 		if w.T >= g.Last {
-			g.Example.ID, g.Example.Summary = w.ID, wakeSummary(w)
+			g.Example.ID, g.Example.Summary = w.ID, summaryOf(&w, at)
 		}
 	}
 	out := make([]*Culprit, 0, len(groups))
 	for _, g := range groups {
+		g.Remotes = machines(g.visits, 0)
 		out = append(out, g)
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -236,33 +233,21 @@ func contains(s []string, x string) bool {
 	return false
 }
 
-// wakeSummary is the one-line description of a wake: the stored summary, or a fallback built from what
-// older records contain.
-func wakeSummary(w Wake) string {
-	if w.Paused {
+// summaryOf describes a wake-up in a sentence: the stored summary, or what records without one contain.
+func summaryOf(w *Wake, at *Attribution) string {
+	switch {
+	case w.Paused:
 		return "tracing was paused; not attributed"
-	}
-	var at Attribution
-	if len(w.Attribution) > 0 && json.Unmarshal(w.Attribution, &at) == nil {
-		if at.Summary != "" {
-			return at.Summary
-		}
-		if len(at.Clients) > 0 {
-			c := at.Clients[0]
-			return describe(c.Proc, c.Cmd, c.Container, c.Remote, c.Parents, 0) + " (older record, no summary)"
-		}
-		if len(at.Execs) > 0 {
-			var names []string
-			for _, e := range at.Execs {
-				names = append(names, e.Exe)
-			}
-			return "no I/O seen; programs started just before: " + strings.Join(names, ", ")
-		}
-	}
-	if w.Legacy {
+	case at != nil && at.Summary != "":
+		return at.Summary
+	case at != nil && len(at.Clients) > 0:
+		c := at.Clients[0]
+		return describe(c.Proc, c.Cmd, c.Container, c.Remote, c.Parents, 0) + " (older record, no summary)"
+	case at != nil && len(at.Execs) > 0:
+		return summarizeNoIO(at)
+	case w.Legacy:
 		return "imported from the old log, no attribution recorded"
-	}
-	if w.Pending {
+	case w.Pending:
 		return "just woke up, the cause follows in a moment"
 	}
 	return "not captured"

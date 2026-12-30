@@ -129,5 +129,8 @@ func moveFile(src, dst string) error {
 		return err
 	}
 	in.Close()
-	return os.Remove(src)
+	if err := os.Remove(src); err != nil { // the new one is complete: use it
+		log.Printf("spinuptracer: removing the moved history: %v", err)
+	}
+	return nil
 }

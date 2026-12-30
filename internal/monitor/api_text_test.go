@@ -34,7 +34,7 @@ func TestTextForms(t *testing.T) {
 	if rr := get(e.m, "/api/wakes/1?format=text&verbose=1"); !strings.HasPrefix(rr.Body.String(), wantWake) ||
 		!strings.Contains(rr.Body.String(), "    cmd: cat /mnt/user/photos/a.jpg\n") ||
 		!strings.Contains(rr.Body.String(), "    started by: /bin/bash /scripts/sync.sh ← crond\n") ||
-		!strings.Contains(rr.Body.String(), "    file: /mnt/user/photos/a.jpg (R, 1)\n") {
+		!strings.Contains(rr.Body.String(), "    file: /mnt/user/photos/a.jpg (R)\n") {
 		t.Errorf("verbose wake:\n%s", rr.Body)
 	}
 	if rr := get(e.m, "/api/wakes?format=text&verbose=0"); strings.Contains(rr.Body.String(), "    ") {

@@ -11,7 +11,7 @@ type Ops interface {
 	Inodes(paths []string) []uint64
 	// ReadDir finds the directory a task is reading, see DirOf.
 	ReadDir(tid int, dev uint32, mount string) string
-	// SSHAddr finds the client address of an ssh session process.
+	// SSHAddr finds the client address of an ssh session or Samba process.
 	SSHAddr(pid, ppid int) string
 	// DockerNames returns container id -> name, nil on failure.
 	DockerNames() map[string]string

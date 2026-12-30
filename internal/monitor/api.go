@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math"
 	"net/url"
-	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -59,11 +58,7 @@ func (m *Monitor) stateJSON() map[string]any {
 			}
 			if d.last.T > 0 {
 				l := d.last
-				var from []string
-				if b := m.uses.about[l.key]; b != nil {
-					from = b.From
-				}
-				l.Who = whoLabel(l.key, from)
+				l.Who = whoLabel(l.key, m.uses.about[l.key].fullName(l.from))
 				s.Last = &l
 			}
 		}
@@ -228,7 +223,7 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, string, []byte) {
 		if disk != "" && !m.knownDisk(disk) {
 			return fail(400, "unknown disk %q", disk)
 		}
-		wl, causes, who := []Wake{}, map[int]string{}, map[int]string{} // causes: id -> "container:media-server"
+		wl, causes := []Wake{}, map[int]string{} // causes: id -> "container:media-server"
 		m.mu.Lock()
 		for i := len(m.wakes) - 1; i >= 0 && len(wl) < limit; i-- {
 			if x := &m.wakes[i]; (disk == "" || x.Disk == disk) && x.T >= since {
@@ -237,10 +232,14 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, string, []byte) {
 			}
 		}
 		m.mu.Unlock()
-		for _, w := range wl {
-			who[w.ID] = causeOf(w).short()
+		if text {
+			return 200, textType, []byte(m.textWakes(wl, verbose))
 		}
-		return out(map[string]any{"wakes": wl, "causes": causes, "who": who}, func() string { return m.textWakes(wl, verbose) })
+		shown := make([]wakeShown, len(wl))
+		for i, w := range wl {
+			shown[i] = wakeShown{w}
+		}
+		return reply(200, map[string]any{"wakes": shown, "causes": causes})
 	case strings.HasPrefix(p, "/api/wakes/"):
 		id, err := strconv.Atoi(strings.TrimPrefix(p, "/api/wakes/"))
 		if err != nil || id < 1 {
@@ -259,7 +258,7 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, string, []byte) {
 		if found == nil {
 			return fail(404, "not found")
 		}
-		return out(found, func() string { return m.textWakes([]Wake{*found}, verbose) })
+		return out(wakeShown{*found}, func() string { return m.textWakes([]Wake{*found}, verbose) })
 	case p == "/api/stats":
 		days, err := intParam(q, "days", 7, 1, 90)
 		if err != nil {
@@ -307,7 +306,7 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, string, []byte) {
 				for d, n := range f.Woke {
 					ds = append(ds, fmt.Sprintf("%s=%d", d, n))
 				}
-				sort.Strings(ds)
+				sortDisks(ds)
 				when := f.Schedule + " (cron)"
 				if f.Schedule == "" {
 					when = "about " + f.At + " (seen)"

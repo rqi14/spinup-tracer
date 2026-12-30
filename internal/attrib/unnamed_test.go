@@ -12,6 +12,8 @@ func TestContainerName(t *testing.T) {
 		{"silly_gauss", "sha256:0011", "", "silly_gauss"},
 		{"silly_gauss", "0011aabbccdd", "", "silly_gauss"},
 		{"silly_gauss", "vendor/media", "net.unraid.docker.managed", "silly_gauss"},
+		{"busy_worker", "vendor/media", "", "busy_worker"},
+		{"brave_browser", "vendor/media", "", "brave_browser"},
 		{"nginx_proxy", "nginx", "", "nginx_proxy"},
 		{"media-server", "vendor/media", "", "media-server"},
 	} {

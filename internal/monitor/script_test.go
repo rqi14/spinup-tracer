@@ -11,6 +11,8 @@ func TestOrigin(t *testing.T) {
 		{"cat /a", nil, "(host)"},
 		{"rm x", []string{"/bin/bash ./run.sh"}, "in run.sh"},
 		{"mv a b", []string{"/opt/tools/versions.sh"}, "in versions.sh"},
+		{"python3 /opt/photos/main.py", nil, "in photos/main.py"},
+		{"/opt/backup/run.sh", nil, "in backup/run.sh"},
 		{"cp -al a b", []string{"/bin/bash /tmp/user.scripts/tmpScripts/nightly copy/script", `sh -c -- /tmp/user.scripts/tmpScripts/nightly\ copy/script  >> /tmp/x`, "/usr/sbin/crond"}, "in nightly copy"},
 		{"mkdir x", []string{"/bin/sh -c mkdir x", "bash /boot/config/plugins/user.scripts/scripts/runner/script --loop"}, "in runner"},
 		{"find /mnt", []string{"/bin/timeout 30 find /mnt", "/bin/bash /opt/demo/scripts/cache_dirs -l off"}, "in cache_dirs"},
