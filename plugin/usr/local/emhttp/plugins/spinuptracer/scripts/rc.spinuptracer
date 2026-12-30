@@ -80,7 +80,7 @@ do_start() {
 }
 
 # A daemon that crashed or was killed leaves the kernel's tracing switched on.
-cleanup() { [ -x "$BIN" ] && "$BIN" cleanup >/dev/null 2>&1; }
+cleanup() { rm -f "$SOCK"; [ -x "$BIN" ] && "$BIN" cleanup >/dev/null 2>&1; }
 
 do_stop() {
 	local pid i

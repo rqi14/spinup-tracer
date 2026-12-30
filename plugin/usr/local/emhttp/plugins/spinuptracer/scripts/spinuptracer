@@ -26,7 +26,8 @@ that costs. It changes nothing.
 wait (experimental): put it at the start of a script that is not urgent. It returns when something else has woken the
 disk, so that the script does not have to. With several disks it waits until all of them are awake, with --any until
 one is. After --max (90m, 20h, 2d) it returns anyway, and at once when the daemon does not run: the script is delayed,
-never skipped. Keep the script on the flash drive or an SSD pool: while it waits, its own file stays open.
+never skipped. Keep the script on the flash drive, as User Scripts does. A script that has a file or its working
+directory below /mnt would keep the array from stopping while it waits, so then it does not wait.
 
 Text is the default output; --json prints the raw API JSON.
 
@@ -111,6 +112,12 @@ wait)
 	[ ${#disks[@]} -gt 0 ] || die "usage: spinuptracer wait <disk>... [--any] [--max 20h]" 64
 	[[ $max =~ ^([0-9]{1,5})([mhd])$ ]] || die "--max must be a time such as 90m, 20h or 2d" 64
 	case ${BASH_REMATCH[2]} in m) unit=60 ;; h) unit=3600 ;; d) unit=86400 ;; esac
+	# What the script holds open would make the unmount fail, for hours.
+	mnt=${ST_MNT:-/mnt}
+	for f in "/proc/$PPID/cwd" "/proc/$PPID/fd"/*; do
+		f=$(readlink "$f" 2>/dev/null)
+		[[ $f != "$mnt"/?* ]] || { echo "spinuptracer: not waiting, as the array could not stop meanwhile: the script uses $f" >&2; exit 0; }
+	done
 	first=1 end=$((SECONDS + 10#${BASH_REMATCH[1]} * unit))
 	while :; do
 		# Out of reach later on (array stopped, plugin updated): keep waiting, the disks may not be mounted.

@@ -445,9 +445,9 @@ func awakeWithout(us []use, r run, key string, disks []string, delay map[string]
 	return best
 }
 
-// userFile: the script that a command line runs is the user's own, and in a place where reading it wakes no disk: the flash
-// drive or an SSD pool. Those of the system are in memory.
-func userFile(cmd string, disks []*diskHistory) bool {
+// userFile: the script that a command line runs is the user's own, and kept on the flash drive. Those of the system are in
+// memory, and one below /mnt would keep the array from stopping while it waits.
+func userFile(cmd string) bool {
 	if strings.Contains(cmd, "/boot/config/plugins/user.scripts/scripts/") || strings.Contains(cmd, "/tmp/user.scripts/") {
 		return true
 	}
@@ -455,23 +455,17 @@ func userFile(cmd string, disks []*diskHistory) bool {
 		if i == 0 && interpreters[path.Base(w)] != "" || strings.HasPrefix(w, "-") {
 			continue
 		}
-		if strings.HasPrefix(w, "/boot/") {
-			return true
-		}
-		p, ok := strings.CutPrefix(w, "/mnt/")
-		pool, _, sub := strings.Cut(p, "/")
-		return ok && sub && !contains([]string{"user", "user0", "disks", "remotes", "addons", "rootshare"}, pool) &&
-			!slices.ContainsFunc(disks, func(d *diskHistory) bool { return d.name == pool })
+		return strings.HasPrefix(w, "/boot/")
 	}
 	return false
 }
 
 // ownScripts returns the shell scripts that can take another line, see userFile.
-func ownScripts(wakes []Wake, cron []cronJob, disks []*diskHistory) map[string]bool {
+func ownScripts(wakes []Wake, cron []cronJob) map[string]bool {
 	own := map[string]bool{}
 	note := func(cmd string) {
 		cmd = unquote.Replace(cmd)
-		if userFile(cmd, disks) {
+		if userFile(cmd) {
 			j := scriptKey(cmd)
 			own[j] = own[j] || strings.HasPrefix(j, "script:") && !notShell.MatchString(cmd)
 		}
@@ -776,7 +770,7 @@ func (h *history) jobs(skip []string) (out []Advice) {
 	if a := together(ok, jobs, h.cron, delay, off, days); a != nil {
 		out, used = append(out, *a), a.keys
 	}
-	if a := canWait(ok, jobs, ownScripts(h.wakes, h.cron, h.disks), used, h.often, delay, off, days, h.now); a != nil {
+	if a := canWait(ok, jobs, ownScripts(h.wakes, h.cron), used, h.often, delay, off, days, h.now); a != nil {
 		out = append(out, *a)
 	}
 	return out

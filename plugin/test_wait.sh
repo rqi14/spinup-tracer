@@ -55,6 +55,10 @@ state disk1=asleep
 t0=$SECONDS; t "daemon away for a while: keeps waiting" 0 5 disk1
 [ $((SECONDS - t0)) -ge 2 ] || { echo "FAIL returned while the daemon was away"; fail=1; }
 wait
+state disk2=asleep
+mkdir "$W/mnt" "$W/mnt/tank"
+(cd "$W/mnt/tank" && ST_MNT=$W/mnt timeout 5 bash -c '"$0" wait disk2; echo on' "$CLI") >"$W/out" 2>&1
+grep -q "not waiting" "$W/out" && grep -q "^on$" "$W/out" && echo "ok   a script below /mnt does not wait" || { echo "FAIL below /mnt: $(cat "$W/out")"; fail=1; }
 rm -f "$W/state"
 t "no daemon: at once" 0 1 disk1
 [ -z "$(ls "$W/tmp")" ] || { echo "FAIL temporary files left: $(ls "$W/tmp" | head -3)"; fail=1; }

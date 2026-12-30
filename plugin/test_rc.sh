@@ -4,7 +4,7 @@
 cd "$(dirname "$0")" || exit 1
 W=$(mktemp -d)
 P=usr/local/emhttp/plugins/spinuptracer
-sed -e "s|^BIN=.*|BIN=$W/spinuptracerd|; s|^PIDFILE=.*|PIDFILE=$W/pid|; s|^LOG=.*|LOG=$W/log|; s|^CFG=.*|CFG=$W/cfg|" \
+sed -e "s|^BIN=.*|BIN=$W/spinuptracerd|; s|^PIDFILE=.*|PIDFILE=$W/pid|; s|^SOCK=.*|SOCK=$W/sock|; s|^LOG=.*|LOG=$W/log|; s|^CFG=.*|CFG=$W/cfg|" \
 	-e "s|^DEFAULTS=.*|DEFAULTS=$PWD/$P/default.cfg|; s|/var/run/\$PLUGIN.lock|$W/lock|; s|/var/local/emhttp/var.ini|$W/var.ini|" \
 	-e 's|setsid "$BIN"|setsid "$BIN" 60|; s|logger |: |' "$P/scripts/rc.spinuptracer" >"$W/rc"
 cp "$(command -v sleep)" "$W/spinuptracerd"

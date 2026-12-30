@@ -242,11 +242,11 @@ func TestMidnightTwice(t *testing.T) {
 }
 
 func TestUserFile(t *testing.T) {
-	disks := []*diskHistory{{name: "disk1"}, {name: "tank"}}
 	for cmd, want := range map[string]bool{
-		"/boot/config/copy.sh -v":         true,
-		"/bin/bash /mnt/cache/copy.sh":    true,
-		"/bin/bash -x /mnt/cache/copy.sh": true,
+		"/boot/config/copy.sh -v":      true,
+		"/bin/bash /boot/copy.sh":      true,
+		"/bin/bash -x /boot/copy.sh":   true,
+		"/bin/bash /mnt/cache/copy.sh": false,
 		"/usr/local/emhttp/plugins/user.scripts/startCustom.php /boot/config/plugins/user.scripts/scripts/a b/script": true,
 		"/bin/bash /mnt/disk1/copy.sh":        false,
 		"/mnt/user/scripts/copy.sh":           false,
@@ -255,7 +255,7 @@ func TestUserFile(t *testing.T) {
 		"/bin/bash /mnt/cache":                false,
 		"":                                    false,
 	} {
-		if got := userFile(cmd, disks); got != want {
+		if got := userFile(cmd); got != want {
 			t.Errorf("%q: %v", cmd, got)
 		}
 	}
