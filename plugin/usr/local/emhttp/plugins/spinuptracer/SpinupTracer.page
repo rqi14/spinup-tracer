@@ -409,7 +409,7 @@ function who(x){
   if(x.paused) return mut('tracing paused, not attributed');
   var a=x.attribution||{}, cl=a.clients||[], h='';
   // New records carry a one-sentence root cause; the per-process details go beneath it in muted text.
-  var head=a.summary?'<b>'+E(a.summary)+'</b><br>':'';
+  var nm=named(x), head=a.summary?(nm?'<b>'+E(nm)+'</b><br>'+E(a.summary):'<b>'+E(a.summary)+'</b>')+'<br>':'';
   if(head&&!cl.length&&!(a.dirtiers||[]).length&&(a.execs||[]).length)
     return head+a.execs.slice(0,6).map(function(e){return mut(E(e.exe)+(e.container?' ['+E(e.container)+']':'')+(e.parents&&e.parents.length?' \u2190 '+chain(e.parents,wid):'')+(e.background?' (also runs regularly)':''))}).join('<br>');
   if(head&&!cl.length) return head;
@@ -492,7 +492,9 @@ document.getElementById('dw-w-view').addEventListener('click',function(ev){
   wView.view=b.getAttribute('data-view'); shown=15; wSave(); uiSave(); wShow(); fLoad();
 });
 function arrowOf(open){return '<span class="dw-arrow'+(open?' dw-down':'')+'"><i></i></span>'}
+function named(x){var s=!x.paused&&(lastWakes.who||{})[x.id]||''; return s==='cause unknown'?'':s}   // as Top causes names it
 function brief(x){
+  if(named(x)) return E(named(x));
   var a=x.attribution||{}, c=(a.clients||[])[0];
   return !x.paused&&a.summary?E(a.summary):!x.paused&&c?E(c.proc||'?')+tag(c.container):who(x);
 }
@@ -691,7 +693,7 @@ fText.addEventListener('input',function(){clearTimeout(fTimer);fTimer=setTimeout
 fText.addEventListener('focus',function(){call('/api/wakes',{limit:ALL}).then(suggest,function(){})});   // load() reports a daemon that is down
 function matches(x,n,causes){
   if(known[n]) return Object.keys(names(x,causes)).some(function(k){return k.toLowerCase()===n});
-  return [x.disk,x.note,JSON.stringify(x.attribution||{})].join(' ').toLowerCase().indexOf(n)>=0;
+  return [x.disk,x.note,named(x),JSON.stringify(x.attribution||{})].join(' ').toLowerCase().indexOf(n)>=0;
 }
 
 function renderWakes(w){

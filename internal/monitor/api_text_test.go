@@ -25,7 +25,7 @@ func textEnv(t *testing.T) *env {
 
 func TestTextForms(t *testing.T) {
 	e := textEnv(t)
-	wantWake := "#1  " + e.m.ts(hr(6)) + "  disk1  cat in container \"backup\", started by /bin/bash /scripts/sync.sh ← crond, read /mnt/user/photos/a.jpg (1.4 MB) through the user share\n"
+	wantWake := "#1  " + e.m.ts(hr(6)) + "  disk1  backup (container): cat | cat in container \"backup\", started by /bin/bash /scripts/sync.sh ← crond, read /mnt/user/photos/a.jpg (1.4 MB) through the user share\n"
 
 	rr := get(e.m, "/api/wakes?format=text")
 	if rr.Body.String() != wantWake {

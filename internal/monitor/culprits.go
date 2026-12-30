@@ -67,17 +67,18 @@ func (c cause) label() string {
 	return s
 }
 
-// short names only the program and where it ran (container or script), for places with little room.
+// short names a cause in one line for the lists: first what Top causes calls it, then the program that did it.
 func (c cause) short() string {
-	switch c.kind {
-	case "unattributed", "no-io/unknown":
-		return "cause unknown"
-	case "kernel":
-		return "the system itself"
+	typ, name := c.group()
+	s := groupLabel(groupKey(typ, name))
+	if typ == "unknown" || typ == "system" {
+		return s
 	}
-	s := strings.TrimSpace(c.name + " " + c.origin)
-	if c.container != "" {
-		s = c.name + " " + where(c.container)
+	if c.name != "" && !contains(strings.Split(name, ", "), c.name) {
+		s += ": " + c.name
+	}
+	if len(c.remotes) > 0 && !strings.HasPrefix(c.remotes[0], "ssh ") {
+		s += " for " + c.remotes[0]
 	}
 	if c.kind == "no-io" {
 		s += ", probably"

@@ -11,7 +11,7 @@ type Segment struct {
 type TimelineWake struct {
 	ID      int     `json:"id"`
 	T       float64 `json:"t"`
-	Who     string  `json:"who"` // the program and where it ran
+	Who     string  `json:"who"` // see cause.short
 	Summary string  `json:"summary"`
 }
 

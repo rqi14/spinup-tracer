@@ -98,11 +98,15 @@ func (m *Monitor) textState(st map[string]any) string {
 	return b.String() + "\n"
 }
 
-// textWakes: `#<id>  <time>  <disk>  <summary>`, plus indented evidence lines when verbose.
+// textWakes: `#<id>  <time>  <disk>  <cause as in Top causes> | <summary>`, plus indented evidence lines when verbose.
 func (m *Monitor) textWakes(ws []Wake, verbose bool) string {
 	var b strings.Builder
 	for _, w := range ws {
-		putf(&b, "#%d  %s  %s  %s", w.ID, m.ts(w.T), w.Disk, wakeSummary(w))
+		putf(&b, "#%d  %s  %s  ", w.ID, m.ts(w.T), w.Disk)
+		if c := causeOf(w); c.kind != "unattributed" {
+			putf(&b, "%s | ", c.short())
+		}
+		putf(&b, "%s", wakeSummary(w))
 		if w.Note != nil {
 			putf(&b, "  [note: %s]", *w.Note)
 		}
