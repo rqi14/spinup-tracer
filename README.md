@@ -143,7 +143,7 @@ The state file is written hourly, and only if something changed. The daemon list
 
 ### If something does not work
 
-The page says why the daemon does not run and shows its log. **Diagnostic report** (in the settings) shows the same at any time: versions, status, the log of this and the previous run, and related kernel messages. Use **Copy report** and paste it into an [issue](https://github.com/rqi14/spinup-tracer/issues); look through it first. The log is `/var/log/spinuptracer.log`, which Unraid keeps in memory, so it is gone after a reboot.
+The page says why the daemon does not run and shows its log. **Diagnostic report** (in the settings) shows the same at any time: versions, status, the log of this and the previous run, and related kernel messages. Use **Copy report** and paste it into an [issue](https://github.com/rqi14/spinup-tracer/issues/new/choose); look through it first. The log is `/var/log/spinuptracer.log`, which Unraid keeps in memory, so it is gone after a reboot.
 
 ## Command line and API
 
@@ -407,7 +407,7 @@ DESIGN.md              behaviour and rationale
 
 ## Contributing
 
-Issues and pull requests are welcome. Before sending a change, run `go test ./...` and the two PHP tests. Please keep the daemon to a single timer and to the standard library: low overhead is a feature. If you change how events are attributed, update [DESIGN.md](DESIGN.md) as well.
+[Issues](https://github.com/rqi14/spinup-tracer/issues/new/choose) and pull requests are welcome; ask questions in the [discussions](https://github.com/rqi14/spinup-tracer/discussions). Before sending a change, run `go test ./...` and the two PHP tests. Please keep the daemon to a single timer and to the standard library: low overhead is a feature. If you change how events are attributed, update [DESIGN.md](DESIGN.md) as well.
 
 If something is not captured on your system, an issue with the Tracing card values (lag, event count) and your Unraid version is the most useful starting point.
 

@@ -141,7 +141,7 @@ setTimeout(function(){document.documentElement.classList.remove('dw-wait')},2000
 <input type="hidden" name="#command" value="/usr/local/emhttp/plugins/spinuptracer/scripts/rc.spinuptracer">
 <input type="hidden" name="#arg[1]" value="restart">
 <input type="submit" value="Restart Spinup Tracer" id="dw-restart"><input type="button" value="Copy report" onclick="dwCopy(this)">
-<a href="https://github.com/rqi14/spinup-tracer/issues" target="_blank" rel="noopener">Report a problem</a>
+<a href="https://github.com/rqi14/spinup-tracer/issues/new?template=bug.yml" target="_blank" rel="noopener">Report a problem</a>
 <span class="dw-mut">Paste the report into the issue. It contains versions, status and the log; look through it before you post it.</span>
 </form>
 <pre id="dw-report" class="dw-rep"></pre>
@@ -601,7 +601,7 @@ function renderAdvice(a){
     return '<p>'+E(x.text)+'<br>'+mut(E(x.how))+'<br>'+mut('Downside: '+E(x.lose))+' <button type="button" class="dw-more dw-link" data-hide="'+E(x.id)+'">Hide</button></p>'}).join('')
     +(advice.note?'<p>'+mut(E(advice.note))+'</p>':'')
     +(gone?'<p>'+mut(gone+' hidden,')+' <button type="button" class="dw-more dw-link" data-show>show</button></p>':'')
-    +(l.length?'<p>'+mut('These are only pointed out, nothing is changed. One of them is wrong or useless? ')+'<a href="https://github.com/rqi14/spinup-tracer/issues" target="_blank" rel="noopener">Tell us</a></p>':'');
+    +(l.length?'<p>'+mut('These are only pointed out, nothing is changed. One of them is wrong or useless? ')+'<a href="https://github.com/rqi14/spinup-tracer/issues/new?template=cause.yml" target="_blank" rel="noopener">Tell us</a></p>':'');
 }
 document.getElementById('dw-advice').addEventListener('click',function(ev){
   var b=ev.target.closest('[data-hide],[data-show]'); if(!b) return;
