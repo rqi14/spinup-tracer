@@ -59,7 +59,11 @@ func (m *Monitor) stateJSON() map[string]any {
 			}
 			if d.last.T > 0 {
 				l := d.last
-				l.Who = groupLabel(l.key)
+				var from []string
+				if b := m.uses.about[l.key]; b != nil {
+					from = b.From
+				}
+				l.Who = whoLabel(l.key, from)
 				s.Last = &l
 			}
 		}

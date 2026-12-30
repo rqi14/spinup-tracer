@@ -272,6 +272,7 @@ function E(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return 
 var ST_TZ=<?=json_encode($var['timeZone'] ?? date_default_timezone_get())?>;
 function F(t){return t?new Date(t*1000).toLocaleString([],{timeZone:ST_TZ,month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}):'-'}
 function tag(s){return s?'<span class="dw-tag">'+E(s)+'</span>':''}
+function ctrTag(c){return tag(String(c||'').replace(/^image:/,'unnamed container of ').replace(/^vm:/,'VM '))}
 var KIND={
   'user-share':'The program went through a user share (/mnt/user/...).',
   'direct':'The program used the disk itself (/mnt/disk1/...), not a user share.',
@@ -401,7 +402,7 @@ function clientHtml(c,wid){
   if(c.read_kb) bits.push('R '+E(c.read_kb)+' KB');
   if(c.write_kb) bits.push('W '+E(c.write_kb)+' KB');
   var via=c.via||(c.kernel?'kernel':'');
-  return E(c.proc||'?')+(c.remote?' '+mut((/^ssh /.test(c.remote)?'(':'for ')+E(c.remote)+(/^ssh /.test(c.remote)?')':'')):'')+tag(c.container)+kindTag(via)+'<br>'+mut(E(c.cmd||'')+(c.cmd?' ':'')+opsStr(c.ops)+(bits.length?' ['+bits.join(', ')+']':''))
+  return E(c.proc||'?')+(c.remote?' '+mut((/^ssh /.test(c.remote)?'(':'for ')+E(c.remote)+(/^ssh /.test(c.remote)?')':'')):'')+ctrTag(c.container)+kindTag(via)+'<br>'+mut(E(c.cmd||'')+(c.cmd?' ':'')+opsStr(c.ops)+(bits.length?' ['+bits.join(', ')+']':''))
     +(c.parents&&c.parents.length?'<br>'+mut('started by '+chain(c.parents,wid)):'');
 }
 function who(x){
@@ -411,7 +412,7 @@ function who(x){
   // New records carry a one-sentence root cause; the per-process details go beneath it in muted text.
   var nm=named(x), head=a.summary?(nm?'<b>'+E(nm)+'</b><br>'+E(a.summary):'<b>'+E(a.summary)+'</b>')+'<br>':'';
   if(head&&!cl.length&&!(a.dirtiers||[]).length&&(a.execs||[]).length)
-    return head+a.execs.slice(0,6).map(function(e){return mut(E(e.exe)+(e.container?' ['+E(e.container)+']':'')+(e.parents&&e.parents.length?' \u2190 '+chain(e.parents,wid):'')+(e.background?' (also runs regularly)':''))}).join('<br>');
+    return head+a.execs.slice(0,6).map(function(e){return mut(E(e.exe)+ctrTag(e.container)+(e.parents&&e.parents.length?' \u2190 '+chain(e.parents,wid):'')+(e.background?' (also runs regularly)':''))}).join('<br>');
   if(head&&!cl.length) return head;
   if(cl.length){
     h=head+cl.slice(0,3).map(function(c){return clientHtml(c,wid)}).join('<br>');
@@ -422,7 +423,7 @@ function who(x){
     return h;
   }
   var ex=a.execs||[];
-  if(ex.length) return mut('no data I/O; programs started just before:')+'<br>'+ex.slice(0,3).map(function(e){return E(e.exe)+tag(e.container)}).join('<br>');
+  if(ex.length) return mut('no data I/O; programs started just before:')+'<br>'+ex.slice(0,3).map(function(e){return E(e.exe)+ctrTag(e.container)}).join('<br>');
   if(x.legacy) return mut('imported from the old log, no attribution recorded');
   if(x.pending) return mut('just woke up, the cause follows in a moment');
   return mut('not captured');
@@ -496,7 +497,7 @@ function named(x){var s=!x.paused&&(lastWakes.who||{})[x.id]||''; return s==='ca
 function brief(x){
   if(named(x)) return E(named(x));
   var a=x.attribution||{}, c=(a.clients||[])[0];
-  return !x.paused&&a.summary?E(a.summary):!x.paused&&c?E(c.proc||'?')+tag(c.container):who(x);
+  return !x.paused&&a.summary?E(a.summary):!x.paused&&c?E(c.proc||'?')+ctrTag(c.container):who(x);
 }
 function wakeRow(x){
   var a=x.attribution||{}, b=a.block_kb, open=wView.all||expanded[x.id]===true, f=open?[]:fileList(x), more=f.length-1, name=more<0?'':f[0].text, none=x.legacy||x.paused||x.pending?'':mut('not recorded');
@@ -536,10 +537,9 @@ causeSel.addEventListener('change',function(){
   uiSave();
   getCauses().then(renderCauses,showErr);
 });
-var TYPES={container:'container',plugin:'plugin',script:'script',vm:'VM',ssh:'ssh',cron:'cron',at:'at job',web:'web interface',terminal:'terminal'};
 function causeKey(x){return x.type+':'+x.name}
 function procHtml(name,ctr,cmd,parents){
-  return '<div><b>'+E(name||'?')+'</b>'+tag(ctr)+(cmd?'<br><span class="dw-path">'+E(cmd)+'</span>':'')
+  return '<div><b>'+E(name||'?')+'</b>'+ctrTag(ctr)+(cmd?'<br><span class="dw-path">'+E(cmd)+'</span>':'')
     +(parents&&parents.length?'<br>'+mut('started by, nearest first:')+'<ol>'+parents.map(function(p){return '<li class="dw-path">'+E(p)+'</li>'}).join('')+'</ol>':'')+'</div>';
 }
 function hours(h){return h>=10?Math.round(h)+' h':h>=1?h.toFixed(1)+' h':Math.round(h*60)+' min'}
@@ -548,7 +548,7 @@ function causeDetail(x){
   if(x.type==='system') out='The system looked up or saved data, and the program behind it was not seen. Only the time in which no program had used the disk is counted here.';
   if(x.name==='basic commands') out='rm, mkdir, mv, cp and the like, from a script or session whose name is not known.<br>'+out;
   if(x.type!=='system'&&!x.estimated) out+=' For '+hours(x.alone_h)+' of it nothing else had used the disk.';
-  if(x.cmd) out='<span class="dw-path">'+E(x.cmd)+'</span>'+(x.runs?'<br>'+mut('ran: ')+'<span class="dw-path">'+E(x.runs)+'</span>':'')+(x.by?'<br>'+mut('started by: ')+'<span class="dw-path">'+E(x.by)+'</span>':'')+'<br>'+out;
+  out=SpinupTimeline.about(x)+out;
   if(!x.count) return out+' It did not wake a disk in this period, it only kept them from sleeping.';
   var parts=x.parts||[];
   if(parts.length>1) out+='<br>'+mut('It woke disks in these ways:')+parts.slice(0,8).map(function(p){return '<br>'+E(p.count)+'&times; <span class="dw-path">'+E(p.who)+'</span>'+kindTag(p.kind)}).join('')
@@ -588,9 +588,7 @@ function causesHtml(c){
     var disks=Object.keys(Object.assign({},per,n)).sort(function(a,b){return a.localeCompare(b,'en',{numeric:true})}).map(function(d){return '<span style="white-space:nowrap">'+E(d)+((c.never||[]).indexOf(d)<0?' '+hours(per[d]||0):'')+'</span>'}).join(', ');
     var hrs=(x.hours||[]).map(function(n,h){return [h,n]}).filter(function(p){return p[1]>0}).sort(function(a,b){return b[1]-a[1]||a[0]-b[0]}).slice(0,3)
       .map(function(p){return ('0'+p[0]).slice(-2)+'–'+('0'+(p[0]+1)).slice(-2)+'h ('+p[1]+'&times;)'}).join(', ');
-    var rem=(x.remotes&&x.remotes.length)?'<br>'+mut(E(x.remotes.join(', '))):'';
-    var name=x.name||x.who, ty=x.type in TYPES?tag(TYPES[x.type]):'';
-    return '<tr title="'+E(x.example&&x.example.summary||'')+'"><td>'+(x.estimated?'&ge; ':'')+hours(x.awake_h)+'<td class="dw-path"><button type="button" class="dw-more" data-cause="'+E(k)+'" aria-expanded="'+open+'" aria-label="Details of '+E(x.who)+'">'+arrowOf(open)+'</button>'+E(name)+ty+rem+'<td>'+E(x.count)+'<td>'+disks+'<td>'+hrs+'<td>'+(x.count?F(x.last):'')+(open?'<tr class="dw-opened"><td><td colspan=5>'+causeDetail(x):'');
+    return '<tr title="'+E(x.example&&x.example.summary||'')+'"><td>'+(x.estimated?'&ge; ':'')+hours(x.awake_h)+'<td class="dw-path"><button type="button" class="dw-more" data-cause="'+E(k)+'" aria-expanded="'+open+'" aria-label="Details of '+E(x.who)+'">'+arrowOf(open)+'</button>'+E(x.who)+'<td>'+E(x.count)+'<td>'+disks+'<td>'+hrs+'<td>'+(x.count?F(x.last):'')+(open?'<tr class="dw-opened"><td><td colspan=5>'+causeDetail(x):'');
   }).join('');
   return '<tr><th title="How long disks were awake because of it, all disks added up. This includes the spin-down delay after each use; it is not the time spent reading and writing.">Kept awake<th>Who<th>Wake-ups<th title="Awake time per disk">Disks<th title="Hours of the day at which it woke disks most, to spot scheduled jobs. 03–04h (2×) = twice between 3 and 4 o\'clock.">Wakes at<th>Last wake-up</tr>'+(rows||'<tr><td colspan=6>'+mut('none in this period'));
 }
@@ -670,12 +668,12 @@ function fDisks(names){
 function names(x,causes){
   var a=x.attribution||{}, o={}, k=(causes||{})[x.id]||'', i=k.indexOf(':');
   if(k==='system:') o['the system itself']='system'; else if(k.slice(i+1)) o[k.slice(i+1)]=k.slice(0,i);
-  if(!x.paused) (a.clients||[]).concat(a.dirtiers||[]).forEach(function(c){if(c.container&&!o[c.container]) o[c.container]='container'});
+  if(!x.paused) (a.clients||[]).concat(a.dirtiers||[]).forEach(function(c){var n=(c.container||'').replace(/^(image|vm):/,''); if(n&&!o[n]) o[n]=/^(image|vm):/.test(c.container)?RegExp.$1:'container'});
   return o;
 }
 var known={};   // the suggestions, in lower case: one of these is looked for as a whole name, anything else as text
 function suggest(w){
-  var n={}, type={}, order=['container','vm','plugin','script','ssh','cron','at','web','terminal','program','system'];
+  var n={}, type={}, order=['container','image','vm','plugin','script','ssh','cron','at','web','terminal','program','system'];
   known={};
   (w.wakes||[]).forEach(function(x){var o=names(x,w.causes); Object.keys(o).forEach(function(k){n[k]=(n[k]||0)+1; type[k]=o[k]; known[k.toLowerCase()]=true})});
   document.getElementById('dw-f-names').innerHTML=Object.keys(n).sort(function(a,b){return order.indexOf(type[a])-order.indexOf(type[b])||n[b]-n[a]||a.localeCompare(b)})
@@ -812,7 +810,7 @@ function renderPool(p){
 }
 function renderProcs(){
   document.getElementById('dw-pool-procs').innerHTML='<tr><th>Who<th>Read<th>Write</tr>'+((lastPool.procs||[]).map(function(x,n){
-    var open=!!openProcs[procKey(x)], name=E(x.who)+(x.container?tag('container'):'');
+    var open=!!openProcs[procKey(x)], name=E(x.who);
     return '<tr><td>'+(x.cmd?'<button type="button" class="dw-more" data-proc="'+E(procKey(x))+'" aria-expanded="'+open+'" aria-label="Command of '+E(x.who)+'">'+arrowOf(open)+'</button><span title="'+E(x.cmd)+'">'+name+'</span>':'<span class="dw-arrow"></span>'+name)
       +(open?'<span class="dw-mut dw-path">'+E(x.cmd)+'</span>':'')+'<td>'+rate(x.read_bps)+'<td>'+rate(x.write_bps)}).join('')
     ||'<tr><td colspan=3>'+mut('nothing above 1 KB/s'));

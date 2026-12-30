@@ -173,7 +173,7 @@ backup (container)  kept awake 14.2h (9.6h alone)  woke 12x  disks: disk1=9 disk
     11x  find in container "backup" ← /bin/sh /scripts/nightly.sh  [user-share]  e.g. #418
     1x  rsync in container "backup"  [write-back]  e.g. #402
 torrent (container)  kept awake 6.0h (5.1h alone)  woke 0x
-smbd  kept awake 3.1h (3.1h alone)  woke 5x  disks: disk2=5  hours: 19(3) 20(2)  last: 2026-01-08 19:40:02  e.g. #409  clients: alice@laptop (192.0.2.7)
+smbd for alice@laptop (192.0.2.7)  kept awake 3.1h (3.1h alone)  woke 5x  disks: disk2=5  hours: 19(3) 20(2)  last: 2026-01-08 19:40:02  e.g. #409  from: alice@laptop (192.0.2.7)
     5x  smbd  [user-share]  e.g. #409
 
 $ spinuptracer wake 418 -v

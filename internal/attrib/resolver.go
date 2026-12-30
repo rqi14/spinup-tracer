@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -682,8 +683,9 @@ func (r *ProcResolver) fetchNames() map[string]string {
 	raw, _ := io.ReadAll(c)
 	_, body, _ := strings.Cut(string(raw), "\r\n\r\n")
 	var list []struct {
-		ID    string
-		Names []string
+		ID, Image string
+		Names     []string
+		Labels    map[string]string
 	}
 	if json.Unmarshal([]byte(body), &list) != nil {
 		return nil
@@ -691,10 +693,37 @@ func (r *ProcResolver) fetchNames() map[string]string {
 	m := make(map[string]string, len(list))
 	for _, c := range list {
 		if len(c.Names) > 0 {
-			m[c.ID] = strings.TrimPrefix(c.Names[0], "/")
+			m[c.ID] = containerName(strings.TrimPrefix(c.Names[0], "/"), c.Image, c.Labels)
 		}
 	}
 	return m
+}
+
+// Unnamed begins the name of a container that docker had to name itself. It is called by its image: the random name is
+// another one for every "docker run", and says nothing.
+const Unnamed = "image:"
+
+// moby/moby, pkg/namesgenerator: the first words of the names that docker makes up.
+var adjectives = regexp.MustCompile(`^(?:admiring|adoring|affectionate|agitated|amazing|angry|awesome|beautiful|blissful|bold|boring|brave|busy|` +
+	`charming|clever|compassionate|competent|condescending|confident|cool|cranky|crazy|dazzling|determined|distracted|dreamy|eager|ecstatic|` +
+	`elastic|elated|elegant|eloquent|epic|exciting|fervent|festive|flamboyant|focused|friendly|frosty|funny|gallant|gifted|goofy|gracious|` +
+	`great|happy|hardcore|heuristic|hopeful|hungry|infallible|inspiring|intelligent|interesting|jolly|jovial|keen|kind|laughing|loving|lucid|` +
+	`magical|modest|musing|mystifying|naughty|nervous|nice|nifty|nostalgic|objective|optimistic|peaceful|pedantic|pensive|practical|priceless|` +
+	`quirky|quizzical|recursing|relaxed|reverent|romantic|sad|serene|sharp|silly|sleepy|stoic|strange|stupefied|suspicious|sweet|tender|thirsty|` +
+	`trusting|unruffled|upbeat|vibrant|vigilant|vigorous|wizardly|wonderful|xenodochial|youthful|zealous|zen)_[a-z]+[0-9]?$`)
+
+func containerName(name, image string, labels map[string]string) string {
+	if !adjectives.MatchString(name) || labels["net.unraid.docker.managed"] != "" || labels["com.docker.compose.project"] != "" {
+		return name
+	}
+	image, _, _ = strings.Cut(image, "@")
+	if i := strings.LastIndexByte(image, ':'); i > strings.LastIndexByte(image, '/') { // the tag; a port has a / after it
+		image = image[:i]
+	}
+	if image == "" || image == "sha256" || isHex(image) { // it has no name either
+		return name
+	}
+	return Unnamed + image
 }
 
 // SetMounts tells where the file systems are mounted whose files do not report the block device they live on:

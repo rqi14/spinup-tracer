@@ -167,6 +167,9 @@ func where(container string) string {
 	if vm, ok := strings.CutPrefix(container, "vm:"); ok {
 		return `in VM "` + vm + `"`
 	}
+	if image, ok := strings.CutPrefix(container, attrib.Unnamed); ok {
+		return "in an unnamed container of " + image
+	}
 	return `in container "` + container + `"`
 }
 

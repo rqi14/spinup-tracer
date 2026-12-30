@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"bytes"
+	"cmp"
 	"os"
 	"path/filepath"
 	"sort"
@@ -54,11 +55,10 @@ type PoolDevRate struct {
 }
 
 type PoolProcRate struct {
-	Who       string  `json:"who"` // container, "vm:<name>" or process name
-	Container bool    `json:"container"`
-	Cmd       string  `json:"cmd"` // of the busiest process in the group
-	Read      float64 `json:"read_bps"`
-	Write     float64 `json:"write_bps"`
+	Who   string  `json:"who"` // container, "vm:<name>" or process name
+	Cmd   string  `json:"cmd"` // of the busiest process in the group
+	Read  float64 `json:"read_bps"`
+	Write float64 `json:"write_bps"`
 }
 
 type PoolIO struct {
@@ -321,21 +321,14 @@ func (m *Monitor) poolProcs(cur, prev, share, array map[int]rw, dt float64, trac
 		if who.Kernel || (traced && !shared && who.Comm == "shfs") {
 			return
 		}
-		name := who.Container
-		if name == "" {
-			name = who.Comm
-		}
-		if name == "" {
-			name = "(exited)"
-		}
-		key := name
+		key := "program:" + cmp.Or(who.Comm, "(exited)")
 		if who.Container != "" {
-			key = "container:" + name
+			key = groupKey(cause{container: who.Container}.group())
 		}
 		g := groups[key]
 		if g == nil {
 			g = &group{}
-			g.Who, g.Container = name, who.Container != "" && !strings.HasPrefix(name, "vm:")
+			g.Who = groupLabel(key)
 			groups[key] = g
 		}
 		g.Read += float64(x.r) / dt

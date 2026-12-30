@@ -199,6 +199,13 @@ function hitLines(h,tz,t,busy,from,to){
   return l;
 }
 
+// What is known about a program, below its name. The same lines in the timeline and in Top causes.
+function about(x){
+  var note=function(k,v){return v?'<div class="stl-note">'+k+esc(v)+'</div>':''}, r=x.remotes||[];
+  return note('',x.cmd)+note('ran: ',x.runs)+note('started by: ',x.by)
+    +note('from: ',r.map(function(f){return f.replace(/^ssh (?:from )?/,'').replace(' from ',' at ')}).join(', '))+note('last file: ',x.file);
+}
+
 // Who kept the disk awake at time t; u = answer of /api/holders. The ones using it at that moment come first, then the
 // ones whose last use is most recent. The system works for the programs, so it is only named when it is the only one.
 // Returns [{who, cmd, runs, by, file, spans, s: the period of use at t}].
@@ -207,7 +214,7 @@ function heldAt(u,t){
   (u.users||[]).forEach(function(x){
     for(var i=x.spans.length-1;i>=0;i--){
       var s=x.spans[i];
-      if(s[0]<=t&&t<s[1]+u.hold){l.push({who:x.who,cmd:x.cmd,runs:x.runs,by:x.by,file:x.file,spans:x.spans,s:s,rank:x.type==='system'?2:x.type==='unknown'?1:0,ago:Math.max(0,t-s[1])});break}
+      if(s[0]<=t&&t<s[1]+u.hold){l.push({who:x.who,cmd:x.cmd,runs:x.runs,by:x.by,remotes:x.remotes,file:x.file,spans:x.spans,s:s,rank:x.type==='system'?2:x.type==='unknown'?1:0,ago:Math.max(0,t-s[1])});break}
     }
   });
   if(l.some(function(x){return x.rank<2})) l=l.filter(function(x){return x.rank<2});
@@ -231,10 +238,9 @@ function panelHtml(u,o,from,to,tz){
   if(!awake) return h;
   if(!l.length) return h+'<div>'+esc(holdLine(u,t))+'</div>';
   h+='<div>Kept awake by '+l.length+(l.length===1?' program':' programs')+' <span class="stl-note">(strong line: it used the disk, faint line: the '+Math.round(u.hold/60)+' min after that until the disk may sleep)</span></div>';
-  var note=function(k,v){return v?'<div class="stl-note">'+k+esc(v)+'</div>':''};
   return h+l.map(function(x){
     return '<div class="stl-who"><span>'+esc(x.who)+'</span><span class="stl-when">'+esc(at(x.s[0])+(x.s[1]-x.s[0]<60?'':' \u2192 '+at(x.s[1])))+'</span></div>'+
-      note('',x.cmd)+note('ran: ',x.runs)+note('started by: ',x.by)+note('last file: ',x.file)+'<div class="stl-track orange-text">'+
+      about(x)+'<div class="stl-track orange-text">'+
       x.spans.filter(function(s){return s[1]+u.hold>from&&s[0]<to}).map(function(s){
         return '<i style="opacity:.45;'+pos(s[0],s[1]+u.hold)+'"></i>'+(s[1]>=from?'<i style="'+pos(s[0],s[1])+'"></i>':'');
       }).join('')+'<i class="stl-at" style="left:'+((t-from)/span*100).toFixed(3)+'%"></i></div>';
@@ -403,6 +409,6 @@ function attach(root,tl,tz,opts){
   if(typeof window.addEventListener==='function') window.addEventListener('blur',hideTip);
 }
 
-window.SpinupTimeline={shade:shade,esc:esc,dur:dur,durLong:durLong,fmt:fmt,parts:parts,tzOff:tzOff,dayStart:dayStart,rangeText:rangeText,segLines:segLines,tickLines:tickLines,
+window.SpinupTimeline={shade:shade,esc:esc,about:about,dur:dur,durLong:durLong,fmt:fmt,parts:parts,tzOff:tzOff,dayStart:dayStart,rangeText:rangeText,segLines:segLines,tickLines:tickLines,
   hit:hit,hitLines:hitLines,holdLine:holdLine,close:closePanel,barHtml:barHtml,axisHtml:axisHtml,rowsHtml:rowsHtml,attach:attach};
 })();

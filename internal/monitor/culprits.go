@@ -20,7 +20,7 @@ type Culprit struct {
 		ID      int    `json:"id"`
 		Summary string `json:"summary"`
 	} `json:"example"` // the most recent wake of this group
-	Remotes []string `json:"remotes,omitempty"` // distinct SMB clients, at most 5
+	Remotes []string `json:"remotes,omitempty"` // machines it came from, at most 5
 
 	// Set on an entry of Causes, which stands for everything one container, VM, script or program did.
 	Type         string             `json:"type,omitempty"` // container | vm | plugin | script | ssh | cron | at | web | terminal | program | system | unknown
@@ -70,15 +70,12 @@ func (c cause) label() string {
 // short names a cause in one line for the lists: first what Top causes calls it, then the program that did it.
 func (c cause) short() string {
 	typ, name := c.group()
-	s := groupLabel(groupKey(typ, name))
+	s := whoLabel(groupKey(typ, name), c.remotes)
 	if typ == "unknown" || typ == "system" {
 		return s
 	}
 	if c.name != "" && !contains(strings.Split(name, ", "), c.name) {
 		s += ": " + c.name
-	}
-	if len(c.remotes) > 0 && !strings.HasPrefix(c.remotes[0], "ssh ") {
-		s += " for " + c.remotes[0]
 	}
 	if c.kind == "no-io" {
 		s += ", probably"

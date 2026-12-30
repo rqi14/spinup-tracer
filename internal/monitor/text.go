@@ -221,7 +221,7 @@ func (m *Monitor) textCulprits(cs []Culprit) string {
 				strings.Join(disks, " "), strings.Join(hrs, " "), m.ts(c.Last), c.Example.ID)
 		}
 		if len(c.Remotes) > 0 {
-			putf(&b, "  clients: %s", strings.Join(c.Remotes, ", "))
+			putf(&b, "  from: %s", strings.Join(c.Remotes, ", "))
 		}
 		b.WriteByte('\n')
 		for i, p := range c.Parts {

@@ -67,6 +67,7 @@ type about struct {
 	Cmd  string            `json:"cmd"`            // command line of the process seen last; of the script, if it belongs to one
 	Runs string            `json:"runs,omitempty"` // what that script ran
 	By   string            `json:"by,omitempty"`   // what started it
+	From []string          `json:"from,omitempty"` // machines it came from, the latest first
 	File map[string]string `json:"file,omitempty"` // disk -> file used last
 	App  map[string]appUse `json:"app,omitempty"`  // disk -> files of Docker or VMs used there
 }
@@ -113,6 +114,7 @@ func (b *about) note(p *attrib.Proc) {
 		}
 	}
 	b.Cmd, b.Runs, b.By = clip(lines[at], 200), "", ""
+	b.From = addFrom(b.From, cmp.Or(p.Remote, commAddr(p.Comm)))
 	if at > 0 {
 		b.Runs = clip(lines[0], 200)
 	}
@@ -156,6 +158,8 @@ func (c cause) group() (typ, name string) {
 		return "unknown", ""
 	case strings.HasPrefix(c.container, "vm:"):
 		return "vm", c.container[3:]
+	case strings.HasPrefix(c.container, attrib.Unnamed):
+		return "image", c.container[len(attrib.Unnamed):]
 	case c.container != "": // before the names below, which a program can give itself
 		return "container", c.container
 	case c.name == "?": // the client of a user share request was not seen
@@ -250,6 +254,8 @@ func groupLabel(key string) string {
 		return "the system itself"
 	case "vm":
 		return "VM " + name
+	case "image": // docker gave the container a random name, another one each time
+		return name + " (unnamed container)"
 	case "container", "script", "plugin":
 		return name + " (" + typ + ")"
 	case "ssh":
@@ -615,13 +621,14 @@ type Holders struct {
 }
 
 type Holder struct {
-	Who   string `json:"who"`
-	Type  string `json:"type"`
-	Cmd   string `json:"cmd,omitempty"` // see about
-	Runs  string `json:"runs,omitempty"`
-	By    string `json:"by,omitempty"`
-	File  string `json:"file,omitempty"` // used last on this disk
-	Spans []span `json:"spans"`          // first and last access of each period of use
+	Who   string   `json:"who"`
+	Type  string   `json:"type"`
+	Cmd   string   `json:"cmd,omitempty"` // see about
+	Runs  string   `json:"runs,omitempty"`
+	By    string   `json:"by,omitempty"`
+	From  []string `json:"remotes,omitempty"`
+	File  string   `json:"file,omitempty"` // used last on this disk
+	Spans []span   `json:"spans"`          // first and last access of each period of use
 	total int64
 }
 
@@ -640,10 +647,11 @@ func (m *Monitor) Holders(disk string, hours int) Holders {
 	}
 	for key, spans := range m.uses.spans[disk] {
 		typ, _, _ := strings.Cut(key, ":")
-		h := Holder{Who: groupLabel(key), Type: typ}
+		h := Holder{Type: typ}
 		if b := m.uses.about[key]; b != nil {
-			h.Cmd, h.Runs, h.By, h.File = b.Cmd, b.Runs, b.By, b.File[disk]
+			h.Cmd, h.Runs, h.By, h.From, h.File = b.Cmd, b.Runs, b.By, b.From, b.File[disk]
 		}
+		h.Who = whoLabel(key, h.From)
 		for _, s := range spans {
 			if s[1]+res.Hold > from {
 				h.Spans = append(h.Spans, s)
@@ -695,7 +703,7 @@ func (m *Monitor) Causes(days int, disk string, limit int, expected bool) CauseL
 	}
 	known := make(map[string]about, len(m.uses.about))
 	for k, b := range m.uses.about {
-		known[k] = about{Cmd: b.Cmd, Runs: b.Runs, By: b.By}
+		known[k] = about{Cmd: b.Cmd, Runs: b.Runs, By: b.By, From: b.From}
 	}
 	m.mu.Unlock()
 
@@ -705,8 +713,8 @@ func (m *Monitor) Causes(days int, disk string, limit int, expected bool) CauseL
 		g := groups[key]
 		if g == nil {
 			typ, name, _ := strings.Cut(key, ":")
-			g = &Culprit{Who: groupLabel(key), Type: typ, Name: name, PerDisk: map[string]int{}, AwakePerDisk: map[string]float64{},
-				Cmd: known[key].Cmd, Runs: known[key].Runs, By: known[key].By}
+			g = &Culprit{Type: typ, Name: name, PerDisk: map[string]int{}, AwakePerDisk: map[string]float64{},
+				Cmd: known[key].Cmd, Runs: known[key].Runs, By: known[key].By, Remotes: known[key].From}
 			groups[key] = g
 		}
 		return g
@@ -729,8 +737,8 @@ func (m *Monitor) Causes(days int, disk string, limit int, expected bool) CauseL
 			g.Last, g.Example = p.Last, p.Example
 		}
 		for _, r := range p.Remotes {
-			if len(g.Remotes) < 5 && !contains(g.Remotes, r) {
-				g.Remotes = append(g.Remotes, r)
+			if len(g.Remotes) < maxFrom {
+				g.Remotes = addFrom(g.Remotes, r)
 			}
 		}
 		g.Parts = append(g.Parts, p)
@@ -768,7 +776,8 @@ func (m *Monitor) Causes(days int, disk string, limit int, expected bool) CauseL
 		}
 	}
 	out := make([]Culprit, 0, len(groups))
-	for _, g := range groups {
+	for k, g := range groups {
+		g.Who = whoLabel(k, g.Remotes)
 		out = append(out, *g)
 	}
 	sort.Slice(out, func(i, j int) bool {

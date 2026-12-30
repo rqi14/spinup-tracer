@@ -956,6 +956,7 @@ func (s *stateFile) sane() {
 			b.File = map[string]string{}
 		}
 		if b != nil {
+			b.From = b.From[:min(len(b.From), maxFrom)]
 			for d, a := range b.App {
 				if !ok(float64(a.First), float64(a.Last)) || !contains(appShares, a.Share) {
 					delete(b.App, d)
