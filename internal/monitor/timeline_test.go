@@ -73,6 +73,29 @@ func TestTimelineWakesInsideAndOutsideTheWindow(t *testing.T) {
 	}
 }
 
+func TestTimelineUsualSleep(t *testing.T) {
+	const day = 86400.0
+	now := 9 * day
+	trs := []Transition{{T: 0, Disk: "d", To: "asleep", Base: true}}
+	for i := 1.0; i < 8; i++ { // awake for 6 hours a day, on the last day for 3
+		trs = append(trs, Transition{T: i * day, Disk: "d", To: "awake"}, Transition{T: i*day + 6*3600, Disk: "d", To: "asleep"})
+	}
+	trs = append(trs, Transition{T: 8 * day, Disk: "d", To: "awake"}, Transition{T: 8*day + 3*3600, Disk: "d", To: "asleep"})
+	if d := segs(t, trs, nil, now, 24); d.Slept != 21*3600 || d.Seen != day || d.Usual == nil || *d.Usual != 0.75 {
+		t.Errorf("%+v", d)
+	}
+	if d := segs(t, trs, nil, now, 72); d.Usual != nil { // the 7 days before that are not known
+		t.Errorf("72 h: %v", *d.Usual)
+	}
+	trs[0].T = 2.5 * day // recorded for less than a week before
+	if d := segs(t, trs[5:], nil, now, 24); d.Usual != nil {
+		t.Errorf("short history: %v", *d.Usual)
+	}
+	if d := segs(t, nil, nil, now, 24); d.Slept != 0 || d.Seen != 0 || d.Usual != nil {
+		t.Errorf("none: %+v", d)
+	}
+}
+
 func TestTimelineBridgesAShortRestart(t *testing.T) {
 	for _, c := range []struct {
 		back float64

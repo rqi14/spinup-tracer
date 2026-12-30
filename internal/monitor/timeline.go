@@ -18,7 +18,10 @@ type TimelineWake struct {
 type DiskTimeline struct {
 	Segments []Segment      `json:"segments"`
 	Wakes    []TimelineWake `json:"wakes"`
-	Busy     *TimelineBusy  `json:"busy,omitempty"` // absent when nothing is known, e.g. for pool disks
+	Busy     *TimelineBusy  `json:"busy,omitempty"`  // absent when nothing is known, e.g. for pool disks
+	Slept    float64        `json:"slept_s"`         // seconds asleep
+	Seen     float64        `json:"seen_s"`          // seconds asleep or awake, so without the time not observed
+	Usual    *float64       `json:"usual,omitempty"` // share of the time asleep in the 7 days before, or as long as the timeline is
 }
 
 // TimelineBusy says how much of the awake time the disk was read or written, per step.
@@ -88,6 +91,25 @@ func segments(trs []Transition, name string, from, now float64) []Segment {
 	return segs
 }
 
+// slept adds up the time asleep, and the time the state was known.
+func slept(segs []Segment) (asleep, seen float64) {
+	for _, s := range segs {
+		switch s.State {
+		case "asleep":
+			asleep += s.T1 - s.T0
+			seen += s.T1 - s.T0
+		case "awake":
+			seen += s.T1 - s.T0
+		}
+	}
+	return asleep, seen
+}
+
+const (
+	usualSecs = 7 * 86400.0
+	usualSeen = 0.9 // of that time has to be known: a day or two say nothing about what is usual
+)
+
 // Timeline builds, per disk, the awake/asleep/unknown segments of the last `hours` hours from the stored
 // transitions. Time the daemon did not observe is "unknown", never guessed: before the first known
 // transition, and the gap between the last time a previous run saw the disk (GapFrom) and the baseline
@@ -99,6 +121,12 @@ func Timeline(trs []Transition, wakes []Wake, busy map[string]*BusyLog, names []
 		dt := DiskTimeline{Segments: segments(trs, name, from, now), Wakes: []TimelineWake{}}
 		if dt.Segments == nil {
 			dt.Segments = []Segment{}
+		}
+		dt.Slept, dt.Seen = slept(dt.Segments)
+		before := max(usualSecs, now-from)
+		if a, seen := slept(segments(trs, name, from-before, from)); seen >= usualSeen*before {
+			a /= seen
+			dt.Usual = &a
 		}
 		if l := busy[name]; l != nil {
 			first := int64(from) / busyStep
