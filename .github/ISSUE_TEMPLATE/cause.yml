@@ -1,0 +1,41 @@
+name: Wrong cause or useless suggestion
+description: It names the wrong program for a wake-up, does not know the cause, or suggests something that makes no sense.
+labels: [bug]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is wrong
+      options:
+        - The cause of a wake-up is wrong
+        - The cause of a wake-up is unknown
+        - What kept a disk awake is wrong
+        - A suggestion is wrong or useless
+    validations:
+      required: true
+  - type: textarea
+    id: shown
+    attributes:
+      label: What the plugin shows
+      description: >-
+        Click the entry to open it, then copy its text here. Replace names of files, users and computers that you do not
+        want to make public.
+    validations:
+      required: true
+  - type: textarea
+    id: really
+    attributes:
+      label: What you think it was
+      description: And how you know, if you do.
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Diagnostic report
+      description: >-
+        On the Spinup Tracer page, under Settings: Diagnostic report, Show, Copy report. It has the versions and the log.
+        This issue is public, so look through the report first and remove what you do not want to share.
+      render: text
+    validations:
+      required: true

@@ -1,0 +1,11 @@
+body:
+  - type: markdown
+    attributes:
+      value: For ideas that need talking about first. If you know what you want, [open a feature request](https://github.com/rqi14/spinup-tracer/issues/new?template=feature.yml).
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: What would it help you with?
+    validations:
+      required: true
