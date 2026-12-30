@@ -552,6 +552,7 @@ func (r *ProcResolver) live(pid int) (a ancProc, ok bool) {
 	capMap(r.ancs, chainCap, func(e ancProc) bool { return !now.Before(e.exp) })
 	r.ancs[pid] = a
 	r.mu.Unlock()
+	r.noteAlive(pid, ppid, comm, string(raw), "") // a shell older than the daemon can write something itself, and end
 	return a, true
 }
 

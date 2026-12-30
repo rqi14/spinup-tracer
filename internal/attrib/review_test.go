@@ -218,3 +218,40 @@ func TestMaskValuesWithQuotesAndDashes(t *testing.T) {
 		}
 	}
 }
+
+// A pre-start shell was read as a live child's parent, then exited before its own I/O was drained.
+func TestGoneAncestor(t *testing.T) {
+	r, m, now := newMemResolver()
+	m.add(51, 1, "bash\x00-s", "bash", "0::/\n")
+	m.add(52, 51, "cat", "cat", "0::/\n")
+	if len(r.Lookup(52, "").Parents) == 0 {
+		t.Fatal("parent not seen")
+	}
+	clear(m.files)
+	*now = now.Add(44 * time.Second)
+	if p := r.Lookup(51, ""); p.Comm != "bash" || p.Cmd != "bash -s" {
+		t.Errorf("lost shell: %+v", p)
+	}
+	r.NoteFork(1, 51, "other")
+	if p := r.Lookup(51, ""); p.Comm != "other" {
+		t.Errorf("reused PID: %+v", p)
+	}
+}
+
+func TestReusedServerTID(t *testing.T) {
+	c := New(NewProcResolver(t.TempDir(), ""))
+	meta := trace.Event{T: 2, TID: 51, Kind: trace.KindXfsMeta, Dev: dev91}
+	// The old server has an unanswered request. Its TID is reused by rm.
+	old := feed(c, end_(1, 51, 1), meta, trace.Event{T: 3, Kind: trace.KindFork, PPID: 40, ChildPID: 51, ChildComm: "bash"})
+	if len(old) != 1 || old[0].Proc.Comm != "?" || old[0].T != 2 {
+		t.Errorf("old work: %+v", old)
+	}
+	meta.T = 5
+	a := feed(c, trace.Event{T: 4, Kind: trace.KindExec, TID: 51, Exe: "/bin/rm"}, meta)
+	if len(a) != 1 || a[0].Via != "direct" || a[0].Proc.Comm != "rm" {
+		t.Errorf("new task: %+v", a)
+	}
+	if _, n := c.Stats(); n != 0 {
+		t.Errorf("%d pending", n)
+	}
+}

@@ -232,6 +232,11 @@ func (c *Correlator) Feed(ev trace.Event) (acc []Access, exec *ExecRec) {
 		}
 	case trace.KindFork:
 		c.r.NoteFork(ev.PPID, ev.ChildPID, ev.ChildComm)
+		if th := c.servers[ev.ChildPID]; th != nil { // that thread is gone, its number belongs to another task now
+			delete(c.servers, ev.ChildPID)
+			c.npend -= len(th.pend)
+			return c.group(th.pend, send{}, ev.ChildPID), nil
+		}
 	case trace.KindBlock, trace.KindXfsRead, trace.KindXfsWrite, trace.KindXfsMeta, trace.KindXfsLookup:
 		return c.disk(ev), nil
 	}
