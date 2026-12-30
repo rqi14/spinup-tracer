@@ -10,8 +10,8 @@ import "strings"
 //   - zio_read runs in that thread right before, only after the ARC did not have the block, and knows the file.
 //   - Writes reach the disk seconds later from threads of ZFS. Every change commits a transaction in the program's thread.
 //
-// The probes read structures of the zfs module at fixed offsets. A wrong offset gives a pool or a dataset that does not
-// exist, and the event is dropped or goes without a file name.
+// The probes read structures of the zfs module at fixed offsets, so they are only set for the version these were checked with,
+// see Monitor.ZFS.
 const (
 	zfsReadEvent  = "/zfs_read"
 	zfsWriteEvent = "/zfs_write"
@@ -90,6 +90,10 @@ func newZfsReads(pools []Zpool) *zfsReads {
 // fix reports whether the event is one to deliver.
 func (z *zfsReads) fix(e *Event) bool {
 	switch e.Kind {
+	case KindFuseEnd, KindExec: // the thread goes on with something else
+		delete(z.last, e.TID)
+	case KindFork: // a number that is used again
+		delete(z.last, e.ChildPID)
 	case kindZfsRead:
 		if len(z.last) >= maxQueue {
 			clear(z.last)
@@ -98,7 +102,7 @@ func (z *zfsReads) fix(e *Event) bool {
 		return false
 	case KindBlock:
 		// The entry stays: one read of a RAIDZ takes several disks.
-		if r, ok := z.last[e.TID]; ok && !e.Write && r.Dev == z.pool[e.Dev] && e.T-r.T <= zfsGap {
+		if r, ok := z.last[e.TID]; ok && !e.Write && r.Dev == z.pool[e.Dev] && e.T >= r.T && e.T-r.T <= zfsGap {
 			e.Ino, e.FS = r.Ino, r.FS
 		}
 	}

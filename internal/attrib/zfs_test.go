@@ -41,3 +41,43 @@ func TestNestedDatasets(t *testing.T) {
 		t.Errorf("%q %q", a, b)
 	}
 }
+
+// A block without a file does not get that of the one before.
+func TestZfsNoFileCarriedOver(t *testing.T) {
+	c := New(newPathRes())
+	c.SetAsleep(func(uint32) bool { return true })
+	a := blk(1, 10, "reader", 4096)
+	a.Ino, a.FS = 0x77, 50
+	for _, dt := range []float64{.1, 1.5} {
+		// a second read on this member was left unlabelled by trace (unknown dataset or expired)
+		got := feed(c, a, blk(1+dt, 10, "reader", 4096))
+		if got[1].Ino != 0 {
+			t.Errorf("after %gs got %+v", dt, got[1])
+		}
+	}
+}
+
+// Each dataset has its own inode numbers.
+func TestZfsShareTwoDatasets(t *testing.T) {
+	for _, write := range []bool{false, true} {
+		c := warm(New(newFake()), 10)
+		a := blk(1.1, 10, "shfs", 4096)
+		a.Ino, a.FS = 63, 48
+		op := 15
+		if write {
+			a.Kind = trace.KindXfsWrite
+			a.Dev = 48
+			op = 16
+		}
+		b := a
+		b.FS, b.T = 50, 1.2
+		got := feed(c, send_(1, 500, 1, op), a, b, end_(2, 10, 1))
+		seen := map[uint32]bool{}
+		for _, x := range got {
+			seen[x.FS] = true
+		}
+		if !seen[48] || !seen[50] {
+			t.Errorf("write=%v merged %+v", write, got)
+		}
+	}
+}

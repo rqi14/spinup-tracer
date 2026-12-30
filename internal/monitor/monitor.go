@@ -59,6 +59,7 @@ type Options struct {
 	SysClassBlock string               // default /sys/class/block
 	SysFsBtrfs    string               // default /sys/fs/btrfs
 	ZFS           []trace.Zpool        // from (*Monitor).ZFS; empty = off
+	ZFSVersion    string               // default /sys/module/zfs/version
 	DirtyLookback time.Duration        // default 60s
 	Defer         time.Duration        // default 20s; 0 or negative = finalize wake attribution synchronously (tests)
 	Clock         func() float64       // unix seconds; default time.Now
@@ -262,6 +263,9 @@ func New(o Options) *Monitor {
 	}
 	if o.SysFsBtrfs == "" {
 		o.SysFsBtrfs = "/sys/fs/btrfs"
+	}
+	if o.ZFSVersion == "" {
+		o.ZFSVersion = "/sys/module/zfs/version"
 	}
 	if o.Proc == "" {
 		o.Proc = "/proc"

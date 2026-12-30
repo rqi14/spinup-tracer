@@ -126,3 +126,17 @@ func TestZfsProbes(t *testing.T) {
 		t.Errorf("probes without a pool: %s", b)
 	}
 }
+
+// What a thread read belongs to one request.
+func TestZfsReadEndsWithRequest(t *testing.T) {
+	for _, e := range []Event{{Kind: KindFuseEnd, TID: 5, T: 1.01}, {Kind: KindExec, TID: 5, T: 1.01}, {Kind: KindFork, ChildPID: 5, T: 1.01}} {
+		z := newZfsReads(testPools)
+		z.fix(&Event{Kind: kindZfsRead, T: 1, TID: 5, Dev: 48, Ino: 77, FS: 50})
+		z.fix(&e)
+		b := Event{Kind: KindBlock, T: 1.2, TID: 5, Dev: MkDev(8, 16)}
+		z.fix(&b)
+		if b.Ino != 0 {
+			t.Errorf("after kind %d got %+v", e.Kind, b)
+		}
+	}
+}

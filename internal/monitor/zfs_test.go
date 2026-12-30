@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"spinuptracer/internal/attrib"
@@ -59,7 +60,13 @@ func TestZfs(t *testing.T) {
 	for f, s := range map[string]string{"disk1/objset-0x36": "disk1", "tank/objset-0x36": "tank", "tank/objset-0x89": "tank/my share", "tank/objset-0x90": "tank/not mounted"} {
 		write(filepath.Join(proc, "spl", "kstat", "zfs", filepath.FromSlash(f)), "30 1 0x01 7 2160 5 9\nname                            type data\ndataset_name                    7    "+s+"\nwrites                          4    1\n")
 	}
-	o := Options{DisksIni: ini, SysClassBlock: sys, Proc: proc, Defer: -1}
+	ver := filepath.Join(proc, "version")
+	write(ver, "2.3.3-1\n")
+	o := Options{DisksIni: ini, SysClassBlock: sys, Proc: proc, Defer: -1, ZFSVersion: ver}
+	if x := New(o); x.Discover() != nil || x.ZFS(nil, nil) != nil {
+		t.Error("probes for a version they were not checked with")
+	}
+	write(ver, "2.4.4-1\n")
 	first := New(o)
 	must(t, first.Discover())
 	dirs, mounts := map[uint32]string{}, map[uint32]string{}
@@ -108,7 +115,19 @@ func TestZfs(t *testing.T) {
 	p := attrib.Proc{PID: 3, Comm: "cat"}
 	m.OnAccess(attrib.Access{T: c.t + 100, Dev: dev(9, 1), Disk: true, Via: "direct", Proc: p, FS: 45, Ino: 34})
 	m.OnAccess(attrib.Access{T: c.t + 101, Dev: dev(9, 1), Disk: true, Via: "direct", Proc: p, FS: 45, Ino: 2, Path: "/mnt/disk1/a"})
-	if at := m.attribute(m.disks["disk1"], c.t+102, 0, true); at.Trigger.Path != "/mnt/disk1/a" || at.Trigger.T != c.t+100 {
-		t.Errorf("%+v", at.Trigger)
+	if at := m.attribute(m.disks["disk1"], c.t+102, 0, true); at.Trigger.Path != "" || at.Trigger.Ino != 34 || !strings.Contains(summarize(at, false), "read inode 0x22, then /mnt/disk1/a") {
+		t.Errorf("%+v %s", at.Trigger, summarize(at, false))
+	}
+
+	// A scrub reads from a kernel thread: a program that changed something shortly before did not cause that.
+	m.OnAccess(attrib.Access{T: c.t + 200, Dev: 48, Write: true, Meta: true, Via: "direct", Proc: attrib.Proc{PID: 8, Comm: "updater"}})
+	for comm, want := range map[string]int{"dsl_scan_iss": 0, "txg_sync": 1} {
+		m.acc = m.acc[:len(m.acc):len(m.acc)]
+		n := len(m.acc)
+		m.OnAccess(attrib.Access{T: c.t + 202, Dev: dev(8, 32), Disk: true, Via: "kernel", Proc: attrib.Proc{PID: 9, Comm: comm, Kernel: true}})
+		if at := m.attribute(m.disks["tank"], c.t+203, c.t+150, true); len(at.Dirtiers) != want {
+			t.Errorf("%s: %+v", comm, at.Dirtiers)
+		}
+		m.acc = m.acc[:n]
 	}
 }

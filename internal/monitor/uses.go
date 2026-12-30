@@ -334,7 +334,7 @@ func (m *Monitor) useAccess(a *attrib.Access) {
 	default:
 		key = systemKey
 		dev, lb := m.dirtyOf(a.Dev)
-		if d, ok := u.dirt[dev]; ok && a.T-d.t <= lb {
+		if d, ok := u.dirt[dev]; ok && a.T-d.t <= lb && m.delayedWrite(*a) {
 			key, from = d.key, d.from
 		}
 	}

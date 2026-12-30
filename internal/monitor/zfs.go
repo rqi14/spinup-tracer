@@ -1,11 +1,13 @@
 package monitor
 
 import (
+	"log"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 
+	"spinuptracer/internal/attrib"
 	"spinuptracer/internal/trace"
 )
 
@@ -13,6 +15,13 @@ import (
 // number of the dataset, and to mounts those of the pools, by member: see ProcResolver. Reads only /proc.
 // ponytail: looked up once, so a dataset made later has no file names until the next start (its programs are still named).
 func (m *Monitor) ZFS(dirs, mounts map[uint32]string) []trace.Zpool {
+	v, _ := os.ReadFile(m.o.ZFSVersion)
+	if !strings.HasPrefix(string(v), "2.4.") { // the probes read its structures, which other versions can have changed
+		if len(v) > 0 {
+			log.Printf("spinuptracer: files and writers on ZFS are only known for version 2.4, not for %s", strings.TrimSpace(string(v)))
+		}
+		return nil
+	}
 	type mnt struct {
 		dir string
 		dev uint32
@@ -88,9 +97,15 @@ func (m *Monitor) zpoolOf(devs ...uint32) trace.Zpool {
 	return trace.Zpool{}
 }
 
+// delayedWrite: what this kernel thread did can be the saving of an earlier change. On ZFS a scrub reads from a kernel thread
+// too; only txg_sync looks up where there is room before it writes.
+func (m *Monitor) delayedWrite(a attrib.Access) bool {
+	return a.Write || a.Proc.Comm == "txg_sync" || m.zpoolOf(a.Dev).Dev == 0
+}
+
 // dirtyOf tells under which device number the writes of programs to dev are recorded, and for how many seconds one can be
-// what a kernel thread writes now. ZFS does not keep changes for longer than its timeout, so what was written before is
-// on the disk, and something else woke it.
+// what a kernel thread writes now. ZFS starts to save changes after its timeout at the latest, which rarely takes long, so
+// what was written before is on the disk, and something else woke it.
 func (m *Monitor) dirtyOf(dev uint32) (uint32, float64) {
 	lb := m.o.DirtyLookback.Seconds()
 	if p := m.zpoolOf(dev); p.Dev != 0 {

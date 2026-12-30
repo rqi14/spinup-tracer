@@ -40,6 +40,7 @@ type Access struct {
 	Bytes int64   `json:"bytes"`
 	Ino   uint64  `json:"ino,omitempty"`
 	FS    uint32  `json:"-"`              // ZFS: the device number of the dataset Ino belongs to
+	Then  string  `json:"then,omitempty"` // ZFS: the file the same process read after an object without a name
 	Path  string  `json:"path,omitempty"` // best effort, resolved from an open fd; never by walking the disk
 	Name  string  `json:"name,omitempty"` // metadata access: last file name looked up on the device during this request
 	Proc  Proc    `json:"who"`

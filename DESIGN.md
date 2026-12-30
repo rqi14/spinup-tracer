@@ -93,11 +93,14 @@ What it adds, with three kprobes on functions of the module that are not static 
   the dataset. Alone it proves nothing: it also runs for blocks that are stored inside their pointer.
 - `zfs_log_write` (with the file) and `dmu_tx_commit` (any change): who changed the pool, like the XFS events. They carry the device number of
   the root dataset, which every member of the pool has in its list. The look-back is `zfs_txg_timeout` + 3 s instead of 60 s: what was written
-  before that is on the disk already.
+  before that is nearly always on the disk already. Reads by a kernel thread other than `txg_sync` are a scrub or read-ahead, not the saving of a change.
 
 The dataset is known by its number in the pool, from `/proc/spl/kstat/zfs/<pool>/objset-*` and the mount table at start. ZFS refuses cached lookups
-(`RESOLVE_CACHED`), so a file is only named while it is open, which it is while its disk spins up. The structures are read at fixed offsets; a wrong one gives an unknown pool or
-dataset and thus no event or no file name.
+(`RESOLVE_CACHED`), so a file is only named while it is open, which it is while its disk spins up. The structures are read at fixed offsets; that is why they are only set for ZFS 2.4, which
+they were checked with. Other versions still get the program behind a read.
+
+ZFS often reads an object without a name first (metadata of its own). The record then says which inode that was and which file the same
+process read next, without claiming that they are the same.
 
 Not seen: writes through `mmap`, and who started a scrub (the kernel is named).
 

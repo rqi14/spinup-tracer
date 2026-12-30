@@ -67,7 +67,6 @@ func (th *thread) resetStall() { th.stalled, th.dirTried, th.dir = false, false,
 type lastFile struct {
 	t   float64
 	dev uint32
-	fs  uint32
 	ino uint64
 }
 
@@ -258,13 +257,9 @@ func (c *Correlator) thread(tid int) *thread {
 }
 
 func (c *Correlator) disk(ev trace.Event) []Access {
-	if ev.Kind == trace.KindBlock && ev.Ino != 0 { // ZFS: the file and the disk come in one event
-		f := ev
-		f.Kind = trace.KindXfsRead
-		c.disk(f)
-	}
 	d := diskEv{ev.T, ev.Kind, ev.Dev, ev.Ino, ev.FS, ev.Write, ev.Bytes, ev.Name}
-	if ev.Kind == trace.KindXfsRead || ev.Kind == trace.KindXfsWrite {
+	zfs := ev.Kind == trace.KindBlock && ev.Ino != 0 // the file and the disk come in one event
+	if ev.Kind == trace.KindXfsRead || ev.Kind == trace.KindXfsWrite || zfs {
 		c.eager(ev)
 	}
 	th := c.servers[ev.TID]
@@ -278,11 +273,18 @@ func (c *Correlator) disk(ev trace.Event) []Access {
 		if ev.Kind == trace.KindBlock && !th.stalled && c.asleep != nil && c.asleep(ev.Dev) {
 			th.stalled = true
 		}
+		var two [2]diskEv
+		evs := append(two[:0], d)
+		if zfs {
+			f := d
+			f.kind = trace.KindXfsRead
+			evs = append(evs, f)
+		}
 		if th.hasLast && ev.T <= th.lastEnd {
 			if ev.T < th.lastSend.t-0.001 { // from a request before that one, whose end was lost
-				return c.group([]diskEv{d}, send{}, ev.TID)
+				return c.group(evs, send{}, ev.TID)
 			}
-			return c.group([]diskEv{d}, th.lastSend, ev.TID)
+			return c.group(evs, th.lastSend, ev.TID)
 		}
 		if len(th.pend) == 0 {
 			th.firstT = ev.T
@@ -290,8 +292,8 @@ func (c *Correlator) disk(ev trace.Event) []Access {
 		if len(th.pend) >= maxPend { // grouping them takes time that grows with the square
 			return nil
 		}
-		th.pend = append(th.pend, d)
-		c.npend++
+		th.pend = append(th.pend, evs...)
+		c.npend += len(evs)
 		return nil
 	}
 
@@ -299,7 +301,7 @@ func (c *Correlator) disk(ev trace.Event) []Access {
 	// block event that may follow in the same task.
 	switch ev.Kind {
 	case trace.KindXfsRead:
-		c.direct[ev.TID] = lastFile{ev.T, ev.Dev, ev.FS, ev.Ino}
+		c.direct[ev.TID] = lastFile{ev.T, ev.Dev, ev.Ino}
 		return nil
 	case trace.KindXfsLookup:
 		delete(c.direct, ev.TID)
@@ -314,8 +316,10 @@ func (c *Correlator) disk(ev trace.Event) []Access {
 	switch ev.Kind {
 	case trace.KindBlock:
 		a.Meta = true
-		if lf, ok := c.direct[ev.TID]; ok && lf.dev == ev.Dev && !ev.Write && ev.T-lf.t <= lastFileWindow && ev.T >= lf.t {
-			a.Meta, a.Ino, a.FS = false, lf.ino, lf.fs
+		if zfs {
+			a.Meta, a.Ino, a.FS = false, ev.Ino, ev.FS
+		} else if lf, ok := c.direct[ev.TID]; ok && lf.dev == ev.Dev && !ev.Write && ev.T-lf.t <= lastFileWindow && ev.T >= lf.t {
+			a.Meta, a.Ino = false, lf.ino
 		}
 	case trace.KindXfsWrite:
 		a.Disk, a.Write, a.Ino, a.FS = false, true, ev.Ino, ev.FS
@@ -469,10 +473,10 @@ func (c *Correlator) group(evs []diskEv, s send, srv int) []Access {
 				out = c.mergeBlock(out, evs, e)
 			}
 		case trace.KindXfsWrite:
-			if !seenBefore(evs, i, func(p diskEv) bool { return p.kind == e.kind && p.dev == e.dev && p.ino == e.ino }) {
+			if !seenBefore(evs, i, func(p diskEv) bool { return p.kind == e.kind && p.dev == e.dev && p.ino == e.ino && p.fs == e.fs }) {
 				a := Access{T: e.t, Dev: e.dev, Write: true, Ino: e.ino, FS: e.fs}
 				for _, p := range evs[i:] {
-					if p.kind == e.kind && p.dev == e.dev && p.ino == e.ino {
+					if p.kind == e.kind && p.dev == e.dev && p.ino == e.ino && p.fs == e.fs {
 						a.Bytes += p.bytes
 						a.T = min(a.T, p.t)
 					}
@@ -547,7 +551,7 @@ func (c *Correlator) mergeBlock(out []Access, evs []diskEv, b diskEv) []Access {
 	if !b.write {
 		for i, p := range evs {
 			if p.kind == trace.KindXfsRead && p.dev == b.dev &&
-				!seenBefore(evs, i, func(q diskEv) bool { return q.kind == p.kind && q.dev == p.dev && q.ino == p.ino }) {
+				!seenBefore(evs, i, func(q diskEv) bool { return q.kind == p.kind && q.dev == p.dev && q.ino == p.ino && q.fs == p.fs }) {
 				files = append(files, p)
 			}
 		}
