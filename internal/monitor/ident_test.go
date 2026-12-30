@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"spinuptracer/internal/attrib"
@@ -128,5 +129,30 @@ func TestHoldersSeveralComputers(t *testing.T) {
 	}
 	if u := e.m.Holders("disk1", 24).Users[0]; u.Who != "smbd" || len(u.From) != 2 {
 		t.Errorf("%+v", u)
+	}
+}
+
+// Another user on the same computer.
+func TestChangedSMB(t *testing.T) {
+	e := newEnv(t, "")
+	m := e.m
+	e.asleepAll()
+	m.o.Remote = func(pid int) string {
+		if pid == 501 {
+			return "alice@192.0.2.7"
+		}
+		return "bob@192.0.2.7"
+	}
+	for _, pid := range []int{501, 502} {
+		e.c.t += 3600
+		m.Observe(allCtr, st("asleep", "asleep", "asleep"))
+		e.c.t += 120
+		m.OnAccess(attrib.Access{T: e.c.t, Dev: dev(9, 1), Disk: true, Via: "direct", Proc: attrib.Proc{Comm: "smbd", PID: pid, Remote: "192.0.2.7"}})
+		e.c.t += 2
+		m.Observe(allCtr, st("awake", "asleep", "asleep"))
+	}
+	got := m.stateJSON()["disks"].(map[string]diskState)["disk1"].Last.Who
+	if !strings.Contains(got, "bob") {
+		t.Error(got)
 	}
 }

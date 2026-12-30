@@ -36,8 +36,9 @@ const (
 )
 
 type procEnt struct {
-	p   Proc
-	exp time.Time
+	p     Proc
+	exp   time.Time
+	named bool // looked up for an event that had the name
 }
 
 // node is what is known about a pid: from fork and exec events, or read while it ran. It is what remains when the
@@ -49,6 +50,7 @@ type node struct {
 	next      string // the arguments of an exec that is under way
 	cont      string // container, when known: inherited at fork, or learned while the process was alive
 	seen      time.Time
+	born      time.Time // when its fork was seen
 }
 
 type pathKey struct {
@@ -218,7 +220,7 @@ func (r *ProcResolver) NoteFork(parent, child int, childComm string) {
 		n.seen = now
 		r.nodes[parent] = n
 	}
-	r.nodes[child] = node{ppid: parent, comm: childComm, cont: r.nodes[parent].cont, seen: now}
+	r.nodes[child] = node{ppid: parent, comm: childComm, cont: r.nodes[parent].cont, seen: now, born: now}
 	delete(r.cache, child) // pid reuse: drop what we knew about the previous owner
 	delete(r.ancs, child)
 	delete(r.chains, ancKey{child, true})
@@ -278,6 +280,9 @@ func (r *ProcResolver) Lookup(tid int, comm string) Proc {
 			r.mu.Unlock()
 			return r.readGone(tid, comm)
 		}
+		if !e.named && comm != "" && comm != unknownComm && comm != e.p.Comm && !e.p.Kernel { // it ran another program by the time it was looked up
+			e.p.Comm, e.p.Cmd = comm, ""
+		}
 		r.mu.Unlock()
 		return e.p
 	}
@@ -287,7 +292,7 @@ func (r *ProcResolver) Lookup(tid int, comm string) Proc {
 
 	r.mu.Lock()
 	capMap(r.cache, mapCap, func(e procEnt) bool { return now.After(e.exp) })
-	r.cache[tid] = procEnt{p, now.Add(procTTL)}
+	r.cache[tid] = procEnt{p, now.Add(procTTL), comm != "" && comm != unknownComm}
 	r.mu.Unlock()
 	return p
 }
@@ -423,10 +428,19 @@ func (r *ProcResolver) read(tid int, comm string) Proc {
 	return p
 }
 
+// parentOf returns the number of n's parent, 0 when that number belongs to a younger process by now. (r.mu held)
+func (r *ProcResolver) parentOf(n node) int {
+	if !n.born.IsZero() && r.nodes[n.ppid].born.After(n.born) {
+		return 0
+	}
+	return n.ppid
+}
+
 // readGone is read for a process that is over: all there is comes from the fork/exec table.
 func (r *ProcResolver) readGone(tid int, comm string) Proc {
 	r.mu.Lock()
 	n, ok := r.nodes[tid]
+	parent := r.parentOf(n)
 	r.mu.Unlock()
 	p := Proc{PID: tid, Comm: comm}
 	if !ok {
@@ -442,7 +456,7 @@ func (r *ProcResolver) readGone(tid int, comm string) Proc {
 	p.Kernel = n.ppid == 2 && p.Comm != "nfsd" // 2 = kthreadd, which starts the kernel's own; see read about nfsd
 	// The dead process's cgroup is unreadable; its nearest living ancestor is in the same container.
 	var c string
-	p.Parents, c, p.Remote = r.ancestry(n.ppid, p.Cmd, p.Container == "")
+	p.Parents, c, p.Remote = r.ancestry(parent, p.Cmd, p.Container == "")
 	if p.Container == "" {
 		p.Container = c
 	}
@@ -611,12 +625,12 @@ func (r *ProcResolver) walk(pid int, wantContainer bool) (parents []string, cont
 					container = r.nodes[pid].cont
 					r.mu.Unlock()
 				}
-				r.noteAlive(pid, next, a.comm, "", container)
 			}
 		} else {
 			usedTable = true
 			r.mu.Lock()
 			n, ok := r.nodes[pid]
+			parent := r.parentOf(n)
 			r.mu.Unlock()
 			if !ok {
 				break
@@ -636,7 +650,7 @@ func (r *ProcResolver) walk(pid int, wantContainer bool) (parents []string, cont
 			if wantContainer && n.cont != "" {
 				wantContainer, container = false, n.cont
 			}
-			next = n.ppid
+			next = parent
 		}
 		if label = trunc(label, ParentLen); label != "" && label != prev && !runtimeNoise(label) {
 			parents = append(parents, label)

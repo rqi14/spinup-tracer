@@ -410,3 +410,34 @@ func (o reviewOps) Inodes(ps []string) (out []uint64) {
 	}
 	return out
 }
+
+func TestParentRecycled(t *testing.T) {
+	r, m, now := newMemResolver()
+	m.add(500, 1, "bash\x00long.sh", "bash", "0::/\n")
+	m.add(501, 500, "rsync", "rsync", "0::/\n")
+	r.NoteFork(1, 500, "init")
+	r.NoteExec(500, "/bin/bash")
+	r.NoteFork(500, 501, "bash")
+	r.NoteExec(501, "/bin/rsync")
+	r.Lookup(501, "")
+	clear(m.files)
+	*now = now.Add(20 * time.Minute)
+	// Parent exited early. PID 500 was reused. The old rsync just exited.
+	r.NoteFork(1, 500, "init")
+	r.NoteExec(500, "/bin/ffmpeg")
+	m.add(500, 1, "ffmpeg", "ffmpeg", dockerCg)
+	a := feed(New(r), blk(1200, 501, "rsync", 4096))
+	if a[0].Proc.Container != "" {
+		t.Errorf("host orphan became container process: %+v", a)
+	}
+}
+
+func TestActualBlock(t *testing.T) {
+	r, m, _ := newMemResolver()
+	m.add(500, 1, "sleep\x0060", "sleep", "0::/\n")
+	// Shell predated tracing, then used exec sleep. /proc shows sleep at drain.
+	a := feed(New(r), trace.Event{Kind: trace.KindXfsLookup, T: 1, TID: 500, Dev: dev91, Ino: 6, Name: "movie"}, blk(1.01, 500, "bash", 4096), trace.Event{T: 2, Kind: trace.KindExec, TID: 500, Exe: "/bin/sleep"})
+	if a[0].Proc.Comm != "bash" {
+		t.Errorf("block named bash: %+v", a)
+	}
+}

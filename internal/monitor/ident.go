@@ -72,7 +72,7 @@ func addVisit(l []visit, from string, t int64) []visit {
 			l = append(l, visit{from, t})
 		}
 	}
-	if better(from, l[i].From, t > l[i].T) {
+	if better(from, l[i].From, t >= l[i].T) {
 		l[i].From = from
 	}
 	l[i].T = max(l[i].T, t)
