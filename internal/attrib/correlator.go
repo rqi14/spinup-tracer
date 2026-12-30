@@ -13,6 +13,7 @@ const (
 	idleThread     = 600.0 // forget server-thread state after this long without events
 	lastFileWindow = 2.0   // direct reader: block event attaches to the file event this recent
 	unknownComm    = "<...>"
+	clockSlack     = 0.01   // the offset between the kernel's clock and ours is read again now and then, to 1/100 s
 	maxPend        = 2000   // disk-side events kept per request: a FUSE request moves 1 MB at most
 	maxSends       = 100000 // ends that never show up, when events are lost
 )
@@ -30,6 +31,7 @@ type send struct {
 	op   int
 	t    float64
 	len  int64
+	from string // for an NFS thread: the client it works for
 }
 
 // diskEv is the part of a disk-side trace.Event needed for merging.
@@ -42,6 +44,7 @@ type diskEv struct {
 	write bool
 	bytes int64
 	name  string // KindXfsLookup
+	path  string // of the file, if it was resolved
 }
 
 // thread is per FUSE server thread state.
@@ -201,6 +204,22 @@ func (c *Correlator) eager(ev trace.Event) {
 // Stats returns the number of unmatched FuseSends and buffered disk-side events (leak check).
 func (c *Correlator) Stats() (sends, pending int) { return len(c.sends), c.npend }
 
+// Forget is called after a pause: requests, threads and processes of before mean nothing now.
+func (c *Correlator) Forget() {
+	clear(c.sends)
+	clear(c.servers)
+	clear(c.direct)
+	clear(c.looks)
+	c.npend = 0
+	c.Lost()
+	if r, ok := c.r.(interface{ Forget() }); ok {
+		r.Forget()
+	}
+}
+
+// Lost is called when the kernel dropped events: the client of an NFS thread may be the one before.
+func (c *Correlator) Lost() { clear(c.nfs) }
+
 // Feed consumes one event. exec is non-nil for KindExec.
 func (c *Correlator) Feed(ev trace.Event) (acc []Access, exec *ExecRec) {
 	switch ev.Kind {
@@ -208,7 +227,7 @@ func (c *Correlator) Feed(ev trace.Event) (acc []Access, exec *ExecRec) {
 		if len(c.sends) >= maxSends {
 			clear(c.sends)
 		}
-		c.sends[key{ev.Conn, ev.Req}] = send{ev.TID, ev.Comm, ev.Op, ev.T, ev.Bytes}
+		c.sends[key{ev.Conn, ev.Req}] = send{ev.TID, ev.Comm, ev.Op, ev.T, ev.Bytes, c.nfs[ev.TID]}
 	case trace.KindFuseEnd:
 		return c.end(ev), nil
 	case trace.KindExec:
@@ -232,7 +251,7 @@ func (c *Correlator) Feed(ev trace.Event) (acc []Access, exec *ExecRec) {
 		}
 	case trace.KindFork:
 		c.r.NoteFork(ev.PPID, ev.ChildPID, ev.ChildComm)
-		if th := c.servers[ev.ChildPID]; th != nil { // that thread is gone, its number belongs to another task now
+		if th := c.servers[ev.ChildPID]; th != nil && th.lastAct < ev.T { // that thread is gone, its number belongs to another task now
 			delete(c.servers, ev.ChildPID)
 			c.npend -= len(th.pend)
 			return c.group(th.pend, send{}, ev.ChildPID), nil
@@ -262,10 +281,11 @@ func (c *Correlator) thread(tid int) *thread {
 }
 
 func (c *Correlator) disk(ev trace.Event) []Access {
-	d := diskEv{ev.T, ev.Kind, ev.Dev, ev.Ino, ev.FS, ev.Write, ev.Bytes, ev.Name}
+	d := diskEv{ev.T, ev.Kind, ev.Dev, ev.Ino, ev.FS, ev.Write, ev.Bytes, ev.Name, ""}
 	zfs := ev.Kind == trace.KindBlock && ev.Ino != 0 // the file and the disk come in one event
 	if ev.Kind == trace.KindXfsRead || ev.Kind == trace.KindXfsWrite || zfs {
 		c.eager(ev)
+		d.path = c.paths[pathKey{cmp.Or(ev.FS, ev.Dev), ev.Ino}].p
 	}
 	th := c.servers[ev.TID]
 	if th == nil { // shfs starts threads as it needs them, and one that was idle for long is forgotten
@@ -286,7 +306,7 @@ func (c *Correlator) disk(ev trace.Event) []Access {
 			evs = append(evs, f)
 		}
 		if th.hasLast && ev.T <= th.lastEnd {
-			if ev.T < th.lastSend.t-0.001 { // from a request before that one, whose end was lost
+			if ev.T < th.lastSend.t-clockSlack { // from a request before that one, whose end was lost
 				return c.group(evs, send{}, ev.TID)
 			}
 			return c.group(evs, th.lastSend, ev.TID)
@@ -373,7 +393,7 @@ func (c *Correlator) end(ev trace.Event) []Access {
 	// What the thread did before this request was even sent belongs to an earlier one, whose end was lost.
 	var acc []Access
 	if s.tid != 0 {
-		n := slices.IndexFunc(c.scratch, func(d diskEv) bool { return d.t >= s.t-0.001 })
+		n := slices.IndexFunc(c.scratch, func(d diskEv) bool { return d.t >= s.t-clockSlack })
 		if n < 0 {
 			n = len(c.scratch)
 		}
@@ -388,16 +408,16 @@ func (c *Correlator) end(ev trace.Event) []Access {
 	return acc
 }
 
-// Holding reports whether a request that is not finished yet has used a device that match accepts.
-func (c *Correlator) Holding(match func(dev uint32, write bool) bool) bool {
+// Holding returns the first use of a device that match accepts by a request that is not finished yet, or nil.
+func (c *Correlator) Holding(match func(dev uint32, write bool) bool) (first *Access) {
 	for _, th := range c.servers {
 		for _, d := range th.pend {
-			if d.kind == trace.KindBlock && match(d.dev, d.write) {
-				return true
+			if d.kind == trace.KindBlock && (first == nil || d.t < first.T) && match(d.dev, d.write) {
+				first = &Access{T: d.t, Dev: d.dev, Disk: true, Write: d.write, Meta: true, Bytes: d.bytes, Via: "fuse", Proc: Proc{Comm: "?"}}
 			}
 		}
 	}
-	return false
+	return first
 }
 
 // Flush applies the timeouts; call it once per tick.
@@ -505,7 +525,9 @@ func (c *Correlator) group(evs []diskEv, s send, srv int) []Access {
 	}
 	who := Proc{Comm: "?"}
 	if s.tid != 0 {
-		who = c.lookup(s.tid, s.comm)
+		if who = c.lookup(s.tid, s.comm); who.Comm == "nfsd" {
+			who.Remote = s.from // the thread may work for another client by now
+		}
 	}
 	for i := range out {
 		a, lastT := &out[i], 0.0
@@ -516,8 +538,12 @@ func (c *Correlator) group(evs []diskEv, s send, srv int) []Access {
 					a.Name, a.Ino, lastT = e.name, e.ino, e.t
 				}
 			}
-		} else if m, ok := c.paths[pathKey{cmp.Or(a.FS, a.Dev), a.Ino}]; ok {
-			a.Path = m.p
+		} else if i := slices.IndexFunc(evs, func(e diskEv) bool {
+			return e.path != "" && e.ino == a.Ino && e.dev == a.Dev && e.fs == a.FS
+		}); i >= 0 {
+			a.Path = evs[i].path
+		} else {
+			a.Path = c.paths[pathKey{cmp.Or(a.FS, a.Dev), a.Ino}].p
 		}
 		if a.Meta && a.Path == "" {
 			if th := c.servers[srv]; th != nil && s.tid != 0 && th.dirTID == s.tid {

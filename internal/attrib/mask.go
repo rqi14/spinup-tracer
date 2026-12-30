@@ -39,6 +39,8 @@ var maskRules = []maskRule{
 	{regexp.MustCompile(`(?i)((?:^|[\s"'{,=])` + secretName + `["']?\s*:[\s\x01]*)` + quotedOr + `[^\s\x01/"'][^\s"']*)`), "${1}***"},
 	// --password=x, DB_PASSWORD=x, ?token=x
 	{regexp.MustCompile(`(?i)((?:^|[^\w])` + secretName + `["']?=)` + quotedOr + `[^\s"']+)`), "${1}***"},
+	// password = x in a connection string
+	{regexp.MustCompile(`(?i)((?:^|[^\w])` + secretName + `["']?[\s\x01]+=[\s\x01]*)` + quotedOr + `[^\s\x01"']+)`), "${1}***"},
 	{regexp.MustCompile(`((?:^|[\s"'])[A-Z][A-Z0-9_]*_KEY=)` + quotedOr + `[^\s"']+)`), "${1}***"},
 	// --password x; two characters like -h are the next option
 	{regexp.MustCompile(`(?i)((?:^|[\s"'])--?` + secretName + `\s+)` + quotedOr + `[^\s"'-][^\s"']*|-[^\s"'-][^\s"']+)`), "${1}***"},
@@ -96,7 +98,7 @@ func MaskSecrets(s string) string {
 var remotes = map[string]bool{"ssh": true, "autossh": true, "tmux": true, "screen": true}
 
 // MaskVersion goes up whenever the rules change: a history written with fewer rules is masked again.
-const MaskVersion = 4
+const MaskVersion = 5
 
 // maskArgs joins NUL-separated arguments with spaces, masked. Spaces inside an argument are hidden from the rules
 // (as \x01), so a password with spaces is masked whole; a script after -c is masked like a command line of its own.

@@ -47,18 +47,19 @@ type devUse struct {
 		t           float64
 		pid         int
 		write, disk bool
+		remote      string
 	}
 	next int
 }
 
 func (u *devUse) repeated(a *attrib.Access) bool {
 	for i := range u.recent {
-		if x := &u.recent[i]; x.pid == a.Proc.PID && x.write == a.Write && x.disk == a.Disk && a.T-x.t < 0.5 && a.T >= x.t {
+		if x := &u.recent[i]; x.pid == a.Proc.PID && x.remote == a.Proc.Remote && x.write == a.Write && x.disk == a.Disk && a.T-x.t < 0.5 && a.T >= x.t {
 			return true
 		}
 	}
 	x := &u.recent[u.next]
-	x.t, x.pid, x.write, x.disk = a.T, a.Proc.PID, a.Write, a.Disk
+	x.t, x.pid, x.write, x.disk, x.remote = a.T, a.Proc.PID, a.Write, a.Disk, a.Proc.Remote
 	u.next = (u.next + 1) % len(u.recent)
 	return false
 }
@@ -361,10 +362,7 @@ func (m *Monitor) useAccess(a *attrib.Access) {
 		if l.key != key || a.T-l.T > 60 {
 			l.File = ""
 		}
-		if l.key != key || from != "" {
-			l.from = from
-		}
-		l.T, l.key, l.Write = a.T, key, a.Write
+		l.T, l.key, l.from, l.Write = a.T, key, from, a.Write
 		if a.Path != "" {
 			l.File = a.Path
 		} else if a.Name != "" && l.File == "" {
@@ -695,6 +693,9 @@ func (m *Monitor) Holders(disk string, hours int) Holders {
 			h.Cmd, h.Runs, h.By, h.From, h.File = b.Cmd, b.Runs, b.By, machines(b.From[disk], from), b.File[disk]
 		}
 		h.Who = whoLabel(key, h.From)
+		if len(h.From) > 1 { // which of them it was at a certain moment is not recorded
+			h.Who = whoLabel(key, nil)
+		}
 		for _, s := range spans {
 			hold := res.Hold
 			if s[1] < res.Since {

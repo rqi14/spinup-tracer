@@ -255,3 +255,158 @@ func TestReusedServerTID(t *testing.T) {
 		t.Errorf("%d pending", n)
 	}
 }
+
+// The shell ran another program while recording was paused, then another child of it was seen.
+func TestStaleExec(t *testing.T) {
+	r, m, now := newMemResolver()
+	m.add(51, 1, "bash\x00/boot/old.sh", "bash", "0::/")
+	m.add(52, 51, "cat", "cat", "0::/")
+	r.Lookup(52, "")
+	*now = now.Add(35 * time.Minute)
+	m.add(51, 1, "rsync\x00src\x00dst", "rsync", "0::/")
+	m.add(53, 51, "ssh", "ssh", "0::/")
+	r.Lookup(53, "")
+	clear(m.files)
+	if p := r.Lookup(51, ""); p.Comm != "rsync" || p.Cmd != "rsync src dst" {
+		t.Errorf("%+v", p)
+	}
+}
+
+// After a pause nothing of before is used: not a process number, nor the client of an NFS thread.
+func TestForget(t *testing.T) {
+	r, m, _ := newMemResolver()
+	m.add(51, 1, "bash\x00/boot/old.sh", "bash", "0::/")
+	m.add(900, 2, "", "nfsd", "0::/")
+	c := New(r)
+	feed(c, trace.Event{Kind: trace.KindNFS, TID: 900, Name: "192.0.2.1"})
+	if a := feed(c, blk(1, 900, "nfsd", 4096)); a[0].Proc.Remote != "192.0.2.1" {
+		t.Fatalf("%+v", a)
+	}
+	r.Lookup(51, "")
+	delete(m.files, "51")
+	c.Forget()
+	if a := feed(c, blk(2, 900, "nfsd", 4096)); a[0].Proc.Remote != "" {
+		t.Errorf("%+v", a)
+	}
+}
+
+// A fork that is read after the new thread's first disk access does not take that access away from its request.
+func TestLateFork(t *testing.T) {
+	r, m, _ := newMemResolver()
+	m.add(51, 1, "shfs", "shfs", "0::/")
+	m.add(52, 1, "cp", "cp", "0::/")
+	c := New(r)
+	got := feed(c, send_(100, 52, 1, 15), blk(100.002, 51, "shfs", 4096), trace.Event{Kind: trace.KindFork, T: 100.001, PPID: 40, ChildPID: 51, ChildComm: "shfs"}, end_(100.003, 51, 1))
+	if len(got) != 1 || got[0].Proc.PID != 52 {
+		t.Errorf("%+v", got)
+	}
+}
+
+// A script in a container that is over does not become one of the server.
+func TestGoneContainerScript(t *testing.T) {
+	r, m, _ := newMemResolver()
+	m.add(51, 50, "bash\x00/app/job.sh", "bash", dockerCg)
+	m.add(52, 51, "cat", "cat", dockerCg)
+	m.add(50, 49, "supervisord", "supervisord", dockerCg)
+	m.add(49, 1, "containerd-shim-runc-v2\x00-id\x00"+dockerID, "containerd-shim", "0::/")
+	r.Lookup(52, "")
+	clear(m.files)
+	p := r.Lookup(51, "")
+	if p.Container != "jellyfin" {
+		t.Errorf("%+v", p)
+	}
+}
+
+// Cases in which a version in between was worse than the one before.
+func TestCompared(t *testing.T) {
+	type E = trace.Event
+	t.Run("BlockName", func(t *testing.T) {
+		r, _, _ := newMemResolver()
+		c := New(r)
+		a := feed(c, E{Kind: trace.KindFork, PPID: 1, ChildPID: 500, ChildComm: "bash"}, E{Kind: trace.KindXfsRead, T: 1, TID: 500, Dev: dev91, Ino: 6}, blk(1.01, 500, "du", 4096))
+		if len(a) != 1 || a[0].Proc.Comm != "du" {
+			t.Errorf("exec missed, exited du: %+v", a)
+		}
+	})
+	t.Run("Gap", func(t *testing.T) {
+		r, m, now := newMemResolver()
+		m.add(500, 1, "find", "find", dockerCg)
+		r.NoteExec(500, "/bin/find")
+		r.Lookup(500, "")
+		clear(m.files)
+		*now = now.Add(20 * time.Minute)
+		c := New(r)
+		c.Forget() // recording was paused
+		a := feed(c, blk(1202, 500, "du", 512))
+		if a[0].Proc.Container != "" || a[0].Proc.Cmd != "" {
+			t.Errorf("host du: %+v", a)
+		}
+	})
+	t.Run("OffsetChange", func(t *testing.T) {
+		f := newFake()
+		f.comms[500] = "find"
+		c := warm(New(f), 10)
+		// boot time send 99.999, block 100.001, end 111; offsets 1000.009 vs 1000.001
+		a := feed(c, send_(1100.008, 500, 1, 15), blk(1100.002, 10, "shfs", 4096), end_(1111.001, 10, 1))
+		if len(a) != 1 || a[0].Proc.PID != 500 {
+			t.Errorf("correct paired client 500: %+v", a)
+		}
+	})
+	t.Run("PathRefresh", func(t *testing.T) {
+		r, _, _ := newMemResolver()
+		o := reviewOps{r.ops, map[string]uint64{"/mnt/disk1/a": 77, "/mnt/disk1/b": 77}}
+		r.SetDirs(map[uint32]string{dev91: "/mnt/disk1"})
+		r.UseOps(o)
+		c := warm(New(r), 10)
+		c.SetAsleep(func(uint32) bool { return true })
+		// Hard links. File a remains open while b is read by another task.
+		feed(c, send_(100, 500, 1, 15), E{Kind: trace.KindOpen, TID: 10, Name: "/mnt/disk1/a", T: 100.01}, xread(100.02, 10, 77), blk(100.03, 10, "shfs", 4096))
+		feed(c, E{Kind: trace.KindOpen, TID: 81, Name: "/mnt/disk1/b", T: 101}, E{Kind: trace.KindXfsRead, TID: 81, T: 101.1, Dev: dev91, Ino: 77})
+		a := feed(c, end_(112, 10, 1))
+		if len(a) != 1 || a[0].Path != "/mnt/disk1/a" {
+			t.Errorf("read a: %+v", a)
+		}
+	})
+	t.Run("ExpiredPath", func(t *testing.T) {
+		r, _, now := newMemResolver()
+		o := reviewOps{r.ops, map[string]uint64{"/mnt/disk1/a": 77}}
+		r.SetDirs(map[uint32]string{dev91: "/mnt/disk1"})
+		r.UseOps(o)
+		c := warm(New(r), 10)
+		c.SetAsleep(func(uint32) bool { return true })
+		feed(c, send_(100, 500, 1, 15), E{Kind: trace.KindOpen, TID: 10, T: 100.01, Name: "/mnt/disk1/a"}, xread(100.02, 10, 77), blk(100.03, 10, "shfs", 4096))
+		var a []Access
+		for i := 102; i < 166; i += 2 {
+			*now = now.Add(2 * time.Second)
+			a = append(a, c.Flush(float64(i))...)
+		}
+		a = append(a, feed(c, end_(166, 10, 1))...)
+		if len(a) != 1 || a[0].Path != "/mnt/disk1/a" {
+			t.Errorf("read a: %+v", a)
+		}
+	})
+	t.Run("NFSClient", func(t *testing.T) {
+		f := newFake()
+		f.comms[900] = "nfsd"
+		c := warm(New(f), 10)
+		// The thread starts on the next client's request before the answer of the first one is read.
+		a := feed(c, E{Kind: trace.KindNFS, TID: 900, Name: "192.0.2.1"}, send_(100, 900, 1, 15), blk(100.1, 10, "shfs", 4096), E{Kind: trace.KindNFS, TID: 900, Name: "192.0.2.2"}, end_(100.2, 10, 1))
+		if len(a) != 1 || a[0].Proc.Remote != "192.0.2.1" {
+			t.Errorf("%+v", a)
+		}
+	})
+}
+
+type reviewOps struct {
+	Ops
+	paths map[string]uint64
+}
+
+func (o reviewOps) OpenFile(int, uint32, uint64, string) string { return "" }
+func (o reviewOps) ReadDir(int, uint32, string) string          { return "" }
+func (o reviewOps) Inodes(ps []string) (out []uint64) {
+	for _, p := range ps {
+		out = append(out, o.paths[p])
+	}
+	return out
+}

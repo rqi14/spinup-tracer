@@ -211,7 +211,10 @@ func (m *Monitor) finalizeLocked(id int) {
 		return // attribution stays null: tracing was off
 	}
 	held := m.diskHeldLocked(d)
-	at := m.attribute(d, w.Observed, floor, held || w.HadIO)
+	at := m.attribute(d, w.Observed, floor, held != nil || w.HadIO)
+	if held != nil && at.Trigger != nil && held.T < at.Trigger.T && held.T >= max(w.Observed-winBefore, floor) {
+		at.Trigger = held // it was first, and who asked for it is not known yet
+	}
 	if at.Trigger != nil {
 		w.T = at.Trigger.T
 		noted()
@@ -219,7 +222,7 @@ func (m *Monitor) finalizeLocked(id int) {
 	m.resolveRemotes(at)
 	m.uses.visits(w.Disk, at)
 	switch {
-	case at.Trigger == nil && held:
+	case at.Trigger == nil && held != nil:
 		at.Summary = "a program used the disk through the user share; which one could not be seen, as its request was not finished"
 	case at.Trigger == nil && !m.traceOK && len(at.Execs) == 0:
 		at.Summary = "the cause is not known: tracing was not working"

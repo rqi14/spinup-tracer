@@ -31,3 +31,12 @@ func TestMaskSwitches(t *testing.T) {
 		}
 	}
 }
+
+// A connection string in one argument, whatever stands before it.
+func TestMaskConnectionString(t *testing.T) {
+	for _, raw := range []string{"psql\x00--no-password\x00dbname=library password = hunter2", "psql\x00dbname=library password=hunter2 user=x", "sh\x00-c\x00psql --no-password 'dbname=library password = hunter2'"} {
+		if got := maskArgs(raw); strings.Contains(got, "hunter2") || !strings.Contains(got, "library") {
+			t.Error(got)
+		}
+	}
+}

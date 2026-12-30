@@ -39,7 +39,12 @@ func TestRecordWaitsForTheRequest(t *testing.T) {
 	m.disks["disk1"] = &disk{name: "disk1", typ: "Data", devs: []uint32{9}}
 	m.order = []string{"disk1"}
 	held := true
-	m.SetHolding(func(match func(uint32, bool) bool) bool { return held && match(9, false) })
+	m.SetHolding(func(match func(uint32, bool) bool) *attrib.Access {
+		if held && match(9, false) {
+			return &attrib.Access{T: now}
+		}
+		return nil
+	})
 	open := func() bool { m.housekeep(); return len(m.pend) == 1 }
 	start := func() {
 		m.wakes = []Wake{{ID: 1, T: now, Observed: now, Disk: "disk1", Pending: true}}

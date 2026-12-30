@@ -212,10 +212,10 @@ func TestHolding(t *testing.T) {
 	c := New(newFake())
 	any := func(uint32, bool) bool { return true }
 	feed(c, send_(2, 500, 5, 28), blk(3, 10, "shfs", 512))
-	if !c.Holding(any) || c.Holding(func(dev uint32, write bool) bool { return write }) {
+	if c.Holding(any) == nil || c.Holding(func(dev uint32, write bool) bool { return write }) != nil {
 		t.Fatal("a read of an unfinished request is held")
 	}
-	if acc := feed(c, end_(60, 10, 5)); len(acc) != 1 || acc[0].Proc.PID != 500 || c.Holding(any) { // several disks later
+	if acc := feed(c, end_(60, 10, 5)); len(acc) != 1 || acc[0].Proc.PID != 500 || c.Holding(any) != nil { // several disks later
 		t.Fatalf("%+v", acc)
 	}
 }

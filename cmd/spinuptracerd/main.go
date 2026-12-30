@@ -197,7 +197,7 @@ func workerMain() {
 		}
 	}
 	enabled := true
-	var lost uint64
+	var lost, lostSeen uint64
 	var lostLogged time.Time
 
 	// One ticker for everything: the whole daemon wakes once every 2 seconds. Only when events pour in fast enough
@@ -214,6 +214,9 @@ func workerMain() {
 			if want := !mon.Paused(); want != enabled {
 				if err := sess.SetEnabled(want); err == nil {
 					enabled = want
+					if want {
+						corr.Forget()
+					}
 				}
 			}
 			newest := 0.0
@@ -238,6 +241,10 @@ func workerMain() {
 			mon.SetTraceStatus(traceOK, lag, sess.FuseTracepoints())
 			n := sess.Lost()
 			mon.SetLostEvents(n)
+			if n != lostSeen {
+				lostSeen = n
+				corr.Lost()
+			}
 			if n > lost && time.Since(lostLogged) > time.Hour { // the log is in RAM: keep it small
 				log.Printf("spinuptracer: the kernel dropped %d trace events before they were read; wake-ups at that time may lack their cause", n-lost)
 				lost, lostLogged = n, time.Now()

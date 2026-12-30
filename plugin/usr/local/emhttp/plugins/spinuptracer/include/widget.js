@@ -64,7 +64,7 @@ var BAR={
   // One tile per hour, or per as many as make at most 32.
   tiles:function(d,tl){
     var span=tl.to-tl.from, step=[300,900,1800,3600,7200,10800,21600,43200,86400].filter(function(s){return span/s<=32})[0], h='';
-    for(var t=tl.from;t<tl.to-1;t+=step){var a=level(d,t,t+step); h+=a<0?'<i class="c" style="background:none;box-shadow:inset 0 0 0 1px var(--track)"></i>':'<i class="c" style="--v:'+(a?Math.round(15+85*a):0)+'"></i>'}
+    for(var t=tl.from;t<tl.to-1;t+=step){var a=level(d,t,t+step); h+='<i class="c" style="flex-grow:'+Math.min(1,(tl.to-t)/step).toFixed(3)+';'+(a<0?'background:none;box-shadow:inset 0 0 0 1px var(--track)':'--v:'+(a?Math.round(15+85*a):0))+'"></i>'}
     return h;
   }
 };

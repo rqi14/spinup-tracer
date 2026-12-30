@@ -226,6 +226,18 @@ func (r *ProcResolver) NoteFork(parent, child int, childComm string) {
 	delete(r.ssh, child)
 }
 
+// Forget drops what is known about processes, after a time without events: numbers may have been given to others.
+func (r *ProcResolver) Forget() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	clear(r.cache)
+	clear(r.nodes)
+	clear(r.chains)
+	r.chainOrder = nil
+	clear(r.ancs)
+	clear(r.ssh)
+}
+
 // Parent returns who forked pid (for a thread: the thread that created it) if the fork was seen recently, else 0.
 func (r *ProcResolver) Parent(pid int) int {
 	r.mu.Lock()
@@ -239,6 +251,8 @@ func (r *ProcResolver) noteAlive(pid, ppid int, comm, args, cont string) {
 	n, ok := r.nodes[pid]
 	if !ok { // older than the daemon
 		r.roomForNode()
+	}
+	if n.exe == "" { // not seen to start: what was read last counts
 		n.ppid, n.args = ppid, args
 	}
 	n.comm = comm // a thread or kernel worker names itself after it was started
@@ -250,11 +264,17 @@ func (r *ProcResolver) noteAlive(pid, ppid int, comm, args, cont string) {
 	r.mu.Unlock()
 }
 
+// otherName: the kernel says comm with an event, and p, looked up before, is a process that is gone. comm is the program
+// it ran since, or p has only the name of the process that forked it.
+func (p Proc) otherName(n node, comm string) bool {
+	return filepath.Base(n.exe) == comm || n.exe == "" && n.args == "" && p.Cmd == "" && !p.Kernel
+}
+
 func (r *ProcResolver) Lookup(tid int, comm string) Proc {
 	now := r.now()
 	r.mu.Lock()
 	if e, ok := r.cache[tid]; ok && now.Before(e.exp) && (e.p.Comm != "" || comm == "") { // now it has a name
-		if comm != "" && comm != unknownComm && comm != e.p.Comm && filepath.Base(r.nodes[tid].exe) == comm {
+		if comm != "" && comm != unknownComm && comm != e.p.Comm && e.p.otherName(r.nodes[tid], comm) {
 			r.mu.Unlock()
 			return r.readGone(tid, comm)
 		}
@@ -552,7 +572,11 @@ func (r *ProcResolver) live(pid int) (a ancProc, ok bool) {
 	capMap(r.ancs, chainCap, func(e ancProc) bool { return !now.Before(e.exp) })
 	r.ancs[pid] = a
 	r.mu.Unlock()
-	r.noteAlive(pid, ppid, comm, string(raw), "") // a shell older than the daemon can write something itself, and end
+	cont := ""
+	if cg, err := r.readFile(filepath.Join(dir, "cgroup")); err == nil {
+		cont = r.container(string(cg))
+	}
+	r.noteAlive(pid, ppid, comm, string(raw), cont) // a shell older than the daemon can write something itself, and end
 	return a, true
 }
 

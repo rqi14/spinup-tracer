@@ -116,3 +116,17 @@ func TestNFSClientsApart(t *testing.T) {
 		t.Error(s)
 	}
 }
+
+// Two computers used the disk: the timeline does not say one of them for a moment that was the other's.
+func TestHoldersSeveralComputers(t *testing.T) {
+	e := newEnv(t, "")
+	e.asleepAll()
+	e.m.Observe(allCtr, st("awake", "asleep", "asleep"))
+	for _, from := range []string{"192.0.2.7", "192.0.2.8"} {
+		e.c.t += 600
+		e.m.OnAccess(attrib.Access{T: e.c.t, Dev: dev(9, 1), Disk: true, Via: "direct", Proc: attrib.Proc{PID: 5, Comm: "smbd[" + from + "]", Cmd: "smbd"}})
+	}
+	if u := e.m.Holders("disk1", 24).Users[0]; u.Who != "smbd" || len(u.From) != 2 {
+		t.Errorf("%+v", u)
+	}
+}

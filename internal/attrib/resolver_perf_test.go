@@ -159,8 +159,8 @@ func TestAncestorsReadOnce(t *testing.T) {
 	if p := r.Lookup(3101, ""); len(p.Parents) != maxParents || p.Parents[1] != "anc107 --x" {
 		t.Fatalf("%v", p.Parents)
 	}
-	if got := m.reads - before; got != 5 { // the task's 3 files, its own shell's 2
-		t.Errorf("%d reads, want 5", got)
+	if got := m.reads - before; got != 6 { // 3 files each: the task and its own shell
+		t.Errorf("%d reads, want 6", got)
 	}
 	r.NoteExec(107, "/bin/new")
 	m.files["/proc/107/cmdline"] = []byte("new\x00")

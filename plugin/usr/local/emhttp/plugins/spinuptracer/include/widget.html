@@ -32,8 +32,8 @@ body.light{color:#1e293b}
 .quiet .stl-bar{height:var(--bar,8px);border-radius:99px;background:var(--track);overflow:hidden}
 .quiet .stl-bar .a{border-radius:var(--round);background:var(--ink);min-width:var(--least)}
 .wave svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
-.tiles .stl-bar{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px}
-.tiles .stl-bar i.c{position:static;border-radius:min(3px,20%);background:color-mix(in srgb,var(--ink) calc(var(--v)*1%),var(--track))}
+.tiles .stl-bar{display:flex;gap:2px}
+.tiles .stl-bar i.c{position:static;flex:1 1 0;min-width:0;border-radius:min(3px,20%);background:color-mix(in srgb,var(--ink) calc(var(--v)*1%),var(--track))}
 .own .stl-axis{font-size:.85em}
 @media(max-width:280px){.last .line,.line{grid-template-columns:minmax(0,var(--names)) minmax(40%,1fr)}.line .end{display:none}}
 </style>

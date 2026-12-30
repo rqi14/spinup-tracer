@@ -1,6 +1,8 @@
 package monitor
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +10,7 @@ import (
 	"time"
 
 	"spinuptracer/internal/attrib"
+	"spinuptracer/internal/trace"
 )
 
 // After a suspend, disks.ini can still say for a moment what was true before it.
@@ -363,5 +366,88 @@ func TestBytesOfTheFirstFile(t *testing.T) {
 	}
 	if s := action(a, &Client{ReadKB: 4}); s != "read /mnt/disk1/cover.jpg (4 KB)" {
 		t.Error(s)
+	}
+}
+
+// The first access came through a user share and so arrived after many later ones.
+func TestFullRingEarliest(t *testing.T) {
+	now := 112.0
+	m := New(Options{Clock: func() float64 { return now }})
+	for i := 1; i <= 20; i++ {
+		name := fmt.Sprintf("disk%d", i)
+		m.order = append(m.order, name)
+		m.disks[name] = &disk{name: name, typ: "Data", state: "asleep", devs: []uint32{uint32(i)}, asleepAt: 1}
+	}
+	m.disks["disk2"].state = "awake"
+	d := m.disks["disk1"]
+	m.acc = make([]attrib.Access, 0, maxAccesses)
+	for i := range 330 {
+		m.OnAccess(attrib.Access{T: 101 + float64(i)*.001, Disk: true, Dev: 1, Ino: uint64(100 + i), Via: "direct", Proc: attrib.Proc{PID: 10 + i%4, Comm: "backup"}})
+	}
+	m.OnAccess(attrib.Access{T: 100, Disk: true, Dev: 1, Ino: 55, Via: "fuse", Proc: attrib.Proc{PID: 5, Comm: "player"}})
+	m.Observe(nil, map[string]string{"disk1": "awake"})
+	before := m.attribute(d, 112, 1, true)
+	for i := len(m.acc); i <= maxAccesses; i++ {
+		m.OnAccess(attrib.Access{T: 112 + float64(i)*.00015, Dev: 2, Ino: uint64(i + 1), Disk: true, Proc: attrib.Proc{PID: 100}})
+	}
+	now = 134
+	m.housekeep()
+	after := m.wakes[0].decoded()
+	if after.Trigger.Proc.PID != 5 {
+		t.Errorf("before %v after %v", before.Trigger, after.Trigger)
+	}
+}
+
+// A request that hangs was the first to use the disk.
+func TestStalledWinner(t *testing.T) {
+	e := newEnv(t, "")
+	m := e.m
+	e.asleepAll()
+	m.o.Defer = 20000000000
+	c := attrib.New(attrib.NewProcResolver(t.TempDir(), ""))
+	m.SetHolding(c.Holding)
+	t0 := e.c.t
+	give := func(ev trace.Event) {
+		a, _ := c.Feed(ev)
+		for _, x := range a {
+			m.OnAccess(x)
+		}
+	}
+	give(trace.Event{Kind: trace.KindFuseEnd, T: t0 - 2, TID: 10, Req: 100})
+	give(trace.Event{Kind: trace.KindFuseSend, T: t0 - 1, TID: 51, Req: 101, Op: 15})
+	give(trace.Event{Kind: trace.KindBlock, T: t0, TID: 10, Dev: dev(9, 1), Comm: "shfs", Bytes: 4096})
+	give(trace.Event{Kind: trace.KindBlock, T: t0 + 1, TID: 52, Dev: dev(9, 1), Comm: "later", Bytes: 4096})
+	for i := 2; i <= 90; i += 2 {
+		e.c.t = t0 + float64(i)
+		for _, a := range c.Flush(e.c.t) {
+			m.OnAccess(a)
+		}
+		if i == 14 {
+			m.Observe(map[string]Counters{"disk1": {200, 50}}, st("awake", "asleep", "asleep"))
+		}
+		m.housekeep()
+	}
+	var at Attribution
+	if err := json.Unmarshal(m.wakes[0].Attribution, &at); err != nil {
+		t.Fatal(err)
+	}
+	if at.Trigger == nil || at.Trigger.Proc.Comm != "?" || strings.Contains(at.Summary, "later") {
+		t.Error("the second reader was not the first: ", at.Summary)
+	}
+}
+
+// Two NFS clients in turn on one thread.
+func TestClientCard(t *testing.T) {
+	e := newEnv(t, "")
+	e.asleepAll()
+	e.m.Observe(allCtr, st("awake", "asleep", "asleep"))
+	e.c.t += 10
+	for _, addr := range []string{"192.0.2.7", "192.0.2.8"} {
+		e.m.OnAccess(attrib.Access{T: e.c.t, Dev: dev(9, 1), Disk: true, Via: "direct", Proc: attrib.Proc{PID: 900, Comm: "nfsd", Remote: addr}})
+		e.c.t += .2
+	}
+	got := e.m.stateJSON()["disks"].(map[string]diskState)["disk1"].Last.Who
+	if !strings.Contains(got, ".8") {
+		t.Error(got)
 	}
 }

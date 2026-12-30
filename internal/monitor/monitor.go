@@ -6,6 +6,7 @@ package monitor
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -191,7 +192,7 @@ type Monitor struct {
 	disks map[string]*disk
 	order []string // disks.ini order, for deterministic iteration
 
-	holding func(match func(dev uint32, write bool) bool) bool // see SetHolding
+	holding func(match func(dev uint32, write bool) bool) *attrib.Access // see SetHolding
 
 	transitions []Transition
 	wakes       []Wake
@@ -635,6 +636,8 @@ func (m *Monitor) trimAccLocked() {
 		pid, part   int
 	}
 	n, half, kept := map[kind]int{}, len(m.acc)/2, 0
+	// By time: a read through a user share arrives only when it is answered, and the first one counts.
+	slices.SortStableFunc(m.acc[:half], func(a, b attrib.Access) int { return cmp.Compare(a.T, b.T) })
 	most := maxAccesses / 4 / max(1, len(from)) / 4 // each device, for each of: read or written, on the disk or only in memory
 	for _, a := range m.acc[:half] {
 		k := kind{a.Dev, a.Disk, a.Write, a.Proc.PID, 0}
@@ -729,7 +732,9 @@ func (m *Monitor) smbSoon() bool {
 const maxPostpone = 55
 
 // SetHolding installs the correlator's view of unfinished requests, see Correlator.Holding. It is called in Tick and Stop.
-func (m *Monitor) SetHolding(fn func(match func(dev uint32, write bool) bool) bool) { m.holding = fn }
+func (m *Monitor) SetHolding(fn func(match func(dev uint32, write bool) bool) *attrib.Access) {
+	m.holding = fn
+}
 
 // heldLocked: a request through a user share has used the disk of this wake-up and still waits, perhaps for the next disk.
 func (m *Monitor) heldLocked(id int) bool {
@@ -738,15 +743,15 @@ func (m *Monitor) heldLocked(id int) bool {
 	}
 	for i := len(m.wakes) - 1; i >= 0; i-- {
 		if m.wakes[i].ID == id {
-			return m.diskHeldLocked(m.disks[m.wakes[i].Disk])
+			return m.diskHeldLocked(m.disks[m.wakes[i].Disk]) != nil
 		}
 	}
 	return false
 }
 
-func (m *Monitor) diskHeldLocked(d *disk) bool {
+func (m *Monitor) diskHeldLocked(d *disk) *attrib.Access {
 	if m.holding == nil || d == nil {
-		return false
+		return nil
 	}
 	devs, writesOnly := m.devSet(d)
 	return m.holding(func(dev uint32, write bool) bool { return devs[dev] && (write || !writesOnly) })

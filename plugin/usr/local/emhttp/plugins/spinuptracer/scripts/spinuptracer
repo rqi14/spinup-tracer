@@ -112,9 +112,9 @@ wait)
 	[ ${#disks[@]} -gt 0 ] || die "usage: spinuptracer wait <disk>... [--any] [--max 20h]" 64
 	[[ $max =~ ^([0-9]{1,5})([mhd])$ ]] || die "--max must be a time such as 90m, 20h or 2d" 64
 	case ${BASH_REMATCH[2]} in m) unit=60 ;; h) unit=3600 ;; d) unit=86400 ;; esac
-	# What the script holds open would make the unmount fail, for hours.
+	# What the script holds open, or this command (its output can go to a file), would make the unmount fail, for hours.
 	mnt=${ST_MNT:-/mnt}
-	for f in "/proc/$PPID/cwd" "/proc/$PPID/fd"/*; do
+	for f in "/proc/$PPID/cwd" "/proc/$PPID/fd"/* "/proc/$$/fd"/*; do
 		f=$(readlink "$f" 2>/dev/null)
 		[[ $f != "$mnt"/?* ]] || { echo "spinuptracer: not waiting, as the array could not stop meanwhile: the script uses $f" >&2; exit 0; }
 	done

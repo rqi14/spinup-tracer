@@ -66,6 +66,7 @@ var (
 	mntPath   = regexp.MustCompile(`"(/mnt/[^"']+)"|'(/mnt/[^"']+)'|(?:^|[\s=])(/mnt/[^\s"';]+)`)
 	arrayPath = regexp.MustCompile(`^/mnt/(?:disk\d+|user0?)/.`)
 	userPath  = regexp.MustCompile(`^/mnt/user0?/.`)
+	dataDisk  = regexp.MustCompile(`^/mnt/(disk\d+)/`)
 	shellCmd  = regexp.MustCompile(`^\S*sh -c `)
 )
 
@@ -107,8 +108,8 @@ func cmdPaths(disk string, cs []Client) (out []string) {
 }
 
 // fullPath finds a name that was looked up, which is recorded without its folder, in the recorded paths and commands.
-// "" unless there is exactly one answer.
-func fullPath(name string, texts []string) string {
+// "" unless there is exactly one answer. A path on another disk of the array is none.
+func fullPath(disk, name string, texts []string) string {
 	hit := ""
 	for _, s := range texts {
 		for at := 0; ; {
@@ -126,7 +127,11 @@ func fullPath(name string, texts []string) string {
 			if strings.ContainsAny(dir, `'"`) || strings.ContainsAny(dir, " \t\n") && (from == 0 || !strings.ContainsRune(`'"`, rune(s[from-1]))) {
 				continue // two words, not one path with a space
 			}
-			if p := s[from:end]; hit == "" {
+			p := s[from:end]
+			if d := dataDisk.FindStringSubmatch(p); d != nil && d[1] != disk && !strings.HasPrefix(disk, "parity") {
+				continue
+			}
+			if hit == "" {
 				hit = p
 			} else if hit != p {
 				return ""
@@ -151,10 +156,15 @@ func filesOf(disk string, at *Attribution) (out []ShownFile) {
 	}
 	add := func(path, name, tag string) {
 		if path == "" && name != "" {
-			path = cmp.Or(fullPath(name, texts), "…/"+name)
+			path = cmp.Or(fullPath(disk, name, texts), "…/"+name)
 		}
-		if path != "" && !slices.ContainsFunc(out, func(f ShownFile) bool { return f.Text == path }) {
+		if path == "" {
+			return
+		}
+		if i := slices.IndexFunc(out, func(f ShownFile) bool { return f.Text == path }); i < 0 {
 			out = append(out, ShownFile{path, tag})
+		} else if out[i].Tag+tag == "RW" || out[i].Tag+tag == "WR" {
+			out[i].Tag = "RW"
 		}
 	}
 	if t := at.Trigger; t != nil {

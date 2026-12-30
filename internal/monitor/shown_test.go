@@ -26,6 +26,8 @@ func TestFilesOf(t *testing.T) {
 		{"command", "disk1", `{"clients":[{"cmd":"find /mnt/disk1/x /mnt/disk2/y \"/mnt/user/my z\""}]}`, []ShownFile{{"/mnt/disk1/x", "in the command"}, {"/mnt/user/my z", "in the command"}}},
 		{"command of the shell", "disk1", `{"clients":[{"cmd":"find .","parents":["/bin/sh -c find /mnt/disk1/x"]}]}`, []ShownFile{{"/mnt/disk1/x", "in the command"}}},
 		{"parity", "parity", `{"clients":[{"cmd":"cp a /mnt/disk2/y /mnt/cache/z"}]}`, []ShownFile{{"/mnt/disk2/y", "in the command"}}},
+		{"the source on another disk", "disk1", `{"trigger":{"name":"b"},"clients":[{"cmd":"cp /mnt/disk2/b /mnt/disk1/"}]}`, []ShownFile{{"…/b", "R"}}},
+		{"read and written", "disk1", `{"files":[{"path":"/mnt/disk1/i","rw":"R"},{"path":"/mnt/disk1/i","rw":"W"}]}`, []ShownFile{{"/mnt/disk1/i", "RW"}}},
 		{"inode", "disk1", `{"files":[{"ino":"0x1f","rw":"R"}]}`, []ShownFile{{"inode 0x1f", "R"}}},
 		{"nothing", "disk1", `{}`, nil},
 	} {

@@ -487,7 +487,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "label_replace(\n  label_replace(\n(spinuptracer_disk_asleep{instance=\"$instance\"} == 1) * -1\nor\nceil(5 * sqrt(clamp_max(rate(spinuptracer_disk_used_seconds_total{instance=\"$instance\"}[$__rate_interval]), 1))) and on() (vector($shade) == 1)\nor\nspinuptracer_disk_asleep{instance=\"$instance\"} + 6\n, \"axis\", \"$1\", \"disk\", \"(.+)\"),\n  \"axis\", \"disk0$1\", \"disk\", \"disk([0-9])\"\n)",
+          "expr": "label_replace(\n  label_replace(\n(spinuptracer_disk_asleep{instance=\"$instance\"} == 1) * -1\nor\nceil(5 * sqrt(clamp_max(rate(spinuptracer_disk_used_seconds_total{instance=\"$instance\"}[$__rate_interval]), 1))) and on() (vector($shade) == 1) and on(instance, disk) (spinuptracer_disk_asleep{instance=\"$instance\"} == 0)\nor\nspinuptracer_disk_asleep{instance=\"$instance\"} + 6\n, \"axis\", \"$1\", \"disk\", \"(.+)\"),\n  \"axis\", \"disk0$1\", \"disk\", \"disk([0-9])\"\n)",
           "legendFormat": "{{disk}}",
           "format": "time_series",
           "instant": false,

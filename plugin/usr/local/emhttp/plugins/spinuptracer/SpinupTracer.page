@@ -527,7 +527,7 @@ function causeDetail(x){
   if(parts.length>1) out+='<br>'+mut('It woke disks in these ways:')+parts.slice(0,8).map(function(p){return '<br>'+E(p.count)+'&times; <span class="dw-path">'+E(p.who)+'</span>'+kindTag(p.kind)}).join('')
     +(parts.length>8?'<br>'+mut('+'+(parts.length-8)+' more'):'');
   out+='<br>';
-  var w=wakeCache[x.example.id];
+  var w=wakeCache[x.example.id+' '+x.last];
   if(!w) return out+mut('loading...');
   if(w.error) return out+'<span class="red-text">'+E(w.error)+'</span>';
   var a=w.attribution||{}, list=(a.clients||[]).concat(a.dirtiers||[]), f=w.shown.files||[];
@@ -537,8 +537,8 @@ function causeDetail(x){
     +(f.length?mut('files:')+f.slice(0,20).map(function(i){return '<br>'+fileHtml(i)}).join(''):'')+'</div>';
 }
 function loadCause(x){
-  var id=x.example.id; if(!id||wakeCache[id]&&!wakeCache[id].error&&!wakeCache[id].pending) return;
-  call('/api/wakes/'+id,{verbose:1}).then(function(w){wakeCache[id]=w},function(e){wakeCache[id]={error:e.message}}).then(renderCauses);
+  var id=x.example.id, k=id+' '+x.last, w=wakeCache[k]; if(!id||w&&!w.error&&!w.pending) return;   // numbers start again when the history was only in memory
+  call('/api/wakes/'+id,{verbose:1}).then(function(w){wakeCache[k]=w},function(e){wakeCache[k]={error:e.message}}).then(renderCauses);
 }
 function renderCauses(c){
   if(c&&c.days!==causeDays) return;   // asked for before another period was chosen
@@ -694,7 +694,7 @@ rowClicks('dw-wakes','data-wake',function(id){
 });
 
 // Why an awake disk is awake: how long nothing has used it, when Unraid will stop it, and who used it last.
-function idleHtml(k){
+function idleHtml(k,now){
   if(k.state!=='awake') return '';
   var out='', l=k.last, d=k.delay_s, i=k.idle_s;
   if(d===0) out='<br><span class="orange-text">set to never spin down</span>';
@@ -703,7 +703,9 @@ function idleHtml(k){
     out='<br>idle '+hours(i/3600);
     if(d) out+=i>d+300?', longer than the spin-down delay':mut(', sleeps in about '+Math.max(1,Math.round((d-i)/60))+' min');
   }
-  if(l) out+='<br><span title="'+E((l.write?'wrote':'read')+' at '+F(l.t)+(l.file?': '+l.file:''))+'" style="cursor:help">'+mut(i!=null&&i<60?'by ':'last used by ')+E(l.who)+'</span>';
+  // Used since, but not by a program that was seen: tracing was paused, or it is the array itself.
+  var newer=l&&i!=null&&l.t<now-i-90;
+  if(l) out+='<br><span title="'+E((l.write?'wrote':'read')+' at '+F(l.t)+(l.file?': '+l.file:''))+'" style="cursor:help">'+mut(newer?'last seen: ':i!=null&&i<60?'by ':'last used by ')+E(l.who)+'</span>';
   return out;
 }
 function render(s,w,t,c,tl){
@@ -715,7 +717,7 @@ function render(s,w,t,c,tl){
   d.getElementById('dw-paused').textContent=s.paused?'(tracing paused until '+F(s.paused_until)+')':'';
   var h=T.names(s.disks).map(function(n){
     var k=s.disks[n];
-    return '<div class="dw-card"><b>'+E(n)+'</b> '+mut(E(k.type||''))+'<br>'+T.stateHtml(k.state)+' '+mut('since '+F(k.since))+idleHtml(k)+(k.reads==null?'':'<br>'+mut(E(k.reads)+' R / '+E(k.writes)+' W'))+'</div>';
+    return '<div class="dw-card"><b>'+E(n)+'</b> '+mut(E(k.type||''))+'<br>'+T.stateHtml(k.state)+' '+mut('since '+F(k.since))+idleHtml(k,s.now)+(k.reads==null?'':'<br>'+mut(E(k.reads)+' R / '+E(k.writes)+' W'))+'</div>';
   }).join('');
   var lag=s.trace_lag_s;
   h+='<div class="dw-card"><b>Tracing</b><br><span class="'+(s.trace_ok?'green-text':'red-text')+'">'+(s.trace_ok?'working':'not working')+'</span><br>'
