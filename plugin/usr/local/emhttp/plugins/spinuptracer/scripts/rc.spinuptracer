@@ -23,15 +23,17 @@ api_port() { [ "$(cfgval API)" = enable ] && cfgval API_PORT; }
 # 1 = names files and writers on ZFS; empty = off. Experimental: only in the settings file, not on the page.
 zfs_on() { [ "$(cfgval ZFS)" = enable ] && echo 1; }
 
-# Print the daemon pid if the pid file points at a live process running our binary.
+# Print the daemon pid: from the pid file, or without a usable one from the process list. Taken for stopped, a running
+# daemon would lose its tracing to cleanup, or get a second one next to it.
 running_pid() {
 	local pid exe
-	pid=$(cat "$PIDFILE" 2>/dev/null)
-	[[ $pid =~ ^[0-9]+$ ]] || return 1
-	exe=$(readlink "/proc/$pid/exe" 2>/dev/null) || return 1
-	exe=${exe% (deleted)}   # binary may have been replaced by an upgrade
-	[ "$exe" = "$BIN" ] || return 1
-	echo "$pid"
+	for pid in $(cat "$PIDFILE" 2>/dev/null) $(pgrep -xf "$BIN"); do
+		[[ $pid =~ ^[0-9]+$ ]] || continue
+		exe=$(readlink "/proc/$pid/exe" 2>/dev/null) || continue
+		exe=${exe% (deleted)}   # binary may have been replaced by an upgrade
+		[ "$exe" = "$BIN" ] && { echo "$pid"; return 0; }
+	done
+	return 1
 }
 
 do_start() {
@@ -79,8 +81,8 @@ do_start() {
 	fi
 }
 
-# A daemon that crashed or was killed leaves the kernel's tracing switched on.
-cleanup() { rm -f "$SOCK"; [ -x "$BIN" ] && "$BIN" cleanup >/dev/null 2>&1; }
+# A daemon that crashed or was killed leaves the kernel's tracing switched on. The array stop waits for this: not for long.
+cleanup() { rm -f "$SOCK"; [ -x "$BIN" ] && timeout -k 1 5 "$BIN" cleanup >/dev/null 2>&1 9>&-; }
 
 do_stop() {
 	local pid i
