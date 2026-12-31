@@ -1,0 +1,190 @@
+<?xml version='1.0' standalone='yes'?>
+<!DOCTYPE PLUGIN [
+<!ENTITY name      "spinuptracer">
+<!ENTITY author    "Spinup Tracer contributors">
+<!ENTITY version   "2026.12.31g">
+<!ENTITY launch    "Tools/SpinupTracer">
+<!ENTITY baseURL   "https://github.com/rqi14/spinup-tracer/releases/download/2026.12.31g">
+<!ENTITY pluginURL "https://raw.githubusercontent.com/rqi14/spinup-tracer/test/spinuptracer.plg">
+<!ENTITY pkg       "spinuptracer-&version;-x86_64-1.txz">
+<!ENTITY pkgPath   "/boot/config/plugins/&name;/&pkg;">
+<!ENTITY MD5       "680a1406de5ce0aa6480be47b5003c80">
+]>
+
+<PLUGIN name="&name;"
+        author="&author;"
+        version="&version;"
+        launch="&launch;"
+        pluginURL="&pluginURL;"
+        icon="hdd-o"
+        min="7.1.0">
+
+<CHANGES>
+##&name;
+###&version;
+- New: the page speaks plainly. Each cause says what the program does. The technical details, the list of scheduled jobs and the SSD pool activity are in Advanced, at the top right.
+- New: 29 common applications are recognized, among them Plex, Jellyfin, Emby, Immich and Sonarr. The page tells somebody watching from a scan or preview pictures where the record shows it, and names the setting to change if there is one.
+- New: the page and the dashboard tile say how much the disks slept, and after a week whether that is more or less than usual. The tile can be compact and leave disks out.
+- New: Top causes shows at which hours a program wakes disks, and whether it comes back at a regular interval. A grid shows the last 7 days hour by hour.
+- Names have one form everywhere, first what it is, then which one: "Container …", "Script …", "SSH commands from …", "Network access from …".
+- Better names: computers behind NFS, ssh and Samba, programs that have ended, containers without a name, VMs with spaces in their name.
+- Suggestions (experimental) also find programs that keep a disk awake for next to nothing, files of containers and VMs on array disks, and disks set to never spin down. Each one says what the downside is.
+- Fixed: some wake-ups were put down to the wrong program, and two scripts of the same interpreter were counted as one.
+- Fixed: Pause on Unraid 7.1 and 7.2, time while the server was suspended, and the lists on a phone.
+- More kinds of passwords are hidden in recorded commands, also in older records. It cannot know them all, so still look through a text before you post it.
+- "spinuptracer wait" no longer waits in a script that is kept below /mnt, because that would keep the array from stopping. Keep such a script on the flash drive.
+- Experimental, off by default: a timeline and numbers for Homepage, Prometheus and Grafana, without names of programs or files.
+- Experimental, off by default: file names and writing programs on ZFS. Tested only in a virtual machine, so please tell us how it went.
+
+###2026.12.29y
+- Fixed: a file that was read in a moment while its disk was starting up was often listed by its inode number instead of its name. The path is now recorded when the file is opened.
+
+###2026.12.29x
+- New: "Ask an AI what to change" under Top causes. It puts the records and a question into one text that you can copy and paste into any AI chat. The plugin sends nothing by itself; look through the text before you paste it, it contains names of files, containers and computers.
+
+###2026.12.29w
+- Fixed: for the first 20 seconds or so after a wake-up, the page said "not captured" although the cause was still being worked out. It says so now.
+- Fixed: a container that only ran for a moment (docker run --rm) was shown by its id instead of its name.
+
+###2026.12.29v
+- Fixed, important on Unraid 7.1 and 7.2: the program behind an access through a user share (/mnt/user) was never found, and the page did not say so. The kernel of these versions records such a request before giving it the number that the plugin matched it by. It is now matched in another way, tested with the kernels of 7.1.4, 7.2.9 and 7.4.1. Unraid 7.3 and later were not affected. Older records cannot be completed.
+
+###2026.12.29u
+- New: the timeline names what kept a disk awake. Point at an awake part to see it, click it for the full list: each program with its command, what started it, the file it used last and when it used the disk. It works with the keyboard too, and 6 hours is a new range.
+- New: short scripts keep their name. A script that runs for a few milliseconds used to show up as "bash", or as the rm, mkdir and chmod it ran. The kernel now records the command line of every program as it starts, in the buffer that is read anyway, so nothing has to wake up for it.
+- Commands without a known script are one entry in Top causes, "basic commands", which says where they came from: ssh, cron, at, the web interface or a terminal.
+- Top causes shows the command behind each name, what it ran and what started it.
+- Fixed: when a process number was used again, the work of a new script could be put down to an older one.
+- Fixed: a program that ended just while it was looked up had no name.
+- The diagnostic report opens below its button. The timeline shows only the keys that occur, and keeps your selection when it refreshes.
+- A line at the top of the page asks for a star on GitHub if the plugin helped you.
+
+###2026.12.29d
+- New, experimental: Suggestions. From the recorded uses it works out what would have woken the disks less often: jobs to start at the same time, scripts that can wait until the disks they need are awake, a longer spin-down delay, programs whose small writes wake the parity disk. It only points them out and changes nothing. A list shows which scheduled jobs woke disks, with their times. Suggestions about jobs begin after 5 days of records. Please report the ones that are wrong or useless.
+- New, experimental: "spinuptracer wait disk1 disk2" at the start of a script that is not urgent. It returns when something else has woken these disks, or after 20 hours (--max).
+- Security: only a small helper process still has root. Reading the trace events, working out who used a disk and answering the page now run without any privileges and without access to the disks. If that is not fully possible on a system, the plugin still works and the page says so. Please report it if you see that note.
+- Security, after a review of the whole plugin: a container or program could make the plugin use up the memory of the server with a made-up command line, stop it with a file system that does not answer, or crash it with a changed history file. Floods of started programs cost less. No way to run commands or to become root was found.
+- More passwords are hidden in recorded commands: curl with combined options, Telegram, Discord and Slack addresses, zip, mongodump, mosquitto, ipmitool, openssl, and values that contain quotes.
+- Fixed: starting the plugin while the array was stopped (for example by saving its settings) could begin a new, empty history in memory and lose the recorded one. It now waits for the array, and does not write to a pool that is not mounted. If the history cannot be read or saved, the page says why.
+- Fixed: a very long answer that was cut short was shown as it was; the page now says that something went wrong.
+###2026.12.29
+- New: Top causes shows what keeps the disks awake, not only what wakes them. It lists hours per container, VM, plugin, script or program, for the last 24 hours, 3, 7 or 30 days. A program that only looks at a file now and then, and so never lets a disk sleep, is listed too. Click an entry to see how much of that time nothing else used the disks, and its latest wake-up in full. Recorded from this version on; what is from before is a minimum, marked with ≥.
+- New: the card of an awake disk shows how long nothing has used it, when it should spin down, and which program used it last.
+- New: the timeline shows how busy an awake disk was: the fainter, the less it was used. "Shade by use" switches back to one colour. It can go back 30 days.
+- Recent wake-ups takes one line per wake-up; click it to open it. The search box suggests the containers, plugins, scripts and programs that woke a disk. The list can be short, in a scrolling box or down the page, up to 500.
+- Sleep share per day is a chart now. Every section can be folded away, and the page opens complete instead of piece by piece.
+- SSD pool activity moved below the hard disks. It can be paused, and is not measured while paused or folded away.
+- Dashboard tile: shorter, with the latest wake-up below the title. Its range and shading are in the settings.
+- Scripts and plugins are named, instead of helpers such as timeout or bash.
+- More file names: folders that were listed, full paths where the recorded command has them, and the written file when a parity disk wakes up.
+- The buttons that pause tracing moved to the settings, which now have one Apply button. The page follows the look of Unraid's own pages.
+- Fixed: files written by another computer over NFS, and disks woken by reading the file system's own data before a delayed write, were put down to the system itself.
+- Fixed: a restart, for example by an update, left a thin line in the timeline.
+- Security: the command-line tool no longer passes control characters in file and command names to the terminal. Built with Go 1.27.5, which fixes a memory problem in its JSON code.
+- For scripts: the entries of /api/culprits are now one per container, plugin, script or program; the former ones are under "parts".
+
+###2026.12.28
+- Fixed: after saving only the dashboard tile setting, the plugin treated itself as turned off at its next start (an update, or stopping and starting the array), although the page still showed it as enabled.
+
+###2026.12.27c
+- Fixed: the background program could be killed by its own next log message, because it logged through a helper process that may have ended. The page then only said "spinuptracer unavailable".
+- New: if it does not run, the page says why, shows its log and offers a restart and a report to copy. The same report is under "Diagnostic report" at any time.
+- The log is now /var/log/spinuptracer.log (in memory, not on a disk).
+- Fixed: if the old version took more than 10 seconds to stop during an update, the new one was not started.
+- Fixed: the page could stop answering while the lookup of a network client (smbstatus) hung.
+- Fixed: the daily statistics never finished in time zones that change their clocks at midnight.
+
+###2026.12.27b
+- Fixed: a sudden burst of disk activity could still overwrite trace events before they were read. The kernel now wakes the daemon when its buffer is a quarter full.
+
+###2026.12.27
+- Fixed: the history was always kept on the first SSD pool. If your appdata share is on another pool, that created a second appdata folder and ended the share's exclusive access. It now goes to the pool of the appdata share; existing history is moved and the leftover folder removed if it is empty.
+- Memory no longer grows with bursts of disk activity (about 45 MB on a busy server, where it had reached 140 MB), and bursts take about half the CPU.
+- Fewer dropped trace events in long bursts. If some are dropped, the page and the log say when.
+
+###2026.12.26c
+- New: passwords, tokens and keys in recorded command lines are replaced with ***, also in the existing history. This is best effort: a password in an unusual place is not recognized.
+
+###2026.12.26b
+- Security: the history file (state.json) can contain command lines, which may include passwords. Only root can read it now, and it is never written through a link. Found by the Community Applications review.
+
+###2026.12.26a
+- New: file names, directory listings and the writer behind delayed writes on btrfs array disks.
+- Fixed: SSD pool activity counted writes through normal user shares twice, and included writes to array disks through user shares.
+
+###2026.12.26
+- New: SSD pool activity on the Tools page: which containers and processes read and write the SSD pools, and how fast. Measured only while the page is open.
+- New: setting to hide the dashboard tile.
+- Timeline details are shown in a clearly visible pop-up; the text line below the bar is gone.
+- Dashboard tile: removed the Details link, the gear opens the same page.
+- Fixed: the number of dropped trace events could be absurdly large, and one event was skipped after each gap.
+</CHANGES>
+
+<!--
+The package. The plugin manager downloads it only when the file is missing or its MD5 differs,
+so a copy placed in /boot/config/plugins/spinuptracer/ beforehand installs offline.
+-->
+<FILE Name="&pkgPath;">
+<URL>&baseURL;/&pkg;</URL>
+<MD5>&MD5;</MD5>
+</FILE>
+
+<!-- Pre-install: stop the running daemon. -->
+<FILE Run="/bin/bash">
+<INLINE>
+RC=/usr/local/emhttp/plugins/&name;/scripts/rc.&name;
+if ! { [ ! -x "$RC" ] || "$RC" stop; }; then
+	echo "ERROR: &name; does not stop. Nothing was changed."
+	exit 1
+fi
+</INLINE>
+</FILE>
+
+<!-- Install. -->
+<FILE Run="/bin/bash">
+<INLINE>
+set -e
+D=/usr/local/emhttp/plugins/&name;
+# Without a terminal type installpkg cannot tell the line width and prints "expr: syntax error".
+if ! TERM=${TERM:-dumb} upgradepkg --install-new --reinstall "&pkgPath;"; then
+	echo "ERROR: could not install &pkg;. Installation aborted."
+	# The version before it, as far as it is still there. Its package is kept for the next boot.
+	[ ! -x "$D/scripts/rc.&name;" ] || "$D/scripts/rc.&name;" start || true
+	exit 1
+fi
+for old in /boot/config/plugins/&name;/&name;-*.txz; do
+	[ ! -f "$old" ] || [ "$old" = "&pkgPath;" ] || rm -f -- "$old"
+done
+# The package may have been built on Windows: set modes explicitly.
+chmod 755 "$D/spinuptracerd" "$D/scripts/rc.&name;" "$D/scripts/&name;" "$D"/event/*
+# Command-line client: `spinuptracer help`.
+ln -sf "$D/scripts/&name;" /usr/local/sbin/&name;
+mkdir -p /boot/config/plugins/&name;
+# Without the array it does nothing; the disks_mounted event starts it then.
+# restart: the version before may not have found its own daemon to stop it.
+"$D/scripts/rc.&name;" restart || echo "WARNING: &name; did not start, see /var/log/&name;.log."
+echo ""
+echo "-----------------------------------------------------------"
+echo " &name; &version; is installed. Open Tools - Spinup Tracer."
+echo "-----------------------------------------------------------"
+echo ""
+</INLINE>
+</FILE>
+
+<!-- Remove: settings (spinuptracer.cfg) and the data directory are left alone. -->
+<FILE Run="/bin/bash" Method="remove">
+<INLINE>
+RC=/usr/local/emhttp/plugins/&name;/scripts/rc.&name;
+if ! { [ ! -x "$RC" ] || "$RC" stop; }; then
+	echo "ERROR: &name; does not stop. It was not removed."
+	exit 1
+fi
+removepkg &name;
+rm -f /usr/local/sbin/&name;
+rm -rf /usr/local/emhttp/plugins/&name;
+rm -f /boot/config/plugins/&name;/&name;-*.txz
+echo "&name; removed (settings and data directory kept)."
+</INLINE>
+</FILE>
+
+</PLUGIN>
