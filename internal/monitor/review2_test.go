@@ -361,10 +361,10 @@ func TestDelayChangeKeepsOldHours(t *testing.T) {
 
 func TestBytesOfTheFirstFile(t *testing.T) {
 	a := &attrib.Access{Path: "/mnt/disk1/cover.jpg", Bytes: 4096, Disk: true}
-	if s := action(a, &Client{ReadKB: 16384}); s != "read /mnt/disk1/cover.jpg (16.0 MB in all)" {
-		t.Error(s)
+	if s, total := action(a, &Client{ReadKB: 16384}); s != "read /mnt/disk1/cover.jpg" || total != ", 16.0 MB in total" {
+		t.Error(s, total)
 	}
-	if s := action(a, &Client{ReadKB: 4}); s != "read /mnt/disk1/cover.jpg (4 KB)" {
+	if s, _ := action(a, &Client{ReadKB: 4}); s != "read /mnt/disk1/cover.jpg (4 KB)" {
 		t.Error(s)
 	}
 }

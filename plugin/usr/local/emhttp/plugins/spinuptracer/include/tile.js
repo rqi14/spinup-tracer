@@ -33,7 +33,7 @@ function sumHtml(l,hours){
   l.forEach(function(d){if(d.seen_s>0){n++; seen=Math.max(seen,d.seen_s); now+=d.slept_s/d.seen_s; if(d.usual==null) known=false; else was+=d.usual}});
   if(!n) return '';
   now=Math.round(now/n*100); was=Math.round(was/n*100);
-  return '<div class="st-sum"><b>'+now+'%</b><span>asleep in the '+(seen<hours*3240?span(seen)+' recorded so far':'last '+range(hours))+(known?'<br>'+trend(now-was,1,Math.abs(now-was)+' pp from the usual '+was+'%',hours):'')+'</span></div>';
+  return '<div class="st-sum"><b>'+now+'%</b><span>asleep in the '+(seen<hours*3240?span(seen)+' recorded so far':'last '+range(hours))+(known?'<br>'+trend(now-was,1,T.count(Math.abs(now-was),'point')+' vs. the usual '+was+'%',hours):'')+'</span></div>';
 }
 
 // st = /api/state, tl = /api/timeline, o = {tz, hours, shade, disks: only these, show: what to show, default all of

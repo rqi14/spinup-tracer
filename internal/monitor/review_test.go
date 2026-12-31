@@ -179,7 +179,7 @@ func TestReviewLookup(t *testing.T) {
 		trace.Event{T: 100.05, Kind: trace.KindXfsLookup, TID: 30, Dev: 1, Ino: 91, Name: "next.jpg"},
 		trace.Event{T: 100.051, Kind: trace.KindBlock, TID: 30, Dev: 1, Bytes: 4096, Comm: "rsync"})
 	if at.Trigger.Ino == 87 {
-		t.Errorf("cached read then lookup of next.jpg: %s", summarize(at, false))
+		t.Errorf("cached read then lookup of next.jpg: %s", summarize(at, ""))
 	}
 }
 

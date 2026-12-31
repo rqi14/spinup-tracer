@@ -38,7 +38,7 @@ The container `backup` kept disks awake for 14.2 hours, and for 9.6 of them noth
 
 ```
 $ spinuptracer wake 418 -v
-#418  2026-01-09 03:02:11  disk1  Container backup (find) | find in container "backup", started by /bin/sh /scripts/nightly.sh ← crond, listed /mnt/disk1/photos through the user share
+#418  2026-01-09 03:02:11  disk1  Container backup (find) | find in container "backup" listed /mnt/disk1/photos through the user share; started by /bin/sh /scripts/nightly.sh
     reads 12, writes 0
     trigger: pid 4121 find in container "backup" via fuse
     cmd: find /media -name Thumbs.db
@@ -54,7 +54,7 @@ The word in brackets says how the program reached the disk:
 |---|---|
 | `user-share` | Through a user share (`/mnt/user/...`). |
 | `direct` | On the disk itself (`/mnt/disk1/...`). |
-| `write-back` | The program wrote earlier, and the system saved it to the disk later. |
+| `write-back` | The program wrote earlier, and the system saved data to the disk later: probably the same data. |
 | `kernel` | Only the system itself was seen. |
 | `no-io` | No read or write was seen. The program named started just before: a guess. |
 | `no-io/unknown` | No read or write was seen, and no program stood out. |

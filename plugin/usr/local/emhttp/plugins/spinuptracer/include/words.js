@@ -61,6 +61,12 @@ function mainHour(x){
   var h=x.hours||[], sum=0, best=0; h.forEach(function(n,i){sum+=n; if(n>h[best]) best=i});
   return sum>1&&h[best]+Math.max(h[(best+1)%24],h[(best+23)%24])>=(sum<4?1:.75)*sum?best:-1;   // it may come just before or after the full hour
 }
+// The same in words; '' = at different hours.
+function mainTime(x){
+  var h=x.hours||[], b=mainHour(x), sum=h.reduce(function(a,n){return a+n},0); if(b<0) return '';
+  var next=(b+1)%24, prev=(b+23)%24, one=h[b]>=.75*sum, from=one||h[next]>=h[prev]?b:prev;
+  return clock(from)+'\u2013'+clock((from+(one?1:2))%24);
+}
 function clock(h){return ('0'+h).slice(-2)+':00'}
 // When a task of an app is set to run, see internal/appconf; '' = not known.
 function setText(t){
@@ -97,21 +103,21 @@ function explain(x,progs){
     if(x.cmds){
       // It may only have been at the same time, so this never replaces what the command says.
       var win=set.filter(function(k){return x.clock&&k.to&&(k.at<=k.to?k.at<=x.clock&&x.clock<k.to:x.clock>=k.at||x.clock<k.to)});
-      if(!is.known.some(function(i){return i.play})){
-        if(now.length) what.push('Around that time '+app.app+' ran '+(now.length>1?'its tasks ':'its task ')+now.map(function(k){return '"'+k.name+'"'+(k.sched?', started by its schedule'+(k.set?' ('+k.set+')':''):'')}).join(', ')+'.'+(is.known.length?'':' That may be the reason.'));
+      if(is.unclear.length||!is.known.length||!is.known.every(function(i){return i.play})){   // nothing but playing explains itself
+        if(now.length) what.push('Around that time '+app.app+' ran '+(now.length>1?'its tasks ':'its task ')+now.map(function(k){return '"'+k.name+'"'+(k.sched?', as scheduled'+(k.set?' ('+k.set+')':''):'')}).join(', ')+'.'+(is.known.length?'':' That may be the reason.'));
         else if(win.length) what.push('It was within the time that is set for '+q(win)+' ('+win[0].set+').');
       }
     }else{
       set.forEach(function(k){if(k.set) (by[k.set]=by[k.set]||[]).push(k)});
-      if(T.names(by).length) what.push(app.app+' runs by itself: '+T.names(by).map(function(s){return q(by[s])+' ('+s+')'}).join('; ')+'.'+(app.part?' '+app.part:''));
+      if(T.names(by).length) what.push('Scheduled in '+app.app+': '+T.names(by).map(function(s){return q(by[s])+' ('+s+')'}).join('; ')+'.'+(app.part?' '+app.part:''));
     }
   }
   if(!x.cmds&&x.noio&&t!=='unknown') what.push('Its latest wake-up is a guess: it ran just before the disk started, but was not seen using it.');
   // Advice only where it is known what it was and which setting changes it. A guess helps nobody.
   if(on.length&&(t==='container'||t==='image'||t==='vm')){
     var vm=t==='vm', many=on.length>1;
-    todo.push((vm?'Files of virtual machines':'Files of containers')+' are on '+on.map(function(k){return k+' (share '+apps[k]+')'}).join(', ')+'. '+(vm?'A running system hardly ever leaves its disk alone. Shut the virtual machine down when you do not need it, or move '+(many?'these shares':'that share')+' to an SSD pool if there is room.':'They can keep '+(many?'these disks':'this disk')+' awake. Move '+(many?'these shares':'that share')+' to an SSD pool if there is room.')
-      +' On the Shares tab, choose the pool as primary storage, the array as secondary storage and a mover action from the array to the pool. Then stop '+(vm?'the VM manager':'Docker')+' in Settings, start the mover on the Main tab, and start '+(vm?'the VM manager':'Docker')+' again when the mover has finished.');
+    todo.push('It used files of '+(vm?'virtual machines':'containers')+' on '+on.map(function(k){return k+' (share '+apps[k]+')'}).join(', ')+'. '+(vm?'A running system hardly ever leaves its disk alone. Shut the virtual machine down when you do not need it, or move '+(many?'these shares':'that share')+' to an SSD pool':'That can keep '+(many?'these disks':'this disk')+' awake. Move '+(many?'these shares':'that share')+' to an SSD pool')
+      +' if there is room. Make a backup first: parity does not protect files on a pool. On the Shares tab, choose the pool as primary storage, the array as secondary storage and a mover action from the array to the pool. Turn off Docker and the VM manager in Settings, start the mover on the Main tab, and turn them on again when it has finished. Containers and VMs with a path that names a disk, such as /mnt/disk1, need /mnt/user there instead.');
   }
   if(app){
     is.known.map(function(i){return i.reads&&x.write?'':i.todo}).filter(Boolean).slice(0,2).forEach(function(s){todo.push(app.app+': '+s)});
@@ -122,7 +128,7 @@ function html(x,progs){
   var e=explain(x,progs);
   return e.what.length+e.todo.length?'<div class="dw-plain">'+E(e.what.join(' '))+(e.todo.length?'<br><b>What you can do:</b> '+E(e.todo.join(' ')):'')+'</div>':'';
 }
-window.SpinupWords={explain:explain,html:html,does:does,every:every,mainHour:mainHour,clock:clock,
+window.SpinupWords={explain:explain,html:html,does:does,every:every,mainTime:mainTime,clock:clock,
   appOf:appOf,
   plainHtml:function(x){
     var cmds=[x.cmd,x.runs].filter(Boolean), a=appOf(x.type,String(x.who||'').replace(/^(Unnamed c|C)ontainer |^Program |^Plugin /,''),cmds), i=a&&doing(a,cmds,[]);

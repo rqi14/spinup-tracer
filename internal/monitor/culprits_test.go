@@ -15,7 +15,7 @@ var utc8 = time.FixedZone("x", 8*3600)
 func wakeAt(id int, t float64, disk string, at *Attribution) Wake {
 	w := Wake{ID: id, T: t, Observed: t, Disk: disk}
 	if at != nil {
-		at.Summary = summarize(at, false)
+		at.Summary = summarize(at, "")
 		w.Attribution, _ = json.Marshal(at)
 	}
 	return w

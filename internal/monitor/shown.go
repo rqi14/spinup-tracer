@@ -15,6 +15,7 @@ type Shown struct {
 	Programs []string    `json:"programs,omitempty"`
 	Summary  string      `json:"summary"`
 	Files    []ShownFile `json:"files,omitempty"` // the most telling first
+	Own      []int       `json:"own"`             // which of the clients and dirtiers, counted on, belong to the cause: others can have used the disk at that moment too
 }
 
 type ShownFile struct {
@@ -43,6 +44,20 @@ func (w *Wake) decoded() *Attribution {
 	return &at
 }
 
+// ownOf lists the processes of a record that belong to the cause key.
+func ownOf(at *Attribution, key string) []int {
+	own := []int{}
+	if at == nil {
+		return own
+	}
+	for i, c := range slices.Concat(at.Clients, at.Dirtiers) {
+		if !c.Kernel && procKey(c.Proc, c.Container, c.Cmd, c.Parents) == key {
+			own = append(own, i)
+		}
+	}
+	return own
+}
+
 // wakeShown is a record together with its words, as "shown".
 type wakeShown struct{ w Wake }
 
@@ -53,6 +68,11 @@ func (x wakeShown) MarshalJSON() ([]byte, error) {
 	}
 	var s Shown
 	s.Who, s.Programs, s.Summary = x.w.words()
+	x.w.groupLocked() // of a copy
+	s.Own = x.w.own
+	if s.Own == nil {
+		s.Own = []int{}
+	}
 	if at := x.w.decoded(); at != nil {
 		s.Files = filesOf(x.w.Disk, at)
 	}
@@ -142,6 +162,8 @@ func fullPath(disk, name string, texts []string) string {
 	return hit
 }
 
+const lookedUp = "looked up"
+
 // filesOf says what was touched.
 func filesOf(disk string, at *Attribution) (out []ShownFile) {
 	cs := slices.Concat(at.Clients, at.Dirtiers)
@@ -166,6 +188,8 @@ func filesOf(disk string, at *Attribution) (out []ShownFile) {
 			out = append(out, ShownFile{path, tag})
 		} else if out[i].Tag+tag == "RW" || out[i].Tag+tag == "WR" {
 			out[i].Tag = "RW"
+		} else if out[i].Tag == lookedUp {
+			out[i].Tag = tag
 		}
 	}
 	if t := at.Trigger; t != nil {
@@ -173,7 +197,11 @@ func filesOf(disk string, at *Attribution) (out []ShownFile) {
 		if t.Write {
 			rw = "W"
 		}
-		add("", t.Name, rw)
+		if t.Write {
+			add("", t.Name, rw)
+		} else {
+			add("", t.Name, lookedUp) // the name alone does not say that its contents were read
+		}
 		add(t.Path, "", rw)
 	}
 	for _, f := range at.Files {

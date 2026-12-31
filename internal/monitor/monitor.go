@@ -118,6 +118,7 @@ type Wake struct {
 	chain       []string // command lines of its parents
 	why         cause
 	who, said   string // see words; all set together
+	own         []int  // see ownOf
 	progs       []string
 }
 

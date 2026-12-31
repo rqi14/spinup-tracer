@@ -109,7 +109,7 @@ window.SpinupApps=[
  // https://github.com/Prowlarr/Prowlarr/blob/v3.2.1.5871/src/NzbDrone.Core/Jobs/TaskManager.cs
  {app:"Prowlarr",ctr:"(^|[^a-z0-9])(prowlarr)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"(^|/)Prowlarr(\\s|$)",
   is:[
-   {when:"(^|/)Prowlarr(\\s|$)",say:"Prowlarr only manages search sites and has no media folders, so this was its own database, log or backup.",todo:"No setting in Prowlarr helps. Keep its appdata folder on an SSD pool instead of the array."},
+   {when:"(^|/)Prowlarr(\\s|$)",say:"Prowlarr only manages search sites and has no media folders, so this was its own database, log or backup.",todo:"Keep its appdata folder on an SSD pool instead of the array."},
   ]},
  // https://github.com/immich-app/immich/blob/v4.0.1/docs/docs/administration/system-integrity.md
  // https://github.com/immich-app/immich/blob/v4.0.1/docs/docs/features/libraries.md

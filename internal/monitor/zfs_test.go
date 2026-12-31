@@ -115,8 +115,8 @@ func TestZfs(t *testing.T) {
 	p := attrib.Proc{PID: 3, Comm: "cat"}
 	m.OnAccess(attrib.Access{T: c.t + 100, Dev: dev(9, 1), Disk: true, Via: "direct", Proc: p, FS: 45, Ino: 34})
 	m.OnAccess(attrib.Access{T: c.t + 101, Dev: dev(9, 1), Disk: true, Via: "direct", Proc: p, FS: 45, Ino: 2, Path: "/mnt/disk1/a"})
-	if at := m.attribute(m.disks["disk1"], c.t+102, 0, true); at.Trigger.Path != "" || at.Trigger.Ino != 34 || !strings.Contains(summarize(at, false), "read inode 0x22, then /mnt/disk1/a") {
-		t.Errorf("%+v %s", at.Trigger, summarize(at, false))
+	if at := m.attribute(m.disks["disk1"], c.t+102, 0, true); at.Trigger.Path != "" || at.Trigger.Ino != 34 || !strings.Contains(summarize(at, ""), "read inode 0x22, then /mnt/disk1/a") {
+		t.Errorf("%+v %s", at.Trigger, summarize(at, ""))
 	}
 
 	// A scrub reads from a kernel thread: a program that changed something shortly before did not cause that.

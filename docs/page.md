@@ -4,7 +4,7 @@ Open **Tools > Spinup Tracer**, or click the gear on the dashboard tile.
 
 [Reading an entry](#reading-an-entry) · [What the words mean](#what-the-words-mean) · [Sections](#the-sections) · [Settings](#settings) · [ZFS](#zfs-experimental) · [If something does not work](#if-something-does-not-work) · [Good to know](#good-to-know)
 
-At the top is how much of the last 24 hours your disks slept, for example "89% asleep in the last 24 hours". After a week it also says whether that is more or less than usual, in percentage points (pp): from 85% to 89% is 4 pp more. Below are links to the sections.
+At the top is how much your disks slept in the period chosen for the timeline, for example "89% asleep in the last 24 hours". It is the average of all disks. Once there are enough records, it also says whether that is more or less than in the 7 days before (or as many days as the timeline shows, if that is more): "4 points vs. the usual 85%". Below are links to the sections.
 
 **Simple / Advanced** at the top changes how much you see. Your browser remembers it.
 
@@ -17,9 +17,9 @@ Both show the same records. Nothing is recorded differently.
 
 Click an entry in **Top causes** or **Recent wake-ups** to open it. In **Simple** it begins with plain words: what the program does, for example "Program: tar (packs files into one archive, or unpacks them)". If it is known what the program was doing and which setting changes that, **What you can do** names the setting. Otherwise there is no advice, because a guess would only mislead. The one exception: if files of containers or virtual machines are on a hard disk, it says how to move them. The exact commands, and what started them, are under **Technical details**. In **Advanced** it is the other way round: these are shown at once, and the explanation is folded under **In plain words**. You do not need those to find the cause, but they help if you ask somebody.
 
-**Common applications** get an answer of their own: Plex, Jellyfin, Emby, Sonarr, Radarr, Lidarr, Bazarr, Prowlarr, Immich, Nextcloud, qBittorrent, Transmission, Deluge, SABnzbd, NZBGet, Syncthing, Tdarr, Unmanic, Duplicati, Frigate, Navidrome, Audiobookshelf, Komga, Kavita, PhotoPrism, Paperless-ngx, Scrutiny, Home Assistant, Netdata, LazyLibrarian, Calibre-Web, File Browser, Resilio Sync, Tvheadend, JDownloader, Medusa, MeTube, HandBrake, Stash and Readarr. For these the page tells apart, as far as the recorded command shows it, whether somebody was watching or the application was scanning, making preview pictures or checking files. Where a setting changes just that, it names the setting and what you lose by it. If the record does not show which it was, it says so and gives no advice. Some do everything in one process, for example qBittorrent, Syncthing and Komga: there the record cannot show more.
+**Common applications** get an answer of their own: Plex, Jellyfin, Emby, Sonarr, Radarr, Lidarr, Bazarr, Prowlarr, Immich, Nextcloud, qBittorrent, Transmission, Deluge, SABnzbd, NZBGet, Syncthing, Tdarr, Unmanic, Duplicati, Frigate, Navidrome, Audiobookshelf, Komga, Kavita, PhotoPrism, Paperless-ngx, Scrutiny, Home Assistant, Netdata, LazyLibrarian, Calibre-Web, File Browser, Resilio Sync, Tvheadend, JDownloader, Medusa, MeTube, HandBrake, Stash and Readarr. They are recognized by the name of the container and by their commands. For these the page tells apart, as far as the recorded command shows it, whether somebody was watching or the application was scanning, making preview pictures or checking files. Where a setting changes just that, it names the setting and what you lose by it. If the record does not show which it was, it says so and gives no advice. Some do everything in one process, for example qBittorrent, Syncthing and Komga: there the record cannot show more.
 
-**When an application does its scheduled work** is not shown at first, because Spinup Tracer does not look into other programs. If you set **Read the schedules of your apps** to Yes in the settings, it reads them for Plex, Jellyfin, Sonarr, Radarr, Lidarr and Bazarr. The page then says what runs by itself, for example "Scan Media Library" (daily at 03:15), and for a wake-up which task ran at about that time. For Plex and Bazarr only what is set can be read, not when a task really ran. Times are those of the server. No key or password is needed. See [Settings](#settings).
+**When an application does its scheduled work** is not shown at first, because Spinup Tracer does not look into other programs. If you set **Read the schedules of your apps** to Yes in the settings, it reads them for Plex, Jellyfin, Sonarr, Radarr, Lidarr and Bazarr. The page then says what is scheduled, for example "Scan Media Library" (daily at 03:15), and for a wake-up which task ran at about that time. For Plex and Bazarr only what is set can be read, not when a task really ran. Times are those of the server. No key or password is needed. See [Settings](#settings).
 
 Two examples, both made up:
 
@@ -33,11 +33,11 @@ Two examples, both made up:
 
 ### A photo album that wakes a disk at night
 
-> **Container photo-album**: kept disk2 awake for 5 h in the last 7 days, 9 wake-ups, most of them between 3 and 4 o'clock; last file `/mnt/disk2/photos/2024/IMG_0412.jpg`
+> **Container photo-album**: kept disk2 awake for 5 h in the last 7 days, 9 wake-ups, 7 of them between 03:00 and 04:00; last file `/mnt/disk2/photos/2024/IMG_0412.jpg`
 
-**What it means.** Every night at about 3 o'clock the container does a job, for example it looks for new photos. The other two wake-ups were at other times: probably somebody opened the album. A disk that wakes when you look at your photos does what it should.
+**What it means.** Most wake-ups are at the same hour of the night. That looks like a job that runs by itself, for example a search for new photos. The other two were at other times: perhaps somebody opened the album. A disk that wakes when you look at your photos does what it should.
 
-**What you can do.** Five hours in a week are not much, so you can leave it. If you want fewer wake-ups, start the nightly job at the same time as another job that uses disk2. If the application keeps its database or preview pictures on the array, move those to an SSD pool.
+**What you can do.** Five hours in a week are not much, so you can leave it. If you want fewer wake-ups, look in the settings of the application for a job at that hour and start it at the same time as another job that uses disk2. If the application keeps its database or preview pictures on the array, move those to an SSD pool.
 
 ## What the words mean
 
@@ -59,6 +59,8 @@ A name always says first what it is, then which one. Advanced also shows the pro
 | **Program that has ended** | It was over before its name could be read. |
 | … **, probably** | A guess: it ran just before the disk started, but was not seen using it. |
 | **Commands of an unknown script** | Simple steps such as copying, moving or deleting files. The script behind them is not known. |
+| … **looked up** (after a file) | The program asked for this name. Whether it also read the file is not known. |
+| … **in the command** (after a file) | The file was not seen. The name is from the command. |
 | **The system itself** | Unraid looked something up or saved data, and no program was seen behind it. |
 | **Cause unknown** | It could not be seen what woke the disk. |
 | **parity** | The parity disk must be written each time something is written to an array disk. So the entry names what wrote to the other disk. |
@@ -78,12 +80,12 @@ The **Tracing** card appears when recording does not work or is paused. In **Adv
 One bar per disk, for 6 or 24 hours, 3, 7 or 30 days:
 
 - **green**: asleep
-- **orange**: awake. The stronger the colour, the more the disk was used. A pale part means that something used it just often enough to keep it awake. **Shade by use** switches this off.
+- **orange**: awake. The stronger the colour, the more the disk was used. A pale part means that it was hardly used, but stayed awake. **Shade by use** switches this off.
 - **red line**: a wake-up
 - **orange stripes**: awake, but it was not recorded yet what used the disk
 - **hatched**: not observed, because the plugin was not running.
 
-Point at a part, or tap it, to see its times and what kept the disk awake at that moment. Click an awake part for the full list.
+Point at a part, or tap it, to see its times and what kept the disk awake at that moment. Click an awake part for the list. The strong line of an entry goes from its first use to the last, with the pauses between them if they were shorter than the spin-down delay.
 
 ### Recent wake-ups
 
@@ -102,14 +104,13 @@ To find out, switch off one of these tools at a time and see whether the wake-up
 What kept your disks awake in the last 24 hours, 3, 7 or 30 days, the most hours first. For each entry:
 
 - a **bar** for the hours it kept disks awake
-- **small columns** for the hours of the day at which it woke disks
+- **small columns** for the hours of the day at which it woke disks; point at one to see the hour
+- **"3 guessed"** below the wake-ups if the disk started that often without a read or write being seen, and this ran just before
 - **"used about every 20 minutes"** if it comes back at a regular interval. After a restart of the plugin it takes a few visits until this shows again.
 
-The hours are the time a disk stayed awake because of it, not the time it was reading or writing. Each use counts with the spin-down delay after it. Two programs can keep a disk awake at the same time, so the hours of the entries overlap and do not add up to the total. An opened entry says how much more the disks could have slept without it, if that is a noticeable part. A disk that you set to never spin down is not counted.
+The hours are the time a disk stayed awake because of it, not the time it was reading or writing. Each use counts with the spin-down delay after it. Two programs can keep a disk awake at the same time, so the hours of the entries overlap and do not add up to the total. An opened entry says how much more the disks could have slept without it, if that is a noticeable part. The hours of a disk that you set to never spin down are not counted, nor is the time of a pause.
 
-"≥" means that part of the time is from before the plugin recorded this, so it is a minimum.
-
-**Ask an AI what to change** puts the records and a question into one text to paste into any AI chat. Look through the text first: it contains commands, file names, user names and addresses from your network, and not every password is recognized.
+"≈" means that part of the time is an estimate, because it is from before the plugin recorded this.
 
 ### Suggestions (experimental)
 
@@ -128,9 +129,11 @@ The page shows 3 at a time. Most need 3 to 5 days of records, the last one a wee
 
 In **Advanced**, below is a list of the **jobs that woke disks**: those the server starts on a schedule, and those seen at the same time of day on 3 or more days.
 
+**Ask an AI what to change** puts the records and a question into one text to paste into any AI chat. Look through the text first: it contains commands, file names, user names and addresses from your network, and not every password is recognized. If you have an AI agent that can log in to the server, **Copy instructions for an AI agent** is all it needs: it reads the records with the [command line](command-line.md).
+
 ### When disks are awake
 
-For each disk that was awake in the last 7 days (the first 6, a link shows the others), 7 days with 24 squares each, one per hour. The stronger the square, the more of that hour the disk was awake. On the right are the share of the day it was asleep and the number of wake-ups. A column of strong squares at the same hour points to a nightly job.
+For each disk that was awake in the last 7 days (the first 6, a link shows the others), 7 days with 24 squares each, one per hour. The stronger the square, the more of that hour the disk was awake. On the right are the share of the recorded time it was asleep and the number of wake-ups. A column of strong squares at the same hour points to a nightly job.
 
 ### SSD pool activity (Advanced)
 
@@ -155,9 +158,9 @@ If a list is empty, it says since when the plugin has been recording and that no
 | Read the schedules of your apps | No at first. With Yes, the page can say when Plex, Jellyfin, Sonarr, Radarr, Lidarr and Bazarr do their scheduled work. |
 
 - Folders under `/mnt/user` and on array disks are refused, so that the plugin never wakes those disks.
-- If there is no SSD pool, or your `appdata` share is on a hard disk pool, the history is kept in memory only. **It is then lost when the plugin restarts**: at an update, when the array stops, and when you change the data directory or the settings of the API.
+- If there is no SSD pool, or your `appdata` share is on a hard disk pool, the history is kept in memory only. **It is then lost when the plugin restarts**: at an update, when the array stops, and when you change the data directory, the reading of schedules or the settings of the API.
 - If you choose a folder on a hard disk pool yourself, starting and stopping the plugin can wake that pool.
-- The schedules are read from the settings of these apps in their appdata folders, only if the folder is on an SSD pool, and only shortly after a container has used a disk. Only the names and times of the tasks are kept. Nothing is changed.
+- The schedules are read from the settings of these apps in their appdata folders, only if the folder is on an SSD pool, and only shortly after a container has used a disk. Those files also hold other settings, but only the names and times of the tasks are kept. Nothing is changed.
 - Only root can read the history file. It can contain commands with private data. Known kinds of passwords are replaced by `***`, others are not.
 
 **Dashboard tile**

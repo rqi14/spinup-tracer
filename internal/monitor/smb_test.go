@@ -24,7 +24,7 @@ func TestSmbdWakeNamesUserAndMachine(t *testing.T) {
 	var calls []int
 	e.m.o.Remote = func(pid int) string { calls = append(calls, pid); return "alice@laptop (192.0.2.7)" }
 	at := smbWake(t, e, "smbd", 4242)
-	want := "smbd for alice@laptop (192.0.2.7), read /mnt/user/photos/a.jpg (1.4 MB) through the user share"
+	want := "smbd for alice@laptop (192.0.2.7) read /mnt/user/photos/a.jpg (1.4 MB) through the user share"
 	if at.Summary != want {
 		t.Errorf("summary = %q", at.Summary)
 	}

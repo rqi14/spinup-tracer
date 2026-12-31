@@ -109,6 +109,8 @@ func keyOf(a attrib.Access) clientKey {
 	return k
 }
 
+const maxClients = 8 // in one list of a record
+
 // groupClients sums accesses per process. The trigger's group (if any) is listed first, then by count.
 func groupClients(list []attrib.Access, trigger *attrib.Access) []Client {
 	idx := map[clientKey]*Client{}
@@ -148,12 +150,25 @@ func groupClients(list []attrib.Access, trigger *attrib.Access) []Client {
 	})
 	out := make([]Client, 0, len(cs))
 	for i, c := range cs {
-		if i == 8 {
+		if i == maxClients {
 			break
 		}
 		out = append(out, *c)
 	}
 	return out
+}
+
+// writtenLocked names the data disk whose change woke a parity disk; "" for another disk.
+func (m *Monitor) writtenLocked(d *disk, at *Attribution) string {
+	if d.typ != "Parity" || at.Trigger == nil {
+		return ""
+	}
+	for _, n := range m.order {
+		if x := m.disks[n]; x.typ == "Data" && slices.Contains(x.devs, at.Trigger.Dev) {
+			return n
+		}
+	}
+	return "a data disk"
 }
 
 // devSet returns the devs whose activity can wake this disk. Parity has none of its own: it is woken by
@@ -229,7 +244,7 @@ func (m *Monitor) finalizeLocked(id int) {
 	case at.Trigger == nil && w.HadIO:
 		at.Summary = "the disk was used, but no program was seen doing it; probably the array itself: a parity check, a rebuild or a turbo write (reconstruct write)"
 	default:
-		at.Summary = summarize(at, d.typ == "Parity")
+		at.Summary = summarize(at, m.writtenLocked(d, at))
 	}
 	if b, err := json.Marshal(at); err == nil {
 		w.Attribution = b

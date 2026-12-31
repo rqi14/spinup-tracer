@@ -14,44 +14,44 @@ func TestSummarize(t *testing.T) {
 	cases := []struct {
 		name   string
 		at     *Attribution
-		parity bool
+		parity string
 		want   string // exact
 	}{
-		{"paused: no attribution", nil, false, ""},
+		{"paused: no attribution", nil, "", ""},
 		{"fuse read through the user share", &Attribution{
 			Trigger: &attrib.Access{Via: "fuse", Op: 15, Path: "/mnt/disk2/photos/a.jpg", Proc: attrib.Proc{Comm: "cat", Container: "backup", Parents: cron}},
 			Clients: []Client{{ReadKB: 1434}}},
-			false, `cat in container "backup", started by /bin/bash /scripts/sync.sh ← crond, read /mnt/disk2/photos/a.jpg (1.4 MB in all) through the user share`},
+			"", `cat in container "backup" read /mnt/disk2/photos/a.jpg through the user share, 1.4 MB in total; started by /bin/bash /scripts/sync.sh`},
 		{"direct directory listing on the host", &Attribution{
 			Trigger: &attrib.Access{Via: "direct", Meta: true, Name: "Thumbs.db", Proc: attrib.Proc{Comm: "find", Parents: []string{"/boot/config/plugins/user.scripts/scripts/nightly/script"}}},
 			Clients: []Client{{}}},
-			false, `find (host), started by /boot/config/plugins/user.scripts/scripts/nightly/script, accessed file-system metadata (looked up "Thumbs.db") directly on the disk`},
+			"", `find (host) looked up "Thumbs.db" directly on the disk; started by /boot/config/plugins/user.scripts/scripts/nightly/script`},
 		{"fuse READDIR", &Attribution{
 			Trigger: &attrib.Access{Via: "fuse", Op: 28, Meta: true, Name: "Thumbs.db", Proc: attrib.Proc{Comm: "find"}},
 			Clients: []Client{{Proc: "find"}, {Proc: "find", PID: 9}, {Proc: "cp"}, {Proc: "find", Container: "a"}, {Proc: "kworker/u16:9", Kernel: true}}},
-			false, `find (host), listed a directory (looked up "Thumbs.db") through the user share (2 other programs used the disk while it was starting up)`},
+			"", `find (host) listed a folder (looked up "Thumbs.db") through the user share (2 other programs used the disk while it was starting up)`},
 		{"direct write with only an inode", &Attribution{
 			Trigger: &attrib.Access{Via: "direct", Write: true, Ino: 0xabc, Proc: attrib.Proc{Comm: "rsync", Container: "vm:win11"}},
 			Clients: []Client{{WriteKB: 12}}},
-			false, `VM "win11", wrote inode 0xabc (12 KB in all) directly on the disk`},
+			"", `VM "win11" wrote inode 0xabc directly on the disk, 12 KB in total`},
 		{"kernel write-back with a dirtier", &Attribution{
 			Trigger:  &attrib.Access{T: 112, Via: "kernel", Write: true, Proc: attrib.Proc{Comm: "kworker/u8:1", Kernel: true}},
 			Dirtiers: []Client{{Proc: "qbittorrent-nox", Container: "qbittorrent", T: 100}, {Proc: "x"}}},
-			false, `qbittorrent-nox in container "qbittorrent", wrote data that the system saved to the disk 12 s later (1 other process also wrote)`},
+			"", `qbittorrent-nox in container "qbittorrent" changed files on the disk; 12 s later the system saved data to it, probably this (also changed by x)`},
 		{"kernel write-back, dirtier unknown", &Attribution{
 			Trigger: &attrib.Access{Via: "kernel", Write: true, Proc: attrib.Proc{Comm: "kworker", Kernel: true}}},
-			false, "the system saved data to the disk; the program that wrote it was not seen"},
+			"", "the system saved data to the disk; the program that wrote it was not seen"},
 		{"parity wake", &Attribution{
 			Trigger:  &attrib.Access{T: 50, Via: "kernel", Write: true, Proc: attrib.Proc{Comm: "kworker", Kernel: true}},
 			Dirtiers: []Client{{Proc: "sonarr", Container: "sonarr", T: 49.8}}},
-			true, `sonarr in container "sonarr", wrote data that the system saved to the disk moments later; parity wakes whenever a data disk is written`},
+			"disk1", `sonarr in container "sonarr" changed files on the disk; moments later the system saved data to it, probably this; parity woke because disk1 was written`},
 		{"unknown client", &Attribution{
 			Trigger: &attrib.Access{Via: "direct", Path: "/mnt/disk1/x", Proc: attrib.Proc{PID: 77}}},
-			false, "an unidentified process (pid 77), read /mnt/disk1/x directly on the disk"},
+			"", "an unidentified process (pid 77) read /mnt/disk1/x directly on the disk"},
 		{"no I/O but execs", &Attribution{
 			Execs: []ExecCount{{Exe: "smartctl", Parents: []string{"smartd"}}, {Exe: "hdparm", Container: "tools"}}},
-			false, `no I/O seen; programs started just before: smartctl [started by smartd], hdparm in container "tools"`},
-		{"nothing at all", &Attribution{}, false,
+			"", `no I/O seen; programs started at about that time: smartctl [started by smartd], hdparm in container "tools"`},
+		{"nothing at all", &Attribution{}, "",
 			"nothing identified: no disk I/O and no new programs were seen around the wake (a command that reads no data, or tracing missed it)"},
 	}
 	for _, c := range cases {
@@ -63,7 +63,7 @@ func TestSummarize(t *testing.T) {
 
 func TestSummarizeLongParentsAreClipped(t *testing.T) {
 	long := strings.Repeat("é", 300)
-	got := summarize(&Attribution{Trigger: &attrib.Access{Via: "direct", Proc: attrib.Proc{Comm: "x", Parents: []string{long, "a", "b", "c", "d"}}}}, false)
+	got := summarize(&Attribution{Trigger: &attrib.Access{Via: "direct", Proc: attrib.Proc{Comm: "x", Parents: []string{long, "a", "b", "c", "d"}}}}, "")
 	if strings.Contains(got, long) || strings.Contains(got, " ← d") || !strings.Contains(got, "…") {
 		t.Errorf("summary = %q", got)
 	}
@@ -86,7 +86,7 @@ func TestWakeRecordCarriesSummaryParentsAndName(t *testing.T) {
 		Files   []File
 	}
 	must(t, json.Unmarshal(e.m.wakes[0].Attribution, &at))
-	if !strings.HasPrefix(at.Summary, "find (host), started by /boot/x/script ← crond, ") {
+	if !strings.HasSuffix(at.Summary, "; started by /boot/x/script") {
 		t.Errorf("summary = %q", at.Summary)
 	}
 	if len(at.Clients) != 1 || len(at.Clients[0].Parents) != 2 {
@@ -285,7 +285,7 @@ func TestNoIOExecsRankedByUnusualnessNotCount(t *testing.T) {
 	if len(at.Execs) > 6 {
 		t.Errorf("%d execs listed", len(at.Execs))
 	}
-	if !strings.HasPrefix(at.Summary, "no I/O seen; programs started just before: smartctl [started by /bin/bash /boot/scripts/health-check.sh], oneoff-tool, ") {
+	if !strings.HasPrefix(at.Summary, "no I/O seen; programs started at about that time: smartctl [started by /bin/bash /boot/scripts/health-check.sh], oneoff-tool, ") {
 		t.Errorf("summary = %q", at.Summary)
 	}
 }
@@ -310,7 +310,7 @@ func TestKernelWritebackNamesUserDirtierNotKworker(t *testing.T) {
 	if len(at.Dirtiers) != 3 || at.Dirtiers[0].Proc != "rm" || !at.Dirtiers[1].Kernel || !at.Dirtiers[2].Kernel {
 		t.Fatalf("dirtiers = %+v", at.Dirtiers)
 	}
-	want := "rm (host), started by /bin/bash ./run.sh, wrote data that the system saved to the disk 1 s later"
+	want := "rm (host) changed files on the disk; 1 s later the system saved data to it, probably this; started by /bin/bash ./run.sh"
 	if at.Summary != want {
 		t.Errorf("summary = %q, want %q", at.Summary, want)
 	}
@@ -320,19 +320,19 @@ func TestSummarizeKernelOnlyAndListedPath(t *testing.T) {
 	kernelOnly := &Attribution{LookbackS: 60,
 		Trigger:  &attrib.Access{T: 10, Via: "kernel", Write: true, Proc: attrib.Proc{Comm: "kworker", Kernel: true}},
 		Dirtiers: []Client{{Proc: "kworker/1:0", Kernel: true, T: 9}}}
-	if got, want := summarize(kernelOnly, false), "the system itself wrote to the disk; no program was seen writing in the last 60 s"; got != want {
+	if got, want := summarize(kernelOnly, ""), "the system itself wrote to the disk; no program was seen writing in the last 60 s"; got != want {
 		t.Errorf("got %q", got)
 	}
 	scan := &Attribution{Trigger: &attrib.Access{Via: "direct", Meta: true, Path: "/mnt/disk3/media", Proc: attrib.Proc{Comm: "find"}}}
-	if got, want := summarize(scan, false), "find (host), listed /mnt/disk3/media directly on the disk"; got != want {
+	if got, want := summarize(scan, ""), "find (host) read the folder /mnt/disk3/media directly on the disk"; got != want {
 		t.Errorf("got %q", got)
 	}
 	named := &Attribution{Trigger: &attrib.Access{Via: "direct", Meta: true, Name: "a.db", Path: "/mnt/disk3/media", Proc: attrib.Proc{Comm: "find"}}}
-	if got := summarize(named, false); !strings.Contains(got, `(looked up "a.db")`) {
+	if got := summarize(named, ""); !strings.Contains(got, `looked up "a.db"`) {
 		t.Errorf("got %q", got)
 	}
 	bg := &Attribution{Execs: []ExecCount{{Exe: "hdparm", Background: true}}}
-	if got := summarize(bg, false); !strings.Contains(got, "also run regularly") {
+	if got := summarize(bg, ""); !strings.Contains(got, "also run regularly") {
 		t.Errorf("got %q", got)
 	}
 }

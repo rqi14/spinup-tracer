@@ -192,7 +192,7 @@ func ifs(s, prefix string) string {
 // then an indented line per way it woke a disk when there are several.
 func (m *Monitor) textCulprits(cs []Culprit) string {
 	if len(cs) == 0 {
-		return "nothing used the disks in this period\n"
+		return "nothing recorded in this period\n"
 	}
 	var b strings.Builder
 	for _, c := range cs {
@@ -208,9 +208,18 @@ func (m *Monitor) textCulprits(cs []Culprit) string {
 			}
 		}
 		if c.Estimated {
-			putf(&b, "%s  kept awake at least %.1fh  woke %dx", c.Who, c.AwakeH, c.Count)
+			putf(&b, "%s  kept awake about %.1fh  woke %dx", c.Who, c.AwakeH, c.Count)
 		} else {
 			putf(&b, "%s  kept awake %.1fh (%.1fh alone)  woke %dx", c.Who, c.AwakeH, c.AloneH, c.Count)
+		}
+		guessed := 0
+		for _, p := range c.Parts {
+			if p.Kind == "no-io" {
+				guessed += p.Count
+			}
+		}
+		if guessed > 0 {
+			putf(&b, " (%d guessed)", guessed)
 		}
 		if c.Count > 0 {
 			putf(&b, "  disks: %s  hours: %s  last: %s  e.g. #%d",

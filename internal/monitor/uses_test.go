@@ -175,10 +175,10 @@ func TestDelayedWriteCause(t *testing.T) {
 			t.Errorf("got %q, want %q", got, want)
 		}
 	}
-	if got := summarize(at(false, ctr), false); got != `cp in container "backup", wrote data that the system saved to the disk 8 s later` {
+	if got := summarize(at(false, ctr), ""); got != `cp in container "backup" changed files on the disk; 8 s later the system saved data to it, probably this` {
 		t.Error(got)
 	}
-	if got := summarize(at(false, own), false); got != "kworker/u8:1 (host), accessed file-system metadata" {
+	if got := summarize(at(false, own), ""); got != "kworker/u8:1 (host) accessed file-system metadata" {
 		t.Error(got)
 	}
 }

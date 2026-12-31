@@ -3,14 +3,16 @@ package monitor
 import (
 	"fmt"
 	"path"
+	"regexp"
 	"strings"
 
 	"spinuptracer/internal/attrib"
 )
 
-// summarize turns an Attribution into one sentence a user can act on: which program, in which container,
-// started by which script, did what to which file. nil (tracing was paused) gives "".
-func summarize(at *Attribution, parity bool) string {
+// summarize turns an Attribution into one sentence a user can act on: which program, in which container, did what to which
+// file; started by which script. The full chain of parents is in the details. nil (tracing was paused) gives "".
+// written = for a parity disk, the data disk whose change woke it.
+func summarize(at *Attribution, written string) string {
 	if at == nil {
 		return ""
 	}
@@ -18,44 +20,57 @@ func summarize(at *Attribution, parity bool) string {
 	if t == nil {
 		return summarizeNoIO(at)
 	}
-	var s string
+	var s, from string
 	if at.delayed() {
-		s = summarizeKernel(at)
+		s, from = summarizeKernel(at)
 	} else {
 		var c *Client
 		if len(at.Clients) > 0 {
 			c = &at.Clients[0]
 		}
-		s = describe(t.Proc.Comm, t.Proc.Cmd, t.Proc.Container, t.Proc.Remote, t.Proc.Parents, t.Proc.PID) + ", " + action(t, c)
+		s, from = describe(t.Proc.Comm, t.Proc.Cmd, t.Proc.Container, t.Proc.Remote, t.Proc.Parents, t.Proc.PID)
+		did, total := action(t, c)
+		s += " " + did
 		switch t.Via {
 		case "fuse":
 			s += " through the user share"
 		case "direct":
 			s += " directly on the disk"
 		}
+		s += total
 		if n := others(at); n > 0 {
-			s += fmt.Sprintf(" (%d other %s used the disk while it was starting up)", n, plural(n, "program", "programs"))
+			s += fmt.Sprintf(" (%s%d other %s used the disk while it was starting up)", atLeast(at.Clients), n, plural(n, "program", "programs"))
 		}
 	}
-	if parity {
-		s += "; parity wakes whenever a data disk is written"
+	if written != "" {
+		s += "; parity woke because " + written + " was written"
 	}
-	return s
+	return s + from
+}
+
+// atLeast: the list was cut off, see groupClients.
+func atLeast(l []Client) string {
+	if len(l) >= maxClients {
+		return "at least "
+	}
+	return ""
 }
 
 // others counts the programs besides the one that woke the disk that used it before the record was closed. The
 // kernel's own threads do not count: they only write out what programs wrote, and say nothing about the cause.
 func others(at *Attribution) int {
-	id := func(comm, container string) [2]string {
+	id := func(comm, container, cmd string) [2]string {
 		if strings.HasPrefix(container, "vm:") { // the threads of a VM have names of their own
 			comm = ""
+		} else if cmd != "" && cmd == at.Trigger.Proc.Cmd { // a thread of the same program
+			comm = at.Trigger.Proc.Comm
 		}
 		return [2]string{normName(comm), container}
 	}
-	seen := map[[2]string]bool{id(at.Trigger.Proc.Comm, at.Trigger.Proc.Container): true}
+	seen := map[[2]string]bool{id(at.Trigger.Proc.Comm, at.Trigger.Proc.Container, ""): true}
 	for i, c := range at.Clients {
 		if i > 0 && !c.Kernel { // the first is the one that woke it
-			seen[id(c.Proc, c.Container)] = true
+			seen[id(c.Proc, c.Container, c.Cmd)] = true
 		}
 	}
 	return len(seen) - 1
@@ -80,7 +95,7 @@ func (at *Attribution) delayed() bool {
 	return t.Write
 }
 
-func summarizeKernel(at *Attribution) string {
+func summarizeKernel(at *Attribution) (s, from string) {
 	var users []Client
 	for _, d := range at.Dirtiers {
 		if d.program() {
@@ -93,20 +108,37 @@ func summarizeKernel(at *Attribution) string {
 			window = fmt.Sprintf(" in the last %d s", at.LookbackS)
 		}
 		if len(at.Dirtiers) > 0 {
-			return "the system itself wrote to the disk; no program was seen writing" + window
+			return "the system itself wrote to the disk; no program was seen writing" + window, ""
 		}
-		return "the system saved data to the disk; the program that wrote it was not seen"
+		return "the system saved data to the disk; the program that wrote it was not seen", ""
 	}
 	d := users[0]
 	ago := "moments"
 	if secs := int(at.Trigger.T - d.T + 0.5); secs >= 1 {
 		ago = fmt.Sprintf("%d s", secs)
 	}
-	s := fmt.Sprintf("%s, wrote data that the system saved to the disk %s later", describe(d.Proc, d.Cmd, d.Container, d.Remote, d.Parents, 0), ago)
-	if n := len(users) - 1; n > 0 {
-		s += fmt.Sprintf(" (%d other %s also wrote)", n, plural(n, "process", "processes"))
+	did := "changed files on" // deleted, renamed, new attributes
+	if d.WriteKB > 0 {
+		did = "wrote to"
 	}
-	return s
+	s, from = describe(d.Proc, d.Cmd, d.Container, d.Remote, d.Parents, 0)
+	s += fmt.Sprintf(" %s the disk; %s later the system saved data to it, probably this", did, ago)
+	// The others, without what belongs to the same script or session. Whose data it was that woke the disk is not known.
+	own := procKey(d.Proc, d.Container, d.Cmd, d.Parents)
+	var also []string
+	for _, u := range users[1:] {
+		if name, _, _ := strings.Cut(u.Proc, "["); procKey(u.Proc, u.Container, u.Cmd, u.Parents) != own && (u.Proc != d.Proc || u.Container != d.Container) {
+			also = addNames(also, name)
+		}
+	}
+	if n := len(also); n > 0 {
+		more := ""
+		if n > 3 || atLeast(at.Dirtiers) != "" {
+			also, more = also[:min(n, 3)], " and others"
+		}
+		s += " (also changed by " + strings.Join(also, ", ") + more + ")"
+	}
+	return s, from
 }
 
 func summarizeNoIO(at *Attribution) string {
@@ -124,19 +156,25 @@ func summarizeNoIO(at *Attribution) string {
 		}
 		parts = append(parts, p)
 	}
-	lead := "no I/O seen; programs started just before: "
+	lead := "no I/O seen; programs started at about that time: "
 	if at.Execs[0].Background {
-		lead = "no I/O seen; only programs that also run regularly were started just before: "
+		lead = "no I/O seen; only programs that also run regularly were started at about that time: "
 	}
 	return lead + strings.Join(parts, ", ")
 }
 
-// describe names a process: `cat in container "backup", started by /bin/bash /x.sh ← crond`.
-func describe(comm, cmd, container, remote string, parents []string, pid int) string {
+// threads name themselves; the program is in the command.
+var threadName = regexp.MustCompile(`^(\.NET |libuv-worker|ThreadPool|tokio-|[a-z]+\d+:)`)
+
+// describe names a process and what started it: `cat in container "backup"`, `; started by /bin/bash /x.sh`.
+func describe(comm, cmd, container, remote string, parents []string, pid int) (who, from string) {
 	if vm, ok := strings.CutPrefix(container, "vm:"); ok { // the program is always the same, and says nothing
-		return `VM "` + vm + `"`
+		return `VM "` + vm + `"`, ""
 	}
 	name := comm
+	if prog, _, _ := strings.Cut(cmd, " "); prog != "" && threadName.MatchString(comm) {
+		name = fmt.Sprintf("%s (thread %q)", path.Base(prog), comm)
+	}
 	if strings.HasPrefix(name, "smbd[") { // Samba renames a session process to smbd[<client address>], cut at 15 chars
 		name = "smbd"
 	}
@@ -148,12 +186,14 @@ func describe(comm, cmd, container, remote string, parents []string, pid int) st
 		if pid > 0 {
 			name += fmt.Sprintf(" (pid %d)", pid)
 		}
-		return name
+		return name, ""
 	}
 	login, ssh := strings.CutPrefix(remote, "ssh ")
 	switch {
 	case container != "":
 		name += " " + where(container)
+	case comm == "nfsd" && remote == "":
+		name += " (NFS server) for an unknown client"
 	case remote == "":
 		name += " (host)"
 	}
@@ -168,19 +208,19 @@ func describe(comm, cmd, container, remote string, parents []string, pid int) st
 	} else {
 		name += by(remote)
 	}
-	if len(parents) > 0 {
-		name += ", started by " + chain(parents)
+	if p := nearest(parents); p != "" {
+		from = "; started by " + p
 	}
 	if ssh {
 		if !strings.HasPrefix(login, "from ") {
 			login = "by " + login
 		}
-		name += ", run over ssh " + login
+		from += "; run over ssh " + login
 		if len(steps) > 0 {
-			name += " in one command with " + strings.Join(steps, " and ")
+			from += " in one command with " + strings.Join(steps, " and ")
 		}
 	}
-	return name
+	return name, from
 }
 
 // beforeLogin leaves out the ssh server itself, and the shell it started when that only ran the command of the login.
@@ -251,11 +291,28 @@ func clip(s string, n int) string {
 	return s
 }
 
-// action says what the trigger access did, e.g. `read /mnt/disk2/a.jpg (1.4 MB)` or `listed a directory (looked up "x")`.
-func action(a *attrib.Access, c *Client) string {
+// Requests through the user shares that change something, by fuse opcode.
+var changes = map[int]string{4: "changed the attributes of", 6: "created", 8: "created", 9: "created the folder", 10: "deleted", 11: "deleted the folder", 12: "renamed",
+	13: "linked", 21: "changed the attributes of", 24: "changed the attributes of", 35: "created", 45: "renamed"}
+
+// action says what the trigger access did, e.g. `read /mnt/disk2/a.jpg (1.4 MB)`, `looked up "x"`, and what the program
+// used in total, if that was more.
+func action(a *attrib.Access, c *Client) (did, total string) {
 	dirOp := a.Via == "fuse" && (a.Op == 27 || a.Op == 28 || a.Op == 44)
-	if (dirOp || (a.Via == "direct" && a.Meta)) && a.Name == "" && a.Path != "" {
-		return "listed " + a.Path
+	if did := changes[a.Op]; a.Via == "fuse" && did != "" {
+		switch {
+		case a.Path != "":
+			return did + " " + a.Path, ""
+		case a.Name != "":
+			return fmt.Sprintf("%s %q", did, a.Name), ""
+		}
+		if !strings.HasSuffix(did, "folder") {
+			return did + " a file or folder", ""
+		}
+		return strings.Replace(did, "the folder", "a folder", 1), ""
+	}
+	if dirOp && a.Name == "" && a.Path != "" {
+		return "listed " + a.Path, ""
 	}
 	name := ""
 	if a.Name != "" {
@@ -264,13 +321,25 @@ func action(a *attrib.Access, c *Client) string {
 	if a.Via == "fuse" {
 		switch a.Op {
 		case 27, 28, 44:
-			return "listed a directory" + name
+			return "listed a folder" + name, ""
 		case 1, 3:
-			return "looked up a file or directory" + name
+			if a.Name != "" {
+				return fmt.Sprintf("looked up %q", a.Name), ""
+			}
+			return "looked up a file or folder", ""
 		}
 	}
+	if a.Meta && a.Write {
+		return "changed something (file not known)", ""
+	}
+	if a.Meta && a.Via == "direct" && a.Name == "" && a.Path != "" { // only the open folder is known
+		return "read the folder " + a.Path, ""
+	}
 	if a.Meta {
-		return "accessed file-system metadata" + name
+		if a.Name != "" {
+			return fmt.Sprintf("looked up %q", a.Name), ""
+		}
+		return "accessed file-system metadata", ""
 	}
 	verb, kb := "read", int64(0)
 	if a.Write {
@@ -295,11 +364,11 @@ func action(a *attrib.Access, c *Client) string {
 		target += ", then " + a.Then
 	}
 	if kb > (a.Bytes+1023)/1024 {
-		target += " (" + sizeKB(kb) + " in all)" // what the program did besides
+		total = ", " + sizeKB(kb) + " in total" // what the program did besides
 	} else if kb > 0 {
 		target += " (" + sizeKB(kb) + ")"
 	}
-	return verb + target
+	return verb + target, total
 }
 
 func sizeKB(kb int64) string {

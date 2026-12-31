@@ -260,6 +260,7 @@ func (w *Wake) groupLocked() string {
 	if len(w.Attribution) > 0 { // else it may still be filled in
 		w.group, w.chain, w.why = k, c.chain, c
 		w.who, w.progs, w.said = w.words()
+		w.own = ownOf(w.decoded(), k)
 	}
 	return k
 }

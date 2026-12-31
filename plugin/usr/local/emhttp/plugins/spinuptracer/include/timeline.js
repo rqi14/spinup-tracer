@@ -247,7 +247,7 @@ function hitLines(h,tz,t,busy,from,to){
   var l=segLines(h.g,tz,from,to);
   if(t){
     var awake=h.g.state==='awake', v=awake?busyAt(busy,t):-1;
-    l.push('At '+fmt(Math.min(Math.max(t,h.g.t0),h.g.t1),tz).slice(0,-3)+(v>=0?(v?': used '+v+'% of these 5 minutes':': not used'):awake?': use not recorded':''));
+    l.push('At '+fmt(Math.min(Math.max(t,h.g.t0),h.g.t1),tz).slice(0,-3)+(v>=0?(v?': used '+v+'% of the time in these 5 minutes':': no use seen'):awake?': use not recorded':''));
   }
   return l;
 }
@@ -255,7 +255,7 @@ function hitLines(h,tz,t,busy,from,to){
 // What is known about a program, below its name. The same lines in the timeline and in Top causes.
 function about(x,bare){   // bare: without the plain words
   var note=function(k,v){return v?'<div class="stl-note">'+k+esc(v)+'</div>':''}, r=x.remotes||[];
-  return (!bare&&window.SpinupWords?window.SpinupWords.plainHtml(x):'')+note('last command: ',x.cmd)+note('ran: ',x.runs)+note('started by: ',x.by)
+  return (!bare&&window.SpinupWords?window.SpinupWords.plainHtml(x):'')+note('last command: ',x.cmd!==(x.programs||[]).join()&&x.cmd!==x.name?x.cmd:'')+note('ran: ',x.runs)+note('started by: ',x.by)
     +note('from: ',r.map(function(f){return f.replace(/^ssh (?:from )?/,'').replace(' from ',' at ')}).join(', '))+note('last file: ',x.file);
 }
 
@@ -297,7 +297,7 @@ function panelHtml(u,o,from,to,tz){
   if(o.wake) h+='<div><b style="display:inline">Wake-up</b> at '+esc(at(o.wake.t))+(wakeText(o.wake)?': '+esc(wakeText(o.wake)):'')+'</div>';
   if(!awake) return h;
   if(!l.length) return h+'<div>'+esc(holdLine(u,t))+'</div>';
-  h+='<div>Kept awake by '+count(l.length,'program')+' <span class="stl-note">(strong line: it used the disk, faint line: the '+Math.round((t<u.hold_since?u.hold_was:u.hold)/60)+' min after that until the disk may sleep)</span></div>';
+  h+='<div>Kept awake by '+count(l.length,'cause')+' <span class="stl-note">(strong line: from its first use to the last, faint line: the '+Math.round((t<u.hold_since?u.hold_was:u.hold)/60)+' min after that, until the disk may sleep)</span></div>';
   return h+l.map(function(x){
     return '<div class="stl-who"><span>'+esc(x.who)+'</span><span class="stl-when">'+esc(at(x.s[0])+(x.s[1]-x.s[0]<60?'':' \u2192 '+at(x.s[1])))+'</span></div>'+
       (technical()?about(x):window.SpinupWords?window.SpinupWords.plainHtml(x):'')+'<div class="stl-track orange-text">'+

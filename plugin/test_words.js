@@ -13,7 +13,7 @@ is('unknown container',c('thing','tar -cf x'),['tar'],'!A Docker','Programs seen
 is('at an interval',c('thing','x',{every_s:1200}),[],'!interval');
 is('files on the array',c('thing','x',{apps:{disk2:'appdata'}}),[],'on disk2 (share appdata)','SSD pool');
 is('VM',{type:'vm',name:'Windows 11',cmd:'/usr/bin/qemu-system-x86_64'},['qemu'],'Which program inside','!Look','!Program');
-is('VM with its disk on the array',{type:'vm',name:'w',apps:{disk1:'domains'}},[],'Files of virtual machines are on disk1','Shut the virtual machine down when');
+is('VM with its disk on the array',{type:'vm',name:'w',apps:{disk1:'domains'}},[],'files of virtual machines on disk1','Shut the virtual machine down when');
 is('ssh',{type:'ssh',name:'tar, cat',remotes:['ssh (192.0.2.9)']},[],'!another computer','Programs seen: tar (packs files into one archive, or unpacks them), cat (reads a file, or writes one).');
 is('a share',{type:'program',name:'smbd',remotes:['alice@laptop']},['smbd'],'!smbd');
 is('a share, an address twice',{type:'program',name:'nfsd',remotes:['192.0.2.4','192.0.2.4:845']},[],'!nfsd');
@@ -56,17 +56,20 @@ is('SABnzbd that only wrote',c('sabnzbd','',{cmds:['7zz x y'],write:true}),[],'u
 const job={name:'RefreshLibrary',at:'03:15',days:1,start:1,end:2}, own='/jellyfin/jellyfin';
 is('a task was running',c('jellyfin','',{cmds:[own],runs:[job,job,{name:'CleanLogs',every:60}]}),[],'Jellyfin was reading','Around that time Jellyfin ran its task "Scan Media Library". That may be the reason.','!CleanLogs');
 is('a task was running, but somebody was watching',c('jellyfin','',{cmds:['/usr/lib/jellyfin-ffmpeg/ffmpeg -analyzeduration 200M -probesize 1G -i x'],runs:[job]}),[],'someone who was playing','!Around that time');
-is('what is set',c('jellyfin',own,{tasks:[job]}),[],'Jellyfin runs by itself: "Scan Media Library" (daily at 03:15).');
-is('by its schedule',c('radarr','',{cmds:['/app/radarr/bin/Radarr'],runs:[{name:'RefreshMovie',every:1440,sched:true}]}),[],'ran its task "Refresh Movie", started by its schedule (every day).');
+is('what is set',c('jellyfin',own,{tasks:[job]}),[],'Scheduled in Jellyfin: "Scan Media Library" (daily at 03:15).');
+is('by its schedule',c('radarr','',{cmds:['/app/radarr/bin/Radarr'],runs:[{name:'RefreshMovie',every:1440,sched:true}]}),[],'ran its task "Refresh Movie", as scheduled (every day).');
 const butler=[{name:'Butler',at:'23:00',to:'04:00',days:1}], pms=k=>c('plex','',{cmds:['/usr/lib/plexmediaserver/Plex Media Server'],tasks:butler,clock:k});
 is('Plex in its maintenance, past midnight',pms('01:20'),[],'within the time that is set for "Scheduled Tasks" (daily between 23:00 and 04:00)');
 is('Plex, outside of it',pms('12:20'),[],'!within the time');
-is('Bazarr, by hand only',c('bazarr','python /app/bazarr/bin/bazarr/main.py',{tasks:[{name:'DiskIndex.sonarr'}]}),[],'!by itself');
+is('Bazarr, by hand only',c('bazarr','python /app/bazarr/bin/bazarr/main.py',{tasks:[{name:'DiskIndex.sonarr'}]}),[],'!Scheduled in');
 is('several tasks at one time',c('jellyfin',own,{tasks:[job,{name:'KeyframeExtraction',at:'03:15',days:1},{name:'AudioNormalization',every:1440}]}),[],'"Scan Media Library", "Keyframe Extractor" (daily at 03:15); "Audio Normalization" (every day).');
 is('files on two disks',c('sonarr','x',{apps:{disk1:'appdata',disk2:'system'}}),[],'disk1 (share appdata), disk2 (share system)','these disks');
 is('the advice of the app as well',c('jellyfin','/usr/lib/jellyfin-ffmpeg/ffmpeg -loglevel error -i x',{apps:{disk1:'appdata'}}),[],'share appdata','trickplay image extraction');
 if(!/recording was paused/.test(window.SpinupTimeline.noCause('tracing was paused; not attributed'))||!/in a moment/.test(window.SpinupTimeline.noCause('just woke up, the cause follows in a moment'))){bad++; console.log('FAIL why there is no cause')}
-if(W.mainHour({hours:at(3).map(n=>n/3)})!==3){bad++; console.log('FAIL three times at the same hour')}
+is('playing and a task',c('jellyfin','',{cmds:['/usr/lib/jellyfin-ffmpeg/ffmpeg -analyzeduration 200M -probesize 1G -i x',own],runs:[job]}),[],'Around that time');
+const hrs=o=>Array.from({length:24},(_,i)=>o[i]||0);
+for(const [o,want] of [[{3:3},'03:00–04:00'],[{3:3,4:3},'03:00–05:00'],[{23:3,0:4},'23:00–01:00'],[{2:1,21:1},'']]) if(W.mainTime({hours:hrs(o)})!==want){bad++; console.log('FAIL hours '+want+' '+W.mainTime({hours:hrs(o)}))}
+if(W.mainTime({hours:at(3).map(n=>n/3)})!=='03:00–04:00'){bad++; console.log('FAIL three times at the same hour')}
 for(const a of window.SpinupApps){   // every expression is valid, and quick with a long name that nearly fits
   const t=Date.now(); for(const r of [a.ctr,a.prog,...a.is.map(i=>i.when)]) new RegExp(r,'i').test(a.app.toLowerCase()+'1'.repeat(60)+'!');
   if(Date.now()-t>200||a.is.some(i=>!i.say)){bad++; console.log('FAIL entry of '+a.app)}

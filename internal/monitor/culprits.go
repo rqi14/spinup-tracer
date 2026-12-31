@@ -269,7 +269,8 @@ func summaryOf(w *Wake, at *Attribution) string {
 		return at.Summary
 	case at != nil && len(at.Clients) > 0:
 		c := at.Clients[0]
-		return describe(c.Proc, c.Cmd, c.Container, c.Remote, c.Parents, 0) + " (older record, no summary)"
+		who, from := describe(c.Proc, c.Cmd, c.Container, c.Remote, c.Parents, 0)
+		return who + " used the disk" + from + " (older record, no summary)"
 	case at != nil && len(at.Execs) > 0:
 		return summarizeNoIO(at)
 	case w.Legacy:

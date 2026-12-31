@@ -113,7 +113,7 @@ func TestNFSClientsApart(t *testing.T) {
 	if len(cs) != 2 || cs[0].Remote != "192.0.2.8" || cs[1].Remote != "192.0.2.7" || cs[1].N != 2 {
 		t.Fatalf("%+v", cs)
 	}
-	if s := describe("nfsd", "", "", two.Proc.Remote, nil, 0); s != "nfsd for 192.0.2.8" {
+	if s, _ := describe("nfsd", "", "", two.Proc.Remote, nil, 0); s != "nfsd for 192.0.2.8" {
 		t.Error(s)
 	}
 }
