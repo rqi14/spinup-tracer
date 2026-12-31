@@ -410,7 +410,7 @@ func (r *ProcResolver) read(tid int, comm string) Proc {
 	}
 	if !p.Kernel {
 		if cg, err := r.readFile(filepath.Join(dir, "cgroup")); err == nil {
-			p.Container = r.container(string(cg))
+			p.Container = vmName(r.container(string(cg)), raw)
 		}
 		if ok {
 			p.Parents, _, p.Remote = r.ancestry(ppid, p.Cmd, false)
@@ -588,7 +588,7 @@ func (r *ProcResolver) live(pid int) (a ancProc, ok bool) {
 	r.mu.Unlock()
 	cont := ""
 	if cg, err := r.readFile(filepath.Join(dir, "cgroup")); err == nil {
-		cont = r.container(string(cg))
+		cont = vmName(r.container(string(cg)), raw)
 	}
 	r.noteAlive(pid, ppid, comm, string(raw), cont) // a shell older than the daemon can write something itself, and end
 	return a, true
@@ -676,6 +676,21 @@ func (r *ProcResolver) container(cgroup string) string {
 		return ""
 	}
 	return "vm:" + unescapeX(name)
+}
+
+// vmName puts the full name of a guest in place of the one from its cgroup, where libvirt leaves out spaces and more:
+// "-name guest=Windows 11,debug-threads=on" on the command line of qemu.
+func vmName(cont string, cmdline []byte) string {
+	if !strings.HasPrefix(cont, "vm:") {
+		return cont
+	}
+	name, ok := between(string(cmdline), "-name\x00guest=", "\x00")
+	if !ok {
+		return cont
+	}
+	name = strings.ReplaceAll(name, ",,", "\x01") // how qemu writes a comma in a value
+	name, _, _ = strings.Cut(name, ",")
+	return "vm:" + strings.ReplaceAll(name, "\x01", ",")
 }
 
 // dockerCID finds "docker/<64 hex>" or "docker-<64 hex>" in a cgroup path.

@@ -55,6 +55,9 @@ func TestResolverContainerVMKernel(t *testing.T) {
 	if p := r.Lookup(102, "qemu"); p.Container != "vm:Ubuntu" {
 		t.Fatalf("%+v", p)
 	}
+	if n := vmName("vm:Windows11,a", []byte("qemu\x00-name\x00guest=Windows 11,,a,debug-threads=on\x00-S\x00")); n != "vm:Windows 11,a" {
+		t.Errorf("full name of a guest: %q", n)
+	}
 	if p := r.Lookup(103, "kworker"); !p.Kernel || p.Container != "" {
 		t.Fatalf("%+v", p)
 	}
