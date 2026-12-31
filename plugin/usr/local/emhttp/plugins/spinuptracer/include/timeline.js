@@ -120,7 +120,11 @@ function segLines(g,tz,from,to){
 // The page in Advanced: with the technical sentences.
 function technical(){var d=document; return !!(d.getElementById&&d.getElementById('dw-mode'))&&!d.documentElement.classList.contains('dw-simple')}
 // Who it was, or in Advanced the sentence about it; the API for other dashboards gives neither.
-function wakeText(w){return technical()?w.summary||'':w.who||(w.summary?'Cause unknown':'')}
+function wakeText(w){return technical()?w.summary||'':w.who||(w.summary?noCause(w.summary):'')}
+// In plain words, why there is no cause; from the sentences of summaryOf() in culprits.go.
+function noCause(s){
+  return /^just woke up/.test(s)?'Just woke up, the cause follows in a moment':'Cause unknown'+(/^tracing was paused/.test(s)?' (recording was paused)':/^imported/.test(s)?' (older record)':/^not captured/.test(s)?' (not recorded)':'');
+}
 function tickLines(w,tz){var p=parts(w.t,tz), s=wakeText(w);return ['Wake-up',p.date+' '+p.time].concat(s?[clip(s,160)]:[])}
 
 // How busy the disk was at time t: 0..100, or -1 when that is not known.
@@ -473,6 +477,6 @@ function attach(root,tl,tz,opts){
   if(typeof window.addEventListener==='function') window.addEventListener('blur',hideTip);
 }
 
-window.SpinupTimeline={shade:shade,esc:esc,about:about,count:count,names:names,stateHtml:stateHtml,call:call,span:span,when:when,at:atLocal,awakeShare:awakeShare,nameCol:nameCol,WD:WD,fmt:fmt,parts:parts,tzOff:tzOff,dayStart:dayStart,rangeText:rangeText,segLines:segLines,tickLines:tickLines,
+window.SpinupTimeline={noCause:noCause,shade:shade,esc:esc,about:about,count:count,names:names,stateHtml:stateHtml,call:call,span:span,when:when,at:atLocal,awakeShare:awakeShare,nameCol:nameCol,WD:WD,fmt:fmt,parts:parts,tzOff:tzOff,dayStart:dayStart,rangeText:rangeText,segLines:segLines,tickLines:tickLines,
   busyMask:busyMask,hit:hit,hitLines:hitLines,holdLine:holdLine,close:closePanel,barHtml:barHtml,axisHtml:axisHtml,rowsHtml:rowsHtml,attach:attach};
 })();

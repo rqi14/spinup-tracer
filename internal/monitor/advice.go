@@ -381,7 +381,7 @@ func together(us []use, jobs []job, cron []cronJob, delay, off map[string]float6
 		}
 		parts = append(parts, fmt.Sprintf("%s first uses %s at about %s", jobLabel(to.key), list(to.disks), clock(to.at)))
 		a = &Advice{ID: "together:" + to.key + ":" + strings.Join(names, ","), Kind: "together", Saves: saves, Days: days, score: saves, keys: keys, disks: disks,
-			Text: fmt.Sprintf("%s. Had all begun at about %s, there would have been about %d fewer wake-ups in the last %s.", list(parts), clock(to.at), base-n, count(days, "day")),
+			Text: fmt.Sprintf("%s. Starting them together at about %s would have saved about %d wake-ups in the last %s.", list(parts), clock(to.at), base-n, count(days, "day")),
 			How:  fmt.Sprintf("Change the time of %s to that of %s, where it is set.", list(names), jobLabel(to.key)),
 			Lose: "They then run at the same time. Check first that none needs another to be finished, and that none stops another, as a backup that stops containers does."}
 	}

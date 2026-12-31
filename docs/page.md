@@ -15,11 +15,11 @@ Both show the same records. Nothing is recorded differently.
 
 ## Reading an entry
 
-Click an entry in **Top causes** or **Recent wake-ups** to open it. In **Simple** it begins with plain words: what the program does, for example "Program: tar (packs files into one archive, or unpacks them)". If it is known what the program was doing and which setting changes that, **What you can do** names the setting. Otherwise there is no advice, because a guess would only mislead. The exact commands, and what started them, are under **Technical details**. In **Advanced** it is the other way round: these are shown at once, and the explanation is folded under **In plain words**. You do not need those to find the cause, but they help if you ask somebody.
+Click an entry in **Top causes** or **Recent wake-ups** to open it. In **Simple** it begins with plain words: what the program does, for example "Program: tar (packs files into one archive, or unpacks them)". If it is known what the program was doing and which setting changes that, **What you can do** names the setting. Otherwise there is no advice, because a guess would only mislead. The one exception: if files of containers or virtual machines are on a hard disk, it says how to move them. The exact commands, and what started them, are under **Technical details**. In **Advanced** it is the other way round: these are shown at once, and the explanation is folded under **In plain words**. You do not need those to find the cause, but they help if you ask somebody.
 
 **Common applications** get an answer of their own: Plex, Jellyfin, Emby, Sonarr, Radarr, Lidarr, Bazarr, Prowlarr, Immich, Nextcloud, qBittorrent, Transmission, Deluge, SABnzbd, NZBGet, Syncthing, Tdarr, Unmanic, Duplicati, Frigate, Navidrome, Audiobookshelf, Komga, Kavita, PhotoPrism, Paperless-ngx, Scrutiny, Home Assistant, Netdata, LazyLibrarian, Calibre-Web, File Browser, Resilio Sync, Tvheadend, JDownloader, Medusa, MeTube, HandBrake, Stash and Readarr. For these the page tells apart, as far as the recorded command shows it, whether somebody was watching or the application was scanning, making preview pictures or checking files. Where a setting changes just that, it names the setting and what you lose by it. If the record does not show which it was, it says so and gives no advice. Some do everything in one process, for example qBittorrent, Syncthing and Komga: there the record cannot show more.
 
-**When an application does its scheduled work** is not shown at first, because Spinup Tracer does not look into other programs. If you set **Read the schedules of your apps** to Yes in the settings, it reads them for Plex, Jellyfin, Sonarr, Radarr, Lidarr and Bazarr. The page then says what is set, for example "Scan Media Library (daily at 03:15)", and for a wake-up which task was running at that moment. No key or password is needed. See [Settings](#settings).
+**When an application does its scheduled work** is not shown at first, because Spinup Tracer does not look into other programs. If you set **Read the schedules of your apps** to Yes in the settings, it reads them for Plex, Jellyfin, Sonarr, Radarr, Lidarr and Bazarr. The page then says what runs by itself, for example "Scan Media Library" (daily at 03:15), and for a wake-up which task ran at about that time. For Plex and Bazarr only what is set can be read, not when a task really ran. Times are those of the server. No key or password is needed. See [Settings](#settings).
 
 Two examples, both made up:
 
@@ -56,6 +56,8 @@ A name always says first what it is, then which one. Advanced also shows the pro
 | **Unraid web interface** | Something a page of Unraid did while it was open. |
 | **Unraid user shares** | The part of Unraid behind /mnt/user. It is named when the program that asked for a file was not seen. |
 | **Program** … | A program that runs on the server itself, outside of a container. |
+| **Program that has ended** | It was over before its name could be read. |
+| … **, probably** | A guess: it ran just before the disk started, but was not seen using it. |
 | **Commands of an unknown script** | Simple steps such as copying, moving or deleting files. The script behind them is not known. |
 | **The system itself** | Unraid looked something up or saved data, and no program was seen behind it. |
 | **Cause unknown** | It could not be seen what woke the disk. |
@@ -103,7 +105,7 @@ What kept your disks awake in the last 24 hours, 3, 7 or 30 days, the most hours
 - **small columns** for the hours of the day at which it woke disks
 - **"used about every 20 minutes"** if it comes back at a regular interval. After a restart of the plugin it takes a few visits until this shows again.
 
-The hours are the time a disk stayed awake because of it, not the time it was reading or writing. Each use counts with the spin-down delay after it. Two programs can keep a disk awake at the same time, so an opened entry also says how much more the disks could have slept without it, if that is a noticeable part. A disk that you set to never spin down is not counted.
+The hours are the time a disk stayed awake because of it, not the time it was reading or writing. Each use counts with the spin-down delay after it. Two programs can keep a disk awake at the same time, so the hours of the entries overlap and do not add up to the total. An opened entry says how much more the disks could have slept without it, if that is a noticeable part. A disk that you set to never spin down is not counted.
 
 "≥" means that part of the time is from before the plugin recorded this, so it is a minimum.
 
@@ -155,7 +157,7 @@ If a list is empty, it says since when the plugin has been recording and that no
 - Folders under `/mnt/user` and on array disks are refused, so that the plugin never wakes those disks.
 - If there is no SSD pool, or your `appdata` share is on a hard disk pool, the history is kept in memory only. **It is then lost when the plugin restarts**: at an update, when the array stops, and when you change the data directory or the settings of the API.
 - If you choose a folder on a hard disk pool yourself, starting and stopping the plugin can wake that pool.
-- The schedules are read from the settings of these apps in their appdata folders, only if the folder is on an SSD pool, and only shortly after a container has used a disk. Only the names and times of the tasks are kept. Nothing is changed. For Plex and Bazarr only what is set can be read, not when a task really ran.
+- The schedules are read from the settings of these apps in their appdata folders, only if the folder is on an SSD pool, and only shortly after a container has used a disk. Only the names and times of the tasks are kept. Nothing is changed.
 - Only root can read the history file. It can contain commands with private data. Known kinds of passwords are replaced by `***`, others are not.
 
 **Dashboard tile**

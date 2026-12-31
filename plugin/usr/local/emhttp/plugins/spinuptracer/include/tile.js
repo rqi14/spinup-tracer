@@ -54,7 +54,7 @@ function html(st,tl,o){
       +'<span class="st-mut">'+(d.since?'since '+E(T.fmt(d.since,o.tz,st.now-d.since<86400)):'')+' \u00b7 '+T.count(wakes.filter(function(w){return w.t>=today}).length,'wake-up')+(tl.from>today?' in '+range(o.hours):' today')+'</span>'+slept+'</div>';
     if(show.last){
       var w=wakes[wakes.length-1], diff=dk.slept_s-dk.usual*dk.seen_s;
-      foot='<div class="st-foot"><div class="st-last st-mut" title="'+E(w?w.summary:'')+'">'+E(w?T.fmt(w.t,o.tz,o.hours<=24)+' '+(w.who||w.summary||'last wake-up'):'no wake-ups in the last '+range(o.hours))+'</div>'
+      foot='<div class="st-foot"><div class="st-last st-mut" title="'+E(w?w.who||T.noCause(w.summary||''):'')+'">'+E(w?T.fmt(w.t,o.tz,o.hours<=24)+' '+(w.who||T.noCause(w.summary||'')):'no wake-ups in the last '+range(o.hours))+'</div>'
         +(slept&&dk.usual!=null?trend(diff,o.hours*75,span(Math.abs(diff))+' vs. usual',o.hours):'')+'</div>';
     }
     // Without the line above it, the name goes in front of the bar.

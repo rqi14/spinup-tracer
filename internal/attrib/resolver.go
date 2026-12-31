@@ -814,6 +814,7 @@ func (r *ProcResolver) Containers() (out []appconf.Container) {
 			continue
 		}
 		x := appconf.Container{Name: containerName(strings.TrimPrefix(c.Names[0], "/"), c.Image, c.Labels), Image: c.Image}
+		x.Zone = func() *time.Location { return r.zone(c) }
 		for _, m := range c.Mounts {
 			x.Mounts = append(x.Mounts, [2]string{m.Source, m.Destination})
 		}
@@ -822,20 +823,47 @@ func (r *ProcResolver) Containers() (out []appconf.Container) {
 	return out
 }
 
+// zone is the time zone of a container, nil when it is not known. Of what docker says, only TZ is looked at.
+func (r *ProcResolver) zone(c container) *time.Location {
+	var x struct{ Config struct{ Env []string } }
+	if json.Unmarshal(r.docker("/containers/"+c.ID+"/json"), &x) != nil {
+		return nil
+	}
+	for _, e := range x.Config.Env {
+		if tz, ok := strings.CutPrefix(e, "TZ="); ok && tz != "" {
+			l, err := time.LoadLocation(tz)
+			if err != nil {
+				return nil
+			}
+			return l
+		}
+	}
+	for _, m := range c.Mounts {
+		if m.Destination == "/etc/localtime" || m.Destination == "/etc/timezone" {
+			return time.Local
+		}
+	}
+	return time.UTC
+}
+
 func (r *ProcResolver) containers() (list []container) {
+	if json.Unmarshal(r.docker("/containers/json?all=1"), &list) != nil {
+		return nil
+	}
+	return list
+}
+
+func (r *ProcResolver) docker(path string) []byte {
 	c, err := net.DialTimeout("unix", r.sock, 2*time.Second)
 	if err != nil {
 		return nil
 	}
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(2 * time.Second))
-	io.WriteString(c, "GET /containers/json?all=1 HTTP/1.0\r\n\r\n")
+	io.WriteString(c, "GET "+path+" HTTP/1.0\r\n\r\n")
 	raw, _ := io.ReadAll(c)
 	_, body, _ := strings.Cut(string(raw), "\r\n\r\n")
-	if json.Unmarshal([]byte(body), &list) != nil {
-		return nil
-	}
-	return list
+	return []byte(body)
 }
 
 // Unnamed begins the name of a container that docker had to name itself. It is called by its image: the random name is

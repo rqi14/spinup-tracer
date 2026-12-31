@@ -177,7 +177,7 @@ setTimeout(function(){document.documentElement.classList.remove('dw-wait')},2000
 <pre id="dw-report" class="dw-rep"></pre>
 </div>
 <div id="dw-fuse" class="dw-warn orange-text" hidden>
-Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoints). On this kernel only sleep/wake state and direct disk access are recorded.
+On this Unraid version, programs that use a disk through a user share cannot be named. That needs Unraid 7.1 or later.
 </div>
 
 <div id="dw-top" class="dw-up">
@@ -293,7 +293,7 @@ Where the history is stored. Empty = in appdata/spinuptracer on the SSD pool tha
 </select></dd>
 </dl>
 <blockquote class="inline_help">
-With Yes, the page can say when Plex, Jellyfin, Sonarr, Radarr, Lidarr and Bazarr do their scheduled work, and with all but Plex and Bazarr whether such a task was running when a disk woke up. For that, Spinup Tracer reads the settings of these apps in their appdata folders, only on an SSD pool. It keeps the names and times of their tasks, nothing else, and changes nothing. No key or password is needed.
+Shows when Plex, Jellyfin, Sonarr, Radarr, Lidarr and Bazarr do their scheduled work. Reads only the names and times of their tasks, from appdata on an SSD pool, and changes nothing. No key or password is needed.
 </blockquote>
 <p><b>Dashboard tile</b></p>
 <dl>
@@ -390,7 +390,6 @@ For when you are about to use the disks a lot yourself, such as checking or movi
 <script>
 (function(){
 var timer=null, busy=false;
-var ASK=<?=$st_read === 'enable' ? 'false' : 'true'?>;   // the schedules of the apps are not read
 var FIRST=<?=$st_first ? '[' . implode(',', $st_first) . ']' : 'null'?>;   // state, wakes, stats, culprits, timeline, pool
 var T=SpinupTimeline, W=SpinupWords, E=T.esc, call=T.call, root=document.documentElement, adv=!root.classList.contains('dw-simple');
 // Times are shown in the server's time zone, like the rest of the Unraid UI, not the browser's.
@@ -438,10 +437,10 @@ function rowClicks(id,attr,act){
 }
 // Each view folds what is meant for the other. Opened ones stay open when the lists are drawn again.
 var techs={};
-function fold(id,title,h){return h?'<details class="dw-tech" data-tech="'+E(id)+'"'+(techs[id]?' open':'')+'><summary>'+title+'</summary>'+h+'</details>':''}
-function tech(id,h){return adv?h:fold(id,'Technical details',h)}
+function fold(id,title,h,on){return h?'<details class="dw-tech" data-tech="'+E(id)+'"'+((id in techs?techs[id]:on)?' open':'')+'><summary>'+title+'</summary>'+h+'</details>':''}
+function tech(id,h,on){return adv?h:fold(id,'Technical details',h,on)}   // on: open, when there is nothing else to read
 function plainly(id,h){return adv?fold(id,'In plain words',h):h}
-document.addEventListener('toggle',function(ev){var id=ev.target.getAttribute&&ev.target.getAttribute('data-tech'); if(id) techs[id]=ev.target.open},true);
+document.addEventListener('toggle',function(ev){var id=ev.target.getAttribute&&ev.target.getAttribute('data-tech'); if(id&&ev.target.isConnected) techs[id]=ev.target.open},true);
 function mode(){document.querySelectorAll('#dw-mode button').forEach(function(b){b.setAttribute('aria-pressed',(b.getAttribute('data-mode')==='advanced')===adv)})}
 mode();
 document.getElementById('dw-mode').addEventListener('click',function(ev){
@@ -549,28 +548,33 @@ var NOIO=/^(no I\/O seen|nothing identified)/;   // how the daemon says that not
 function causeOfWake(x){
   var a=x.attribution||{}, k=(lastWakes.causes||{})[x.id]||'', i=k.indexOf(':'), cl=(a.clients||[]).concat(a.dirtiers||[]);
   var c=(lastCauses.culprits||[]).find(function(c){return causeKey(c)===k})||{type:k.slice(0,i),name:k.slice(i+1),remotes:cl.map(function(c){return c.remote}).filter(Boolean).slice(0,1),cmd:(cl[0]||{}).cmd};
-  var ctr=c.type==='container'?c.name:c.type==='image'?'image:'+c.name:'';   // of this wake-up, not what the program did last
-  return Object.assign({},c,{runs:(lastWakes.runs||{})[x.id],tasks:c.type==='container'&&(lastWakes.apps||{})[c.name],clock:T.fmt(x.t,ST_TZ).slice(-8,-3),noio:NOIO.test(a.summary),write:a.trigger?!!a.trigger.write||!!(a.dirtiers||[]).length:null,cmds:cl.filter(function(p){return !p.kernel&&(p.container||'')===ctr}).map(function(p){return p.cmd})});
+  var own=ofCause(a,c), apps=(c.apps||{})[x.disk]?{}:null; if(apps) apps[x.disk]=c.apps[x.disk];   // of this wake-up, not what the program did last
+  return Object.assign({},c,{apps:apps,parents:[].concat.apply([],own.map(function(p){return p.parents||[]})),runs:(lastWakes.runs||{})[x.id],tasks:c.type==='container'&&(lastWakes.apps||{})[c.name],clock:T.fmt(x.t,ST_TZ).slice(-8,-3),noio:NOIO.test(a.summary),write:a.trigger?!!a.trigger.write||!!(a.dirtiers||[]).length:null,cmds:own.map(function(p){return p.cmd})});
 }
-function programs(a){return (a.clients||[]).concat(a.dirtiers||[]).filter(function(c){return !c.kernel}).map(function(c){return c.proc||''})}
+// The clients of a wake-up that belong to the cause c: others can have used the disk at the same moment.
+function ofCause(a,c){
+  var ctr=c.type==='container'?c.name:c.type==='image'?'image:'+c.name:c.type==='vm'?null:'';
+  return (a.clients||[]).concat(a.dirtiers||[]).filter(function(p){return !p.kernel&&(ctr===null||(p.container||'')===ctr)});
+}
+function programs(a,c){return ofCause(a,c).map(function(p){return p.proc||''})}
 function who(x){
   var wid=x.id;
   if(x.paused||!x.attribution) return mut(E(x.shown.summary));
   var a=x.attribution||{}, cl=a.clients||[], h='';
   // Simple: the name and plain words. Advanced: the technical sentence and the details of each process.
-  var nm=x.shown.who||(noCause(x)?'Cause unknown':''), plain=x.pending?'':W.html(causeOfWake(x),programs(a)), short=!adv&&nm&&!x.pending;   // the technical sentence is then among the details
-  if(/^parity/.test(x.disk)&&(x.shown.files||[]).some(function(f){return f.text.indexOf('/mnt/')===0})) plain+='<div class="dw-plain">Parity wakes too whenever something is written to an array disk.</div>';
-  var head=(x.shown.summary?adv||!nm?'<b>'+E(x.shown.summary)+'</b>':'<b>'+E(nm)+'</b>'+(short?'':'<br>'+E(x.shown.summary)):'')+(plainly('p'+wid,plain)||(x.shown.summary?'<br>':'')), said=short?E(x.shown.summary)+'<br>':'';
+  var nm=x.shown.who||(noCause(x)?'Cause unknown':''), cs=causeOfWake(x), plain=x.pending?'':W.html(cs,programs(a,cs)), short=!adv&&nm&&!x.pending;   // the technical sentence is then among the details
+  if(/^parity/.test(x.disk)&&(x.shown.files||[]).some(function(f){return f.text.indexOf('/mnt/')===0})) plain+='<div class="dw-plain">Parity wakes with every write to the array.</div>';
+  var none=!plain, head=(x.shown.summary?adv||!nm?'<b>'+E(x.shown.summary)+'</b>':'<b>'+E(nm)+'</b>'+(short?'':'<br>'+E(x.shown.summary)):'')+(plainly('p'+wid,plain)||(x.shown.summary?'<br>':'')), said=short?E(x.shown.summary)+'<br>':'';
   if(cl.length){
     var list=function(l){return l.slice(0,3).map(function(c){return clientHtml(c,wid)}).join('<br>')+(l.length>3?'<br>'+mut('+'+(l.length-3)+' more'):'')};
     var first=cl[0], dirt=a.dirtiers||[];
     h=((first.kernel||first.via==='kernel')&&dirt.length?list(dirt)+'<br>'+mut('the system then saved it to the disk:')+'<br>':'')+list(cl);
-    return head+tech('w'+wid,said+h);
+    return head+tech('w'+wid,said+h,none);
   }
   if(!head) return mut(E(x.shown.summary));
   if(!(a.dirtiers||[]).length&&(a.execs||[]).length)
     h=a.execs.slice(0,6).map(function(e){return mut(E(e.exe)+ctrTag(e.container)+(e.parents&&e.parents.length?' \u2190 '+chain(e.parents,wid):'')+(e.background?' (also runs regularly)':''))}).join('<br>');
-  return head+tech('w'+wid,said+h);
+  return head+tech('w'+wid,said+h,none);
 }
 function fileHtml(f){return '<span class="dw-path">'+E(f.text)+'</span>'+(f.tag?tag(f.tag):'')}
 function files(x){
@@ -599,7 +603,7 @@ function arrowOf(open){return '<span class="dw-arrow'+(open?' dw-down':'')+'"><i
 function progs(x){return (x.programs||[]).length?' '+mut(E(x.programs.join(', '))):''}   // what ran, after the title
 function noCause(x){return !x.shown.who&&x.attribution&&!x.paused&&!x.pending}
 function bare(x){return !x.pending&&(x.paused||!x.attribution)}   // nothing more is known: nothing to open
-function bareText(x){return 'Cause unknown ('+(x.paused?'recording was paused':x.legacy?'older record':'not recorded')+')'}
+function bareText(x){return T.noCause(x.shown.summary)}
 function brief(x){return !adv&&bare(x)?mut(bareText(x)):!adv&&noCause(x)?mut('Cause unknown'):!adv&&x.shown.who?E(x.shown.who):x.attribution&&!x.paused?E(x.shown.summary):mut(E(x.shown.summary))}
 function wakeRow(x){
   var a=x.attribution||{}, b=a.block_kb, shut=!adv&&bare(x), open=!shut&&(allRows()||expanded[x.id]===true), f=open?[]:x.shown.files||[], more=f.length-1, name=more<0?'':f[0].text, none=x.legacy||x.paused||x.pending?'':mut('not recorded');
@@ -647,9 +651,9 @@ function procHtml(name,ctr,cmd,parents){
 function hours(h){return h>=10?Math.round(h)+' h':h>=1?h.toFixed(1)+' h':Math.round(h*60)+' min'}
 function causeDetail(x){
   var w=x.count&&wakeCache[x.example.id+' '+x.last], a=w&&w.attribution||{}, k=causeKey(x);
-  var alone=x.type!=='system'&&!x.estimated, out=W.html(Object.assign({noio:NOIO.test(a.summary),tasks:x.type==='container'&&(lastWakes.apps||{})[x.name],ask:ASK&&x.type==='container'},x),programs(a));
-  out=plainly('q'+k,out);
-  if(alone&&x.type!=='unknown'&&x.alone_h>=.1*x.awake_h) out+='<div>Without it, the disks could have slept up to '+hours(x.alone_h)+' more.</div>';
+  var alone=x.type!=='system'&&!x.estimated, out=W.html(Object.assign({noio:NOIO.test(a.summary),tasks:x.type==='container'&&(lastWakes.apps||{})[x.name]},x),programs(a,x));
+  var none=!out; out=plainly('q'+k,out);
+  if(alone&&x.type!=='unknown'&&x.alone_h>=.1*x.awake_h) out='<div>Without it, the disks could have slept up to '+hours(x.alone_h)+' more.</div>'+out;
   if(w&&!w.error) out+=!adv?'':'<div>Latest wake-up: '+F(w.t)+', '+E(w.disk)+'. '+E(w.shown.summary)+'</div>'; else if(x.count) out+='<div>'+(w?'<span class="red-text">'+E(w.error)+'</span>':mut('loading...'))+'</div>';
   var h=T.about(x,true), parts=x.parts||[];
   if(parts.length>1) h+=mut('It woke disks in these ways:')+parts.slice(0,8).map(function(p){return '<br>'+E(p.count)+'&times; <span class="dw-path">'+E(p.who)+'</span>'+kindTag(p.kind)}).join('')
@@ -660,7 +664,7 @@ function causeDetail(x){
         :(a.execs||[]).slice(0,10).map(function(e){return procHtml(e.exe,e.container,'',e.parents)}).join('')||mut('No program was recorded for this wake-up.'))
       +(f.length?mut('files:')+f.slice(0,20).map(function(i){return '<br>'+fileHtml(i)}).join(''):'')+'</div>';
   }
-  return out+tech('c'+k,h);
+  return out+tech('c'+k,h,none);
 }
 function loadCause(x){
   var id=x.example.id, k=id+' '+x.last, w=wakeCache[k]; if(!id||w&&!w.error&&!w.pending) return;   // numbers start again when the history was only in memory
@@ -684,7 +688,7 @@ function causesHtml(c){
   var aw=c.awake_h||{}, since=c.recorded_from>Date.now()/1000-c.days*86400, period=c.days===1?'24 hours':E(c.days)+' days', byHours=function(o){return function(a,b){return (o[b]||0)-(o[a]||0)}};
   document.getElementById('dw-causes-note').innerHTML='Awake in the last '+period+': '+few(T.names(aw).sort(byHours(aw)).map(function(d){return E(d)+' '+hours(aw[d])}),6)
     +'.'+(c.never?' '+E(c.never.join(', '))+(c.never.length>1?' are':' is')+' set to never spin down, so no program keeps '+(c.never.length>1?'them':'it')+' awake: not counted.':'')+(since&&(c.culprits||[]).some(function(x){return x.estimated})?' &ge; means at least: full records begin '+F(c.recorded_from)+'.':'')
-    +((c.culprits||[]).some(function(x){return T.names(x.awake_per_disk||{}).length>1})?' Below, the disks of each cause are added up.':'');
+    +((c.culprits||[]).length>1?' Causes overlap: the same hour can count for several.':'')+((c.culprits||[]).some(function(x){return T.names(x.awake_per_disk||{}).length>1})?' Hours of different disks are added up.':'');
   var list=(c.culprits||[]).slice(0,10), most=Math.max.apply(null,[1e-9].concat(list.map(function(x){return x.awake_h})));
   var same=function(x){return list.filter(function(y){return y.who===x.who}).length>1};   // then the programs tell one from the other
   var rows=list.map(function(x){
@@ -866,8 +870,8 @@ function render(s,w,t,c,tl){
   if(adv||!s.trace_ok||s.paused||s.lost_events>0||s.isolation||s.api_error||s.history_error) h+='<div class="dw-card"><b>Tracing</b><br><span class="'+(s.trace_ok?'stl-asleep':'red-text')+'">'+(s.trace_ok?'working':'not working')+'</span>'+(s.paused?' '+mut('(paused)'):'')+'<div class="dw-adv">'
     +mut('lag '+E(lag==null?'?':Number(lag).toFixed(1))+' s, '+E(s.events_per_s==null?'?':Number(s.events_per_s).toFixed(1))+' events/s')+'<br>'
     +mut('CPU '+(s.cpu_pct==null?'?':Number(s.cpu_pct).toFixed(1)+'% (60 s)')+', memory '+(s.rss_kb>0?Math.round(s.rss_kb/1024)+' MB':'?'))+(s.lost_events>0?'':'<br>'+mut('0 events lost'))+'</div>'
-    +(s.lost_events>0?(adv?'':'<br>')+'<span class="orange-text" title="The kernel buffer dropped events; attribution may be incomplete.">'+E(s.lost_events)+' events lost'+(s.lost_at?', last '+F(s.lost_at):'')+'</span>':'')
-    +(s.isolation?'<br><span class="orange-text" title="'+E(s.isolation)+'">Less protected than intended: not all rights could be given up on this server. Please report this.</span>':'')
+    +(s.lost_events>0?(adv?'':'<br>')+'<span class="orange-text" title="Some activity was missed, so a cause can be incomplete.">'+E(s.lost_events)+' events lost'+(s.lost_at?', last '+F(s.lost_at):'')+'</span>':'')
+    +(s.isolation?'<br><span class="orange-text"'+(adv?' title="'+E(s.isolation)+'"':'')+'>Less protected than intended: not all rights could be given up on this server. Please report this.</span>':'')
     +(s.api_error?'<br><span class="orange-text">The API for other dashboards is off: '+E(s.api_error)+'</span>':'')
     +(s.history_error?'<br><span class="orange-text">The history is not saved: '+E(s.history_error)+'</span>':'')+'</div>';
   d.getElementById('dw-cards').innerHTML=h;

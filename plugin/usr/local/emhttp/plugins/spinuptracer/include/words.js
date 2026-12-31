@@ -5,12 +5,12 @@
 var T=window.SpinupTimeline, E=T.esc, APPS=window.SpinupApps||[], RX={};
 // What a program does, to follow its name: "tar (packs files into one archive)".
 var DOES={
- cat:'reads a file',cp:'copies files',mv:'moves or renames files',rm:'deletes files',mkdir:'creates folders',rmdir:'removes empty folders',touch:'creates a file or changes its date',
+ cat:'reads a file, or writes one',cp:'copies files',mv:'moves or renames files',rm:'deletes files',mkdir:'creates folders',rmdir:'removes empty folders',touch:'creates a file or changes its date',
  chown:'changes who owns a file',chmod:'changes who may use a file',ln:'creates shortcuts to files',stat:'asks for the size and date of a file',ls:'lists what is in a folder',du:'adds up the sizes of all files in a folder',df:'asks how full the disks are',
  find:'goes through folders and looks for files',grep:'searches for text in files',updatedb:'makes a list of all files, for searching',head:'reads the beginning of a file',tail:'reads the end of a file',wc:'counts the lines of a file',sed:'changes text in files',awk:'works on text in files',dd:'copies data',sync:'writes unsaved data to the disks',
  tar:'packs files into one archive, or unpacks them',zip:'packs files',unzip:'unpacks files',gzip:'packs a file',zstd:'packs or unpacks a file',xz:'packs or unpacks a file','7z':'packs or unpacks files',unrar:'unpacks files',
  rsync:'copies files that are new or changed',rclone:'copies files to or from cloud storage',restic:'makes backups',borg:'makes backups',duplicati:'makes backups',scp:'copies files from or to another computer','sftp-server':'gives files to another computer over ssh',curl:'downloads or uploads',wget:'downloads',
- md5sum:'reads whole files to check that they are intact',sha1sum:'reads whole files to check that they are intact',sha256sum:'reads whole files to check that they are intact',b2sum:'reads whole files to check that they are intact',b3sum:'reads whole files to check that they are intact',
+ md5sum:'reads whole files to calculate a checksum',sha1sum:'reads whole files to calculate a checksum',sha256sum:'reads whole files to calculate a checksum',b2sum:'reads whole files to calculate a checksum',b3sum:'reads whole files to calculate a checksum',
  ffmpeg:'converts or plays video and sound',ffprobe:'reads the details of a video',HandBrakeCLI:'converts video',mkvmerge:'puts video files together',exiftool:'reads the details of photos',
  smartctl:'asks a disk for its health and temperature',hdparm:'asks a disk for its state or changes its settings',sdspin:'asks a disk whether it is spinning, or starts and stops it',btrfs:'checks or manages a btrfs disk',xfs_repair:'checks an XFS file system',
  smbd:'gives files to other computers over the network (SMB, used by Windows and Mac)',nfsd:'gives files to other computers over the network (NFS)',shfs:'handles the user shares of Unraid',mover:'moves files between the pools and the array, as set in the shares',move:'moves files between the pools and the array',
@@ -65,7 +65,7 @@ function clock(h){return ('0'+h).slice(-2)+':00'}
 // When a task of an app is set to run, see internal/appconf; '' = not known.
 function setText(t){
   var n=t.every, u=n%1440?n%60?'minute':(n/=60,'hour'):(n/=1440,'day');
-  return t.at?(t.days===7?'weekly':'daily')+(t.to?' between '+t.at+' and '+t.to:' at '+t.at):t.every?'every '+(n===1?u:n+' '+u+'s'):/^DiskIndex/.test(t.name)?'never by itself':'';
+  return t.at?(t.days===7?'weekly':'daily')+(t.to?' between '+t.at+' and '+t.to:' at '+t.at):t.every?'every '+(n===1?u:n+' '+u+'s'):'';
 }
 // The tasks of the app that can use its media: [{name: as the app calls it, set: when, sched, at, to}].
 function tasksOf(app,l){
@@ -74,40 +74,48 @@ function tasksOf(app,l){
 }
 // x = an entry of Top causes, or as much of one as is known: {type, name, count, apps, cmd}; for a single wake-up, cmds = the
 // command lines seen then. For those who allow reading the schedules: tasks = those of the app, runs = those at work at that
-// moment, clock = its time of day; ask = not allowed. progs = names of the programs seen. Only what the title does not say
+// moment, clock = its time of day. progs = names of the programs seen. Only what the title does not say
 // already. Returns {what: [sentences], todo: [sentences]}.
 function explain(x,progs){
-  var what=[], todo=[], t=x.type, n=x.name||'', apps=x.apps||{}, on=T.names(apps), share=t==='program'&&/^(smbd|nfsd)$/.test(n), mover=[x.cmd,x.by].concat(x.cmds||[]).some(function(c){return /(^|\s)\/usr\/local\/s?bin\/mover?(\s|$)/.test(c||'')})   // Unraid's own, not a script of that name
-    &&t!=='container';
+  var what=[], todo=[], t=x.type, n=x.name||'', apps=x.apps||{}, on=T.names(apps), share=t==='program'&&/^(smbd|nfsd)$/.test(n);
+  // Unraid's own mover, not a script of that name.
+  var mover=t!=='container'&&(x.cmds?x.cmds.concat(x.parents||[]):[x.cmd,x.by]).some(function(c){return /(^|\s)\/usr\/local\/s?bin\/mover?(\s|$)/.test(c||'')});
   var basic=n==='basic commands', keyed=/^(ssh|cron|at|web|terminal|program)$/.test(t)&&!basic?n.split(', '):[], other=(progs||[]).concat(x.cmds?[]:[base(x.cmd)]).filter(function(p){return keyed.indexOf(p)<0});
   var cmds=(x.cmds||[x.cmd]).filter(Boolean), app=appOf(t,n,cmds), is=app&&doing(app,cmds,progs||[]);
   what.push(...({vm:['Which program inside the virtual machine used the disk cannot be seen.'],
-    web:keyed.concat(other).indexOf('emhttpd')>=0?['The web interface of Unraid did this.']:['The web interface of Unraid did this, usually because one of its pages was open.'],system:['Unraid did its own work on the disk, or saved data for a program that was not seen.'],unknown:[x.noio&&x.cmds?'The disk started although nothing was read or written. What started it could not be seen.':'It could not be seen which program this was.']}[t]||[]));
-  if(share) what.push('A computer on your network opened a folder or a file on this server.');
-  if(app) what=(is.known.length?is.known.slice(0,3):is.unclear.slice(0,1)).map(function(i){return i.say}), what.length&&!x.cmds&&what.unshift('Last seen:');   // Top causes: one entry stands for many uses
+    web:keyed.concat(other).indexOf('emhttpd')>=0?[]:['Usually because one of its pages was open.'],system:['Unraid did its own work on the disk, or saved data for a program that was not seen.'],
+    unknown:x.noio&&x.cmds?['The disk started although nothing was read or written.']:[]}[t]||[]));
+  if(app) what=(is.known.length?is.known.slice(0,3):is.unclear.slice(0,1)).map(function(i){return i.say}), what.length&&!x.cmds&&(what[0]='Last seen: '+what[0].replace(/^In the/,'in the'));   // Top causes: one entry stands for many uses
   // One entry of Top causes stands for many uses: what was seen last is only an example.
-  if(basic&&!x.cmds) what.push('Small commands such as rm, mkdir, mv and cp are counted together here. The script or program behind them is not known.');
-  if(app&&!what.length) what.push('This is '+app.app+'. The record does not show what it was doing.');
-  if(!app&&t!=='vm'&&t!=='system'&&!share) (x.cmds?[does(keyed.concat(other))]:[does(keyed),does(other,basic?'Only the last one':'Last seen')]).forEach(function(s){if(s) what.push(s)});
+  if(basic&&!x.cmds) what.push('Many small commands, such as rm, mkdir, mv and cp, counted together. What started them is not known.');
+  if(app&&!what.length) what.push('This is '+app.app+'. What it was doing is not known.');
+  if(!app&&!share&&!(basic&&!x.cmds)&&!/^(vm|system|unknown)$/.test(t)&&does(keyed.concat(other))) what.push(does(keyed.concat(other),x.cmds?'':'Programs seen'));
   if((t==='plugin'||t==='script')&&own(PLUGINS,n)) what=[PLUGINS[n]];
   if(x.cmds&&x.noio&&t!=='unknown') return {what:['This is a guess: it ran just before the disk started, but was not seen using it.'],todo:[]};
   if(app){
-    var now=tasksOf(app,x.runs), set=tasksOf(app,x.tasks), its=function(l){return l.map(function(k){return '"'+k.name+'"'+(k.set?' ('+k.set+')':'')}).join(', ')};
+    var now=tasksOf(app,x.runs), set=tasksOf(app,x.tasks), by={}, q=function(l){return l.map(function(k){return '"'+k.name+'"'}).join(', ')};
     if(x.cmds){
-      var win=x.clock&&set.filter(function(k){return k.to&&(k.at<=k.to?k.at<=x.clock&&x.clock<k.to:x.clock>=k.at||x.clock<k.to)});
-      var run=now.length?'At that time '+app.app+' was running '+(now.length>1?'these tasks: ':now[0].sched?'by its schedule: ':'its task ')+its(now)+'.':win&&win.length?'This was within the time set in '+app.app+' for '+its(win)+'.':'';
-      if(run&&!is.known.some(function(i){return i.play})) what=(is.known.length?what:now.length?[]:what).concat(run);
-    }else if((set=set.filter(function(k){return k.set})).length) what.push('Set in '+app.app+': '+its(set)+'.');
-    else if(x.ask&&app.tasks&&is.unclear.length) what.push('If you allow it in the settings below, Spinup Tracer also reads when '+app.app+' does its scheduled work.');
+      // It may only have been at the same time, so this never replaces what the command says.
+      var win=set.filter(function(k){return x.clock&&k.to&&(k.at<=k.to?k.at<=x.clock&&x.clock<k.to:x.clock>=k.at||x.clock<k.to)});
+      if(!is.known.some(function(i){return i.play})){
+        if(now.length) what.push('Around that time '+app.app+' ran '+(now.length>1?'its tasks ':'its task ')+now.map(function(k){return '"'+k.name+'"'+(k.sched?', started by its schedule'+(k.set?' ('+k.set+')':''):'')}).join(', ')+'.'+(is.known.length?'':' That may be the reason.'));
+        else if(win.length) what.push('It was within the time that is set for '+q(win)+' ('+win[0].set+').');
+      }
+    }else{
+      set.forEach(function(k){if(k.set) (by[k.set]=by[k.set]||[]).push(k)});
+      if(T.names(by).length) what.push(app.app+' runs by itself: '+T.names(by).map(function(s){return q(by[s])+' ('+s+')'}).join('; ')+'.'+(app.part?' '+app.part:''));
+    }
   }
   if(!x.cmds&&x.noio&&t!=='unknown') what.push('Its latest wake-up is a guess: it ran just before the disk started, but was not seen using it.');
-  if(!what.length&&x.write!=null) what.push(x.write?'It wrote to the disk.':'It read from the disk.');
   // Advice only where it is known what it was and which setting changes it. A guess helps nobody.
   if(on.length&&(t==='container'||t==='image'||t==='vm')){
-    todo.push((t==='vm'?'Files of virtual machines':'Files of containers')+' are on '+on.join(', ')+' (share '+apps[on[0]]+'). '+(t==='vm'?'A running system hardly ever leaves its disk alone, so this disk can hardly sleep while it runs. Shut the virtual machine down when you do not need it, or move that share to an SSD pool if there is room. On the Shares tab, choose the pool as its primary storage, the array as secondary storage and a mover action from the array to the pool. Then stop the VM manager in Settings and start the mover on the Main tab.':'Many containers use their files all the time, so this disk can hardly sleep. Move that share to an SSD pool if there is room. On the Shares tab, choose the pool as its primary storage, the array as secondary storage and a mover action from the array to the pool. Then stop Docker in Settings and start the mover on the Main tab.'));
-  }else if(app){
+    var vm=t==='vm', many=on.length>1;
+    todo.push((vm?'Files of virtual machines':'Files of containers')+' are on '+on.map(function(k){return k+' (share '+apps[k]+')'}).join(', ')+'. '+(vm?'A running system hardly ever leaves its disk alone. Shut the virtual machine down when you do not need it, or move '+(many?'these shares':'that share')+' to an SSD pool if there is room.':'They can keep '+(many?'these disks':'this disk')+' awake. Move '+(many?'these shares':'that share')+' to an SSD pool if there is room.')
+      +' On the Shares tab, choose the pool as primary storage, the array as secondary storage and a mover action from the array to the pool. Then stop '+(vm?'the VM manager':'Docker')+' in Settings, start the mover on the Main tab, and start '+(vm?'the VM manager':'Docker')+' again when the mover has finished.');
+  }
+  if(app){
     is.known.map(function(i){return i.reads&&x.write?'':i.todo}).filter(Boolean).slice(0,2).forEach(function(s){todo.push(app.app+': '+s)});
-  }else if(mover) todo.push('This is normal. How often it runs is set in Settings > Scheduler.');
+  }else if(mover) todo.push('How often it runs is set in Settings > Scheduler.');
   return {what:what,todo:todo,app:app&&app.app};
 }
 function html(x,progs){
@@ -118,6 +126,6 @@ window.SpinupWords={explain:explain,html:html,does:does,every:every,mainHour:mai
   appOf:appOf,
   plainHtml:function(x){
     var cmds=[x.cmd,x.runs].filter(Boolean), a=appOf(x.type,String(x.who||'').replace(/^(Unnamed c|C)ontainer |^Program |^Plugin /,''),cmds), i=a&&doing(a,cmds,[]);
-    if(i&&i.known.concat(i.unclear)[0]) return '<div class="stl-note">'+E(i.known.concat(i.unclear)[0].say)+'</div>';
-    var d=does([base(x.runs),base(x.cmd)]); return d?'<div class="stl-note">'+E(d)+'</div>':''}};
+    if(i&&i.known.concat(i.unclear)[0]) return '<div class="stl-note">Last seen: '+E(i.known.concat(i.unclear)[0].say.replace(/^In the/,'in the'))+'</div>';
+    var d=does([base(x.runs),base(x.cmd)],'Last seen'); return d?'<div class="stl-note">'+E(d)+'</div>':''}};
 })();

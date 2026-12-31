@@ -36,7 +36,8 @@ type Task struct {
 // Container is what docker says about one.
 type Container struct {
 	Name, Image string
-	Mounts      [][2]string // on the server, in the container
+	Mounts      [][2]string           // on the server, in the container
+	Zone        func() *time.Location // of its clock, nil = not known; asked only for the apps below
 }
 
 const (
@@ -80,13 +81,45 @@ func Read(list []Container, pools []string) map[string][]Task {
 					continue
 				}
 				if t := readDir(onPool(m[0], pools), pools, r.read); len(t) > 0 {
-					out[c.Name] = t[:min(len(t), maxTasks)]
+					t = t[:min(len(t), maxTasks)]
+					ourTime(t, c.Zone(), time.Now())
+					out[c.Name] = t
 				}
 			}
 			break
 		}
 	}
 	return out
+}
+
+// ourTime turns the times of day, which an app means by its own clock, into those of the server. It also notes which runs
+// began at the time that is set: some apps do not say what started them.
+func ourTime(tasks []Task, zone *time.Location, now time.Time) {
+	for i := range tasks {
+		t := &tasks[i]
+		if t.At == "" {
+			continue
+		}
+		if zone == nil {
+			t.At, t.To, t.Days = "", "", 0
+			continue
+		}
+		_, theirs := now.In(zone).Zone()
+		_, ours := now.Zone()
+		shift := func(s string) string {
+			c, err := time.Parse("15:04", s)
+			if err != nil {
+				return ""
+			}
+			return c.Add(time.Duration(ours-theirs) * time.Second).Format("15:04")
+		}
+		t.At, t.To = shift(t.At), shift(t.To)
+		if at, err := time.Parse("15:04", t.At); err == nil && t.Start > 0 && t.To == "" {
+			run := time.Unix(int64(t.Start), 0).In(now.Location())
+			late := (run.Hour()*60 + run.Minute() - at.Hour()*60 - at.Minute() + 1440) % 1440
+			t.Sched = t.Sched || late < 5
+		}
+	}
 }
 
 func readDir(dir string, pools []string, read reader) []Task {
@@ -277,6 +310,9 @@ func bazarr(dir *os.Root, _ string) (out []Task) {
 		}
 	}
 	for _, s := range []string{"sonarr", "radarr"} {
+		if !strings.EqualFold(kv["general.use_"+s], "true") {
+			continue
+		}
 		h, err := strconv.Atoi(kv[s+".full_update_hour"])
 		days := map[string]int{"Daily": 1, "Weekly": 7}[kv[s+".full_update"]]
 		if at := clock(h * 60); err == nil && days > 0 && at != "" {

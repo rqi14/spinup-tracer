@@ -896,7 +896,7 @@ var scnFind = []scnCase{
 			}
 		}
 	}},
-	{name: "two jobs one after the other", days: 11, first: "together", text: "Had all begun at about", build: func(s *scnServer) {
+	{name: "two jobs one after the other", days: 11, first: "together", text: "Starting them together at about", build: func(s *scnServer) {
 		s.job(s.container("media"), 3.1, 5, scnDo{disks: []string{"disk1", "disk2"}, kb: 20000})
 		s.job(s.container("photos"), 4.5, 5, scnDo{disks: []string{"disk1"}, kb: 20000})
 		s.films(s.smbd(), .5, "disk1")
