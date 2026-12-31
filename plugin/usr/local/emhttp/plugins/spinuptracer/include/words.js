@@ -1,7 +1,6 @@
 /* Plain words for somebody who does not know Linux: what a cause is, and what one can do about it. There are too many
- * programs and set-ups to have an answer for each, so this goes by what was seen: who (a container, a VM, a script, another
- * computer...), when (at an interval, at one time of the day, at no fixed time) and whether it was its own files. What is
- * not known is said to be not known. Needs timeline.js; text from the API is only ever inserted with esc(). */
+ * programs and set-ups to have an answer for each: this says what was seen, and gives advice only where it is known what
+ * the program was doing and which setting changes that. Needs timeline.js; text from the API is only ever inserted with esc(). */
 (function(){
 var T=window.SpinupTimeline, E=T.esc, APPS=window.SpinupApps||[], RX={};
 // What a program does, to follow its name: "tar packs files into one archive".
@@ -56,43 +55,29 @@ function explain(x,progs){
   var cmds=(x.cmds&&x.cmds.length?x.cmds:[x.cmd]).filter(Boolean), app=appOf(t,n,cmds), is=app&&doing(app,cmds,progs||[]);
   what.push(...({container:['A Docker container.'],image:['A Docker container that was started without a name.'],vm:['A virtual machine. It can be seen that it used the disk, but not which program inside it did.'],plugin:['A plugin of Unraid.'],
     script:['A script: a list of commands, for example from User Scripts.'],cron:['A job that the server starts at set times.'],at:['A job that was set to run once at a certain time.'],ssh:['Commands that another computer sent to this server'+(from?' ('+from+')':'')+' over ssh.'],
-    web:['Something the web interface of Unraid did, mostly because one of its pages was open.'],terminal:['Commands that were typed in a terminal.'],system:['The system itself: it looked after a file system, or saved data that a program had left in memory. That program was not seen.'],unknown:['It could not be seen which program this was.']}[t]||[]));
+    web:['Something the web interface of Unraid did, mostly because one of its pages was open.'],terminal:['Commands that were typed in a terminal.'],system:['The system itself: it looked after a file system, or saved data that a program had left in memory. That program was not seen.'],unknown:[x.noio?'The disk started although nothing was read or written. What started it could not be seen.':'It could not be seen which program this was.']}[t]||[]));
   if(share) what.push((from?'A computer on your network ('+from+')':'A computer on your network')+' opened a folder or a file on this server.');
-  if(app) what=(is.known.length?is.known.slice(0,3):is.unclear.slice(0,1)).map(function(i){return i.say});
+  if(app) what=(is.known.length?is.known.slice(0,3):is.unclear.slice(0,1)).map(function(i){return i.say}), what.length&&!x.cmds&&what.unshift('Last seen:');   // Top causes: one entry stands for many uses
   if(app&&!what.length) what.push('This is '+app.app+'. The record does not show what it was doing.');
   if(!app&&t!=='vm'&&t!=='system'&&!share) does(t==='plugin'||t==='script'?names.filter(function(p){return !own(RUNS,p)}):names).slice(0,5).forEach(function(s){what.push(s+'.')});   // that a script runs in a shell helps nobody
-  if(!what.length) what.push('A program on the server. There is no description of it here.');
-  // When it comes tells most about where to look.
-  var time=ev?'It comes back about every '+every(ev)+'. ':hr>=0?'Mostly at about '+clock(hr)+'. ':'', less=ev?'make that less often':'run it less often, or when the disks are awake anyway';
+  // Advice only where it is known what it was and which setting changes it. A guess helps nobody.
   if(on.length&&(t==='container'||t==='image'||t==='vm')){
-    todo.push((t==='vm'?'Files of virtual machines':'Files of containers')+' are on '+on.join(', ')+' (share '+apps[on[0]]+'). '+(t==='vm'?'A running system hardly ever leaves its disk alone, so this disk cannot sleep while it runs. Move them to an SSD pool, or shut the virtual machine down when you do not need it.':'Many containers use their files all the time, so this disk cannot sleep. Move that share to an SSD pool if there is room.'));
-  }else if(app&&is.known.length&&is.known.every(function(i){return i.play})) todo.push('Somebody was using it, so there is nothing to change.');
-  else if(app){
-    var set=is.known.filter(function(i){return !i.play}).map(function(i){return i.todo||app.todo}); if(!set.length) set=[app.todo];
-    todo.push(time); set.filter(function(s,i){return set.indexOf(s)===i}).slice(0,2).forEach(function(s){todo.push(app.app+': '+s)});
+    todo.push((t==='vm'?'Files of virtual machines':'Files of containers')+' are on '+on.join(', ')+' (share '+apps[on[0]]+'). '+(t==='vm'?'A running system hardly ever leaves its disk alone, so this disk can hardly sleep while it runs. Shut the virtual machine down when you do not need it, or move that share to an SSD pool if there is room. On the Shares tab, choose the pool as its primary storage, the array as secondary storage and a mover action from the array to the pool. Then stop the VM manager in Settings and start the mover on the Main tab.':'Many containers use their files all the time, so this disk can hardly sleep. Move that share to an SSD pool if there is room. On the Shares tab, choose the pool as its primary storage, the array as secondary storage and a mover action from the array to the pool. Then stop Docker in Settings and start the mover on the Main tab.'));
+  }else if(app){
+    var set=is.known.map(function(i){return i.todo}).filter(Boolean).slice(0,2);
+    if(set.length&&hr>=0&&!ev&&set.some(function(s){return /default/.test(s)})) todo.push('It was mostly at about '+clock(hr)+'; the times below are the defaults, yours can be different.');
+    set.forEach(function(s){todo.push(app.app+': '+s)});
   }else if(mover) todo.push('This is normal. How often it runs is set in Settings > Scheduler.');
-  else if(t==='container'||t==='image') todo.push(time+(time?(ev?'Look':'If that is when you use it, nothing is wrong. Otherwise look')+' in the settings of this container for something with that '+(ev?'interval':'time')+', such as a scan of the library, making thumbnails, a backup or watching folders for changes, and '+less+'.'
-      :'There is no pattern to it so far. If you were using it then, nothing is wrong. Otherwise look in its settings for scanning the library or watching folders for changes.'));
-  else if(t==='vm') todo.push(time+'Look inside the virtual machine for a backup, a virus scanner, a search index or an update'+(time?' with that '+(ev?'interval':'time'):'')+'.');
-  else if(t==='plugin') todo.push(time+'Look at the settings page of this plugin for a schedule, and '+less+'.');
-  else if(t==='script'||t==='cron') todo.push(time+'If it is not urgent, '+(ev?'make that less often':'start it together with other jobs')+': each separate time wakes the disks again. '+(t==='script'?'Scripts of User Scripts have their schedule there.':''));
-  else if(t==='ssh') todo.push(time+'If you did not type it yourself, look on that computer for a backup, a monitoring tool or a script that logs in here.');
-  else if(t==='web'||t==='terminal'||t==='at') todo.push('If that was you, there is nothing to change.');
-  else if(share) todo.push(time+'Look on that computer for an open file window, a backup, a media player that scans its library, or a search index.'+(from?'':' Its address was not seen.'));
-  else if(t==='system'||n==='shfs'||n==='basic commands') todo.push('Look at the wake-ups and programs around the same time. Often one of them is behind it.');
-  else if(t==='unknown') todo.push(x.noio?NOIO:'One such entry is nothing to worry about. If there are many, please tell us with the report from Settings.');
-  else todo.push(time+'If you do not know this program, "Ask an AI what to change" under Top causes puts all that is known about it into one text.');
-  return {what:what,todo:todo.map(function(s){return s.trim()}).filter(Boolean),app:app&&app.app};
+  return {what:what,todo:todo,app:app&&app.app};
 }
-var NOIO='The disk started although nothing was read or written. Then it was mostly something that asked the disk for its temperature or health (Scrutiny, a Home Assistant integration, another monitoring tool), or the disk or its controller itself. To find out, switch these off one at a time, each for a day, and see whether such wake-ups stop.';
 function html(x,progs){
   var e=explain(x,progs);
-  return '<div class="dw-plain">'+E(e.what.join(' '))+'<br><b>What you can do:</b> '+E(e.todo.join(' '))+'</div>';
+  return e.what.length+e.todo.length?'<div class="dw-plain">'+E(e.what.join(' '))+(e.todo.length?'<br><b>What you can do:</b> '+E(e.todo.join(' ')):'')+'</div>':'';
 }
 window.SpinupWords={explain:explain,html:html,does:does,every:every,mainHour:mainHour,clock:clock,
   appOf:appOf,
   plainHtml:function(x){
-    var cmds=[x.cmd,x.runs].filter(Boolean), a=appOf(x.type,String(x.who||'').replace(/ \(container\)$/,''),cmds), i=a&&doing(a,cmds,[]);
+    var cmds=[x.cmd,x.runs].filter(Boolean), a=appOf(x.type,String(x.who||'').replace(/^\w+ /,''),cmds), i=a&&doing(a,cmds,[]);
     if(i&&i.known.concat(i.unclear)[0]) return '<div class="stl-note">'+E(i.known.concat(i.unclear)[0].say)+'</div>';
     var d=does([base(x.runs),base(x.cmd)]); return d.length?'<div class="stl-note">'+E(d.join('. '))+'</div>':''}};
 })();

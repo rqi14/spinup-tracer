@@ -245,38 +245,12 @@ func (w *Wake) groupLocked() string {
 	k := groupKey(c.group())
 	if len(w.Attribution) > 0 { // else it may still be filled in
 		w.group, w.chain, w.why = k, c.chain, c
-		w.who, w.said = w.words()
+		w.who, w.progs, w.said = w.words()
 	}
 	return k
 }
 
 func groupKey(typ, name string) string { return typ + ":" + name }
-
-// groupLabel turns a key into words.
-func groupLabel(key string) string {
-	typ, name, _ := strings.Cut(key, ":")
-	switch typ {
-	case "unknown":
-		return "cause unknown"
-	case "system":
-		return "the system itself"
-	case "vm":
-		return "VM " + name
-	case "image": // docker gave the container a random name, another one each time
-		return name + " (unnamed container)"
-	case "container", "script", "plugin":
-		return name + " (" + typ + ")"
-	case "ssh":
-		return name + " from ssh"
-	case "cron", "at":
-		return name + " (" + typ + " job)"
-	case "web":
-		return name + " (web interface)"
-	case "terminal":
-		return name + " (terminal)"
-	}
-	return name
-}
 
 const systemKey = "system:"
 
@@ -669,15 +643,16 @@ type Holders struct {
 }
 
 type Holder struct {
-	Who   string   `json:"who"`
-	Type  string   `json:"type"`
-	Cmd   string   `json:"cmd,omitempty"` // see about
-	Runs  string   `json:"runs,omitempty"`
-	By    string   `json:"by,omitempty"`
-	From  []string `json:"remotes,omitempty"`
-	File  string   `json:"file,omitempty"` // used last on this disk
-	Spans []span   `json:"spans"`          // first and last access of each period of use
-	total int64
+	Who      string   `json:"who"`
+	Programs []string `json:"programs,omitempty"` // see programsOf
+	Type     string   `json:"type"`
+	Cmd      string   `json:"cmd,omitempty"` // see about
+	Runs     string   `json:"runs,omitempty"`
+	By       string   `json:"by,omitempty"`
+	From     []string `json:"remotes,omitempty"`
+	File     string   `json:"file,omitempty"` // used last on this disk
+	Spans    []span   `json:"spans"`          // first and last access of each period of use
+	total    int64
 }
 
 const maxHolders = 100 // programs in one answer
@@ -698,7 +673,7 @@ func (m *Monitor) Holders(disk string, hours int) Holders {
 	}
 	for key, spans := range m.uses.spans[disk] {
 		typ, _, _ := strings.Cut(key, ":")
-		h := Holder{Type: typ}
+		h := Holder{Type: typ, Programs: programsOf(key)}
 		if b := m.uses.about[key]; b != nil {
 			h.Cmd, h.Runs, h.By, h.From, h.File = b.Cmd, b.Runs, b.By, machines(b.From[disk], from), b.File[disk]
 		}
@@ -789,7 +764,7 @@ func (m *Monitor) Causes(days int, disk string, limit int, expected bool) CauseL
 		g := groups[key]
 		if g == nil {
 			typ, name, _ := strings.Cut(key, ":")
-			g = &Culprit{Type: typ, Name: name, PerDisk: map[string]int{}, AwakePerDisk: map[string]float64{},
+			g = &Culprit{Type: typ, Name: name, Programs: programsOf(key), PerDisk: map[string]int{}, AwakePerDisk: map[string]float64{},
 				Cmd: known[key].Cmd, Runs: known[key].Runs, By: known[key].By, visits: visits[key], Every: every[key]}
 			for n, a := range known[key].App {
 				if g.Apps == nil {
@@ -821,6 +796,8 @@ func (m *Monitor) Causes(days int, disk string, limit int, expected bool) CauseL
 		for _, v := range p.visits {
 			g.visits = addVisit(g.visits, v.From, v.T)
 		}
+		g.Programs = addNames(g.Programs, p.Programs...)
+		p.Programs = nil
 		g.Parts = append(g.Parts, p)
 	}
 	for _, w := range wakes { // a wake-up from before the recording holds the disk for at least one delay

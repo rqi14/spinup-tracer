@@ -26,7 +26,7 @@ func TestUsedButNotSeen(t *testing.T) {
 		m.pend[1] = 1020
 		m.finalizeLocked(1)
 		var at Attribution
-		if json.Unmarshal(m.wakes[0].Attribution, &at) != nil || !strings.Contains(at.Summary, want) || causeOf(m.wakes[0]).short() != "cause unknown" {
+		if json.Unmarshal(m.wakes[0].Attribution, &at) != nil || !strings.Contains(at.Summary, want) || title(causeOf(m.wakes[0])) != "Cause unknown" {
 			t.Errorf("%s", m.wakes[0].Attribution)
 		}
 	}
@@ -66,12 +66,12 @@ func TestRecordWaitsForTheRequest(t *testing.T) {
 
 func TestCauseNames(t *testing.T) {
 	for _, c := range []struct{ rec, want string }{
-		{`{"trigger":{"via":"fuse","who":{"proc":"?"}}}`, "cause unknown"},
-		{`{"trigger":{"via":"kernel","who":{"proc":"btrfs-transacti","kernel":true}}}`, "the system itself"},
-		{`{"trigger":{"via":"direct","who":{"proc":"kworker/0:1","container":"evil"}}}`, "evil (container): kworker/0:1"},
-		{`{"trigger":{"via":"fuse","who":{"proc":"tar","container":"backup"}},"clients":[{"proc":"tar","container":"backup"},{"proc":"smbd","remote":"alice@laptop"}]}`, "backup (container): tar"},
+		{`{"trigger":{"via":"fuse","who":{"proc":"?"}}}`, "Cause unknown"},
+		{`{"trigger":{"via":"kernel","who":{"proc":"btrfs-transacti","kernel":true}}}`, "The system itself"},
+		{`{"trigger":{"via":"direct","who":{"proc":"kworker/0:1","container":"evil"}}}`, "Container evil (kworker/0:1)"},
+		{`{"trigger":{"via":"fuse","who":{"proc":"tar","container":"backup"}},"clients":[{"proc":"tar","container":"backup"},{"proc":"smbd","remote":"alice@laptop"}]}`, "Container backup (tar)"},
 	} {
-		if got := causeOf(Wake{Attribution: json.RawMessage(c.rec)}).short(); got != c.want {
+		if got := title(causeOf(Wake{Attribution: json.RawMessage(c.rec)})); got != c.want {
 			t.Errorf("%s: %q, want %q", c.rec, got, c.want)
 		}
 	}

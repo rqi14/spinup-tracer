@@ -789,7 +789,7 @@ func (d scnDo) in(path string) scnDo { d.path = path; return d }
 const scnEnd = 99 // days: until now
 
 var scnFind = []scnCase{
-	{name: "a container looks every 20 minutes", days: 9, first: "idle:container:sonarr", text: "sonarr (container)", how: "once a day", build: func(s *scnServer) {
+	{name: "a container looks every 20 minutes", days: 9, first: "idle:container:sonarr", text: "Container sonarr", how: "once a day", build: func(s *scnServer) {
 		s.every(s.container("sonarr"), 0, scnEnd, 20, scnRead(300, "disk1"))
 		s.films(s.container("jellyfin"), .7, "disk2", "disk3")
 	}},
@@ -828,7 +828,7 @@ var scnFind = []scnCase{
 			s.chance(s.container(n), 330, scnWrite(60, s.data[i%3]))
 		}
 	}},
-	{name: "people save small files on the array", days: 10, first: "idle:parity", text: "nextcloud (container)", how: "Primary storage", build: func(s *scnServer) {
+	{name: "people save small files on the array", days: 10, first: "idle:parity", text: "Container nextcloud", how: "Primary storage", build: func(s *scnServer) {
 		s.people(s.container("nextcloud"), 7, 24, 60, .2, scnWrite(200, "disk1", "disk2"))
 	}},
 	{name: "turbo write: one log keeps all disks awake", days: 9, first: "idle:container:logger", text: "disk3", build: func(s *scnServer) {
@@ -866,7 +866,7 @@ var scnFind = []scnCase{
 		s.films(s.container("jellyfin"), .8, "disk1", "disk2")
 		s.people(s.smbd(), 18, 23, 100, 0, scnRead(5000, "disk3"))
 	}},
-	{name: "turbo write: moving one job would cost another its partner", days: 11, first: "together:script:backup", text: "sync (script)|!media", build: func(s *scnServer) {
+	{name: "turbo write: moving one job would cost another its partner", days: 11, first: "together:script:backup", text: "Script sync|!media", build: func(s *scnServer) {
 		s.turbo = true
 		s.job(s.script("sync", "0 4 * * *"), 4, 5, scnDo{disks: []string{"disk1"}, kb: 20000})
 		s.job(s.script("backup", "0 5 * * *"), 5, 5, scnDo{disks: []string{"disk3"}, kb: 20000, write: true})

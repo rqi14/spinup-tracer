@@ -212,7 +212,7 @@ func TestIdleRemedies(t *testing.T) {
 	every(put, 0, 11, .31, "container:b", "disk1")
 	every(put, 0, 11, 1./3, "script:report", "disk1")
 	settle()
-	if a := has(e.ask(t), "idle:container:a,container:b,script:report"); a == nil || strings.Count(a.How, "If it scans") != 1 || !strings.Contains(a.How, "starts report (script) every 20 minutes") ||
+	if a := has(e.ask(t), "idle:container:a,container:b,script:report"); a == nil || strings.Count(a.How, "If it scans") != 1 || !strings.Contains(a.How, "starts Script report every 20 minutes") ||
 		!strings.Contains(a.Text, "together kept disk1 awake") || !strings.HasSuffix(a.Text, "Changing only some of them saves little.") || strings.Count(a.Lose, "up to a day") != 1 {
 		t.Errorf("%+v", a)
 	}
@@ -273,7 +273,7 @@ func TestAdviceFiles(t *testing.T) {
 		every(put, 0, 11, .2, app, "disk1", "parity")
 		seen(e, app, "appdata", 1, 10.5, "disk1")
 	}
-	files("one container", "app (container) uses files of the share appdata on disk1. It kept disk1 awake for about ", normal, nil)
+	files("one container", "Container app uses files of the share appdata on disk1. It kept disk1 awake for about ", normal, nil)
 	files("no pool", "", normal, func(e *env) { e.m.pool.devs = nil })
 	files("disk that never sleeps", "on disk1", normal, func(e *env) {
 		i := slices.IndexFunc(e.m.transitions, func(t Transition) bool { return t.Disk == "disk1" })

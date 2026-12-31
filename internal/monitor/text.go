@@ -104,7 +104,10 @@ func (m *Monitor) textWakes(ws []Wake, verbose bool) string {
 	var b strings.Builder
 	for _, w := range ws {
 		putf(&b, "#%d  %s  %s  ", w.ID, m.ts(w.T), w.Disk)
-		who, summary := w.words()
+		who, programs, summary := w.words()
+		if len(programs) > 0 {
+			who += " (" + strings.Join(programs, ", ") + ")"
+		}
 		if who != "" {
 			putf(&b, "%s | ", who)
 		}
@@ -211,6 +214,9 @@ func (m *Monitor) textCulprits(cs []Culprit) string {
 		}
 		if c.Every > 0 {
 			putf(&b, "  about every %s", duration(float64(c.Every/60*60)))
+		}
+		if len(c.Programs) > 0 {
+			putf(&b, "  programs: %s", strings.Join(c.Programs, ", "))
 		}
 		if len(c.Remotes) > 0 {
 			putf(&b, "  from: %s", strings.Join(c.Remotes, ", "))

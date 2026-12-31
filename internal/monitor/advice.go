@@ -376,13 +376,13 @@ func together(us []use, jobs []job, cron []cronJob, delay, off map[string]float6
 		}
 		var parts, names []string
 		for _, j := range moved {
-			names = append(names, groupLabel(j.key))
-			parts = append(parts, fmt.Sprintf("%s first uses %s at about %s", groupLabel(j.key), list(j.disks), clock(j.at)))
+			names = append(names, jobLabel(j.key))
+			parts = append(parts, fmt.Sprintf("%s first uses %s at about %s", jobLabel(j.key), list(j.disks), clock(j.at)))
 		}
-		parts = append(parts, fmt.Sprintf("%s first uses %s at about %s", groupLabel(to.key), list(to.disks), clock(to.at)))
+		parts = append(parts, fmt.Sprintf("%s first uses %s at about %s", jobLabel(to.key), list(to.disks), clock(to.at)))
 		a = &Advice{ID: "together:" + to.key + ":" + strings.Join(names, ","), Kind: "together", Saves: saves, Days: days, score: saves, keys: keys, disks: disks,
 			Text: fmt.Sprintf("%s. Had all begun at about %s, there would have been about %d fewer wake-ups in the last %s.", list(parts), clock(to.at), base-n, count(days, "day")),
-			How:  fmt.Sprintf("Change the time of %s to that of %s, where it is set.", list(names), groupLabel(to.key)),
+			How:  fmt.Sprintf("Change the time of %s to that of %s, where it is set.", list(names), jobLabel(to.key)),
 			Lose: "They then run at the same time. Check first that none needs another to be finished, and that none stops another, as a backup that stops containers does."}
 	}
 	return a
@@ -512,7 +512,7 @@ func canWait(us []use, jobs []job, own map[string]bool, skip []string, often fun
 				it = "them all awake at the same time"
 			}
 			a = &Advice{ID: "wait:" + j.key, Kind: "wait", Saves: saves, Days: days, score: saves, keys: []string{j.key}, disks: j.disks,
-				Text: fmt.Sprintf("%s runs at about %s and uses %s. On %d of %d days within 20 hours something else had %s. Waiting for that, there would have been about %d fewer wake-ups in the last %s.", groupLabel(j.key), clock(j.at), list(j.disks), found, runs, it, saved, count(days, "day")),
+				Text: fmt.Sprintf("%s runs at about %s and uses %s. On %d of %d days within 20 hours something else had %s. Waiting for that, there would have been about %d fewer wake-ups in the last %s.", jobLabel(j.key), clock(j.at), list(j.disks), found, runs, it, saved, count(days, "day")),
 				How:  "If it is not urgent, add this as the second line of the script, below #!/bin/bash: spinuptracer wait " + strings.Join(j.disks, " ") + " --max 20h",
 				Lose: "It can run up to 20 hours later, also when you start it by hand. If the array is stopped meanwhile it goes on waiting, so it has to check afterwards that its folders are there."}
 		}
@@ -524,8 +524,7 @@ func canWait(us []use, jobs []job, own map[string]bool, skip []string, often fun
 // awake already, and so days on which that was recorded.
 type AdviceList struct {
 	Advice []Advice `json:"advice"`
-	Early  []string `json:"early,omitempty"` // first findings, from before there are records enough for a suggestion
-	Note   string   `json:"note,omitempty"`  // why there are none, or not more
+	Note   string   `json:"note,omitempty"` // why there are none, or not more
 	Days   float64  `json:"recorded_days"`
 	Need   int      `json:"needed_days"`
 	Fixed  []Fixed  `json:"fixed"`
@@ -573,7 +572,7 @@ func fixedJobs(all []Wake, cron []cronJob, days float64, loc *time.Location) []F
 		e := entry{j, w.group}
 		if planned[e] == nil {
 			when, at := j.words()
-			planned[e] = &Fixed{At: at, Schedule: when, Cron: j.expr, Who: groupLabel(w.group)}
+			planned[e] = &Fixed{At: at, Schedule: when, Cron: j.expr, Who: jobLabel(w.group)}
 		}
 		planned[e].add(w, loc)
 	}
@@ -589,7 +588,7 @@ func fixedJobs(all []Wake, cron []cronJob, days float64, loc *time.Location) []F
 	}
 	for key, ev := range evs {
 		for _, d := range dailyJobs(ev, days, loc) {
-			f := Fixed{At: clock(d.at), Who: groupLabel(key)}
+			f := Fixed{At: clock(d.at), Who: jobLabel(key)}
 			for i := range wakes {
 				if w := &wakes[i]; w.group == key && math.Mod(minuteOf(w.T, loc)-d.at+1440, 1440) < sameTime {
 					f.add(w, loc)
@@ -810,9 +809,6 @@ func (m *Monitor) advise() AdviceList {
 		return cmp.Or(ra-rb, cmp.Compare(b.score, a.score), cmp.Compare(a.ID, b.ID))
 	})
 	out.Advice = append(out.Advice, as[:min(len(as), maxAdvice)]...)
-	if len(as) == 0 {
-		out.Early = h.early()
-	}
 	out.Note = h.note(len(as) == 0)
 	return out
 }

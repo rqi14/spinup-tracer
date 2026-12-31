@@ -28,17 +28,17 @@ The names are made up. `find` looks for files by name, `rsync` copies folders.
 
 ```
 $ spinuptracer culprits --days 7
-backup (container)  kept awake 14.2h (9.6h alone)  woke 12x  disks: disk1=9 disk2=3  hours: 03(11) 04(1)  last: 2026-01-09 03:02:11  e.g. #418
+Container backup  kept awake 14.2h (9.6h alone)  woke 12x  disks: disk1=9 disk2=3  hours: 03(11) 04(1)  last: 2026-01-09 03:02:11  e.g. #418  programs: find, rsync
     11x  find in container "backup" ← /bin/sh /scripts/nightly.sh  [user-share]  e.g. #418
     1x  rsync in container "backup"  [write-back]  e.g. #402
-torrent (container)  kept awake 6.0h (5.1h alone)  woke 0x
+Container torrent  kept awake 6.0h (5.1h alone)  woke 0x
 ```
 
 The container `backup` kept disks awake for 14.2 hours, and for 9.6 of them nothing else used the disks. It woke disks 12 times, 11 of them between 3 and 4 o'clock (`03(11)`). `←` means "started by". `#418` is a number you can look up:
 
 ```
 $ spinuptracer wake 418 -v
-#418  2026-01-09 03:02:11  disk1  backup (container): find | find in container "backup", started by /bin/sh /scripts/nightly.sh ← crond, listed /mnt/disk1/photos through the user share
+#418  2026-01-09 03:02:11  disk1  Container backup (find) | find in container "backup", started by /bin/sh /scripts/nightly.sh ← crond, listed /mnt/disk1/photos through the user share
     reads 12, writes 0
     trigger: pid 4121 find in container "backup" via fuse
     cmd: find /media -name Thumbs.db
@@ -103,7 +103,7 @@ The answer is JSON. Where `format` is listed, `format=text` gives short lines of
 | `GET /api/metrics` | | Experimental, for [Prometheus](dashboards.md#prometheus-and-grafana). |
 | `POST /api/pause`, `/api/resume`, `/api/note` | `minutes` 1..720; `text` 1..200 characters | Pause, resume, or mark the next minutes as expected. |
 
-**`/api/culprits`**: one entry per container, VM, plugin, script or program (`type`, `name`, `who`).
+**`/api/culprits`**: one entry per container, VM, plugin, script or program (`type`, `name`, `who`, and `programs` where `who` does not name them).
 
 - `awake_h`: hours it held disks awake, all disks added up; `awake_per_disk`
 - `alone_h`: of these, hours in which nothing else did

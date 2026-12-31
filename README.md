@@ -22,7 +22,7 @@ https://github.com/rqi14/spinup-tracer/releases/latest/download/spinuptracer.plg
 
 1. Let it run for a day. It knows nothing about the time before you installed it.
 2. Open **Tools > Spinup Tracer** and look at **Top causes**. The entry at the top kept your disks awake the longest.
-3. Click it. It says in plain words what the program does and what you can do. For common applications such as Plex, Jellyfin, Immich and Sonarr it names the setting. [Two examples](https://github.com/rqi14/spinup-tracer/blob/main/docs/page.md#reading-an-entry)
+3. Click it. It says in plain words what the program does. For common applications such as Plex, Jellyfin, Immich and Sonarr it often also names the setting to change. [Two examples](https://github.com/rqi14/spinup-tracer/blob/main/docs/page.md#reading-an-entry)
 4. Change the setting that causes it: for example, run a library scan less often, or move a log from the array to an SSD pool.
 
 A program can keep a disk awake without ever waking it. One small read every 20 minutes is enough, because each read starts the spin-down delay again. That is why Top causes counts hours, not only wake-ups.
@@ -70,7 +70,7 @@ It gives out disk names, times and numbers, but no names of programs, files or u
 ## Limitations
 
 - The cause of a wake-up appears about 20 seconds after it.
-- Sometimes the cause stays unknown, or only the system itself is named. If a disk woke up without any read or write being seen, the entry lists what to check, for example a tool that asks for the disk's temperature.
+- Sometimes the cause stays unknown, or only the system itself is named. If a disk woke up without any read or write being seen, the entry says only that; often a tool asked for the disk's temperature.
 - Programs often write to memory first, and the system saves the data to the disk later. The program named for such a wake-up is likely, but not certain.
 - File names work on XFS and btrfs. Sometimes you get only part of the path, or a number instead of a name.
 - **ZFS**: the program that reads is named, but not the file, and not the program that writes. An experimental setting adds the open file and the program that wrote, on Unraid 7.4. It was only tested in a virtual machine. **If you use ZFS, please [try it](https://github.com/rqi14/spinup-tracer/blob/main/docs/page.md#zfs-experimental) and tell us in the [discussions](https://github.com/rqi14/spinup-tracer/discussions).**

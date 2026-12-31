@@ -52,7 +52,7 @@ func TestShownInAPI(t *testing.T) {
 	must(t, json.Unmarshal(get(e.m, "/api/wakes/1").Body.Bytes(), &one))
 	must(t, json.Unmarshal(get(e.m, "/api/wakes").Body.Bytes(), &all))
 	for _, r := range []rec{one, all.Wakes[1]} {
-		if r.Mystery != 1 || r.Shown.Who != "vendor/media (unnamed container): cat" || r.Shown.Summary != "s" || !slices.Equal(r.Shown.Files, []ShownFile{{"/mnt/disk1/f", "R"}}) {
+		if r.Mystery != 1 || r.Shown.Who != "Container vendor/media" || !slices.Equal(r.Shown.Programs, []string{"cat"}) || r.Shown.Summary != "s" || !slices.Equal(r.Shown.Files, []ShownFile{{"/mnt/disk1/f", "R"}}) {
 			t.Errorf("%+v", r)
 		}
 	}

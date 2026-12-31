@@ -205,19 +205,19 @@ func TestNearestSkipsWrappers(t *testing.T) {
 
 func TestShortCause(t *testing.T) {
 	for want, c := range map[string]cause{
-		"backup (container): find":               {kind: "direct", name: "find", container: "backup", parent: "/x.sh"},
-		"media (container)":                      {kind: "direct", name: "media", container: "media"},
-		"mkdir, chown from ssh":                  {kind: "direct", name: "chown", origin: "(ssh)", job: "mkdir, chown"},
-		"mkdir, chown, cat from ssh (192.0.2.9)": {kind: "write-back", name: "cat", origin: "(ssh)", job: "mkdir, chown", remotes: []string{"ssh root from 192.0.2.9"}},
-		"rm from ssh":                            {kind: "direct", name: "rm", origin: "(ssh)"},
-		"smbd for alice@laptop":                  {kind: "user-share", name: "smbd", origin: "(host)", remotes: []string{"alice@laptop"}},
-		"rsync, mv (cron job)":                   {kind: "direct", name: "mv", origin: "(cron)", job: "rsync"},
-		"nightly.sh (script): cat":               {kind: "write-back", name: "cat", origin: "in nightly.sh"},
-		"smartctl, probably":                     {kind: "no-io", name: "smartctl", origin: "(host)"},
-		"the system itself":                      {kind: "kernel"},
-		"cause unknown":                          {kind: "unattributed"},
+		"Container backup (find)":                         {kind: "direct", name: "find", container: "backup", parent: "/x.sh"},
+		"Container media":                                 {kind: "direct", name: "media", container: "media"},
+		"SSH commands (mkdir, chown)":                     {kind: "direct", name: "chown", origin: "(ssh)", job: "mkdir, chown"},
+		"SSH commands from 192.0.2.9 (mkdir, chown, cat)": {kind: "write-back", name: "cat", origin: "(ssh)", job: "mkdir, chown", remotes: []string{"ssh root from 192.0.2.9"}},
+		"SSH commands (rm)":                               {kind: "direct", name: "rm", origin: "(ssh)"},
+		"Network access from alice@laptop (smbd)":         {kind: "user-share", name: "smbd", origin: "(host)", remotes: []string{"alice@laptop"}},
+		"Scheduled job rsync (mv)":                        {kind: "direct", name: "mv", origin: "(cron)", job: "rsync"},
+		"Script nightly.sh (cat)":                         {kind: "write-back", name: "cat", origin: "in nightly.sh"},
+		"Program smartctl, probably":                      {kind: "no-io", name: "smartctl", origin: "(host)"},
+		"The system itself":                               {kind: "kernel"},
+		"Cause unknown":                                   {kind: "unattributed"},
 	} {
-		if got := c.short(); got != want {
+		if got := title(c); got != want {
 			t.Errorf("got %q, want %q", got, want)
 		}
 	}
@@ -227,4 +227,13 @@ func TestShortCause(t *testing.T) {
 func Culprits(wakes []Wake, now float64, days int, disk string, limit int, expected bool, loc *time.Location) []Culprit {
 	l, _ := culprits(wakes, now, days, disk, expected, loc)
 	return l[:min(limit, len(l))]
+}
+
+// title is the cause as the command line prints it.
+func title(c cause) string {
+	who, programs := c.short()
+	if len(programs) > 0 {
+		who += " (" + strings.Join(programs, ", ") + ")"
+	}
+	return who
 }

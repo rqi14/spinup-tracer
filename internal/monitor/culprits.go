@@ -20,8 +20,9 @@ type Culprit struct {
 		ID      int    `json:"id"`
 		Summary string `json:"summary"`
 	} `json:"example"` // the most recent wake of this group
-	Remotes []string `json:"remotes,omitempty"` // machines it came from, at most 5
-	visits  []visit
+	Remotes  []string `json:"remotes,omitempty"`  // machines it came from, at most 5
+	Programs []string `json:"programs,omitempty"` // what ran, as far as the title does not say it; at most 8
+	visits   []visit
 
 	// Set on an entry of Causes, which stands for everything one container, VM, script or program did.
 	Type         string             `json:"type,omitempty"` // container | vm | plugin | script | ssh | cron | at | web | terminal | program | system | unknown
@@ -70,28 +71,23 @@ func (c cause) label() string {
 	return s
 }
 
-// short names a cause in one line for the lists: first what Top causes calls it, then the program that did it.
-func (c cause) short() string {
+// short names a cause for the lists: the title it has in Top causes, and the programs that did it.
+func (c cause) short() (who string, programs []string) {
 	typ, name := c.group()
-	switch typ {
-	case "unknown", "system":
-		return whoLabel(groupKey(typ, name), c.remotes)
-	case "ssh", "cron", "at", "web", "terminal":
-		// The name lists the programs of the command. Its line is recorded up to a length, so the one that used the disk can be missing.
-		if name == basicName {
-			name = c.name
-		} else if c.name != "" && !strings.HasPrefix(c.name, "sshd") && !contains(strings.Split(name, ", "), c.name) {
-			name += ", " + c.name
-		}
+	key := groupKey(typ, name)
+	who = whoLabel(key, c.remotes)
+	if typ == "unknown" || typ == "system" {
+		return who, nil
 	}
-	s := whoLabel(groupKey(typ, name), c.remotes)
-	if c.name != "" && typ != "vm" && !contains(strings.Split(name, ", "), c.name) {
-		s += ": " + c.name
+	// The key lists the programs of the command. Its line is recorded up to a length, so the one that used the disk can be missing.
+	programs = programsOf(key)
+	if typ != "vm" && !strings.HasPrefix(c.name, "sshd") && !contains(strings.Split(name, ", "), c.name) {
+		programs = addNames(programs, c.name)
 	}
 	if c.kind == "no-io" {
-		s += ", probably"
+		who += ", probably"
 	}
-	return s
+	return who, programs
 }
 
 // wrappers only run another program: naming them as the cause hides the script behind them.
@@ -205,7 +201,8 @@ func culprits(wakes []Wake, now float64, days int, disk string, includeExpected 
 		k := c.key() + "\x00" + in
 		g := groups[k]
 		if g == nil {
-			g = &Culprit{Who: c.label(), Kind: c.kind, PerDisk: map[string]int{}, First: w.T, Last: w.T}
+			_, progs := c.short()
+			g = &Culprit{Who: c.label(), Programs: progs, Kind: c.kind, PerDisk: map[string]int{}, First: w.T, Last: w.T}
 			groups[k], keys[g] = g, in
 		}
 		g.Count++
@@ -216,7 +213,7 @@ func culprits(wakes []Wake, now float64, days int, disk string, includeExpected 
 			g.visits = addVisit(g.visits, r, int64(w.T))
 		}
 		if w.T >= g.Last {
-			_, said := w.words()
+			_, _, said := w.words()
 			g.Example.ID, g.Example.Summary = w.ID, said
 		}
 	}

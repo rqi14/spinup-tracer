@@ -145,23 +145,100 @@ func (u *useBook) visits(disk string, at *Attribution) {
 	}
 }
 
-// whoLabel names a cause in words, with the machine it came from: "rsync from ssh (192.0.2.9)", "smbd for alice@laptop".
+// Every cause has a title of the same form: first what it is, then which one: "Container media", "SSH commands from
+// 192.0.2.9", "Network access from alice@laptop". The programs behind it are told apart from it, see programsOf.
+func groupLabel(key string) string {
+	typ, name, _ := strings.Cut(key, ":")
+	switch typ {
+	case "unknown":
+		return "Cause unknown"
+	case "system":
+		return "The system itself"
+	case "container", "image": // image: docker gave the container a random name, another one each time
+		return "Container " + name
+	case "vm":
+		return "VM " + name
+	case "plugin":
+		return "Plugin " + name
+	case "script":
+		if name == "mover" {
+			return moverTitle
+		}
+		return "Script " + name
+	case "ssh":
+		return "SSH commands"
+	case "terminal":
+		return "Terminal commands"
+	case "web":
+		return "Unraid web interface"
+	case "cron", "at":
+		if name == basicName {
+			return "Scheduled job"
+		}
+		return "Scheduled job " + name
+	}
+	switch name {
+	case "smbd", "nfsd":
+		return "Network access"
+	case "shfs":
+		return "Unraid user shares"
+	case "mover", "move":
+		return moverTitle
+	case basicName:
+		return "Commands of an unknown script"
+	}
+	return "Program " + name
+}
+
+const moverTitle = "Unraid mover"
+
+// whoLabel is the title with the computer it came from, where that is what tells one from the other.
 func whoLabel(key string, from []string) string {
 	s := groupLabel(key)
-	if len(from) == 0 {
-		return s
+	if len(from) == 0 || !strings.HasPrefix(key, "ssh:") && key != "program:smbd" && key != "program:nfsd" {
+		return s // a container or script says enough; where it was started from is in the details
 	}
-	f := address(from[0])
+	s += " from " + address(from[0])
 	if len(from) == 2 {
-		f += " and 1 other"
+		s += " and 1 other"
 	} else if len(from) > 2 {
-		f += " and others"
+		s += " and others"
 	}
-	if strings.HasPrefix(key, "ssh:") {
-		return s + " (" + f + ")"
+	return s
+}
+
+// addNames adds those that are not in the list yet, up to 8.
+func addNames(l []string, names ...string) []string {
+	for _, n := range names {
+		if n != "" && len(l) < 8 && !contains(l, n) {
+			l = append(l, n)
+		}
 	}
-	if !strings.HasPrefix(key, "program:") { // a container or script says enough; where it was started from is in the details
-		return s
+	return l
+}
+
+// programsOf lists the programs that are part of the key but not of the title.
+func programsOf(key string) []string {
+	typ, name, _ := strings.Cut(key, ":")
+	switch typ {
+	case "ssh", "terminal", "web":
+		if name != "" && name != basicName {
+			return strings.Split(name, ", ")
+		}
+	case "program":
+		switch name {
+		case "smbd", "nfsd", "shfs", "move":
+			return []string{name}
+		}
 	}
-	return s + " for " + f
+	return nil
+}
+
+// jobLabel is the title for a suggestion, where two jobs from one computer have to be told apart.
+func jobLabel(key string) string {
+	s := groupLabel(key)
+	if p := programsOf(key); p != nil && !strings.HasPrefix(key, "program:") {
+		s += " (" + strings.Join(p, ", ") + ")"
+	}
+	return s
 }

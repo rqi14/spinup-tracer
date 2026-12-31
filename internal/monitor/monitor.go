@@ -116,6 +116,7 @@ type Wake struct {
 	chain       []string // command lines of its parents
 	why         cause
 	who, said   string // see words; all set together
+	progs       []string
 }
 
 func (w *Wake) UnmarshalJSON(b []byte) error {

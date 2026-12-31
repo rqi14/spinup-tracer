@@ -22,10 +22,11 @@
 <CHANGES>
 ##&name;
 ###&version;
-- New: the page speaks plainly. Each cause says what the program does and what you can do about it. The technical details are folded; Advanced at the top shows them all.
-- New: 29 common applications are recognized, among them Plex, Jellyfin, Emby, Immich and Sonarr. The page tells somebody watching from a scan or preview pictures where the record shows it, and names the setting to change.
+- New: the page speaks plainly. Each cause says what the program does. The technical details are folded; Advanced at the top shows them all.
+- New: 29 common applications are recognized, among them Plex, Jellyfin, Emby, Immich and Sonarr. The page tells somebody watching from a scan or preview pictures where the record shows it, and names the setting to change if there is one.
 - New: the page and the dashboard tile say how much the disks slept, and after a week whether that is more or less than usual. The tile can be compact and leave disks out.
 - New: Top causes shows at which hours a program wakes disks, and whether it comes back at a regular interval. A grid shows the last 7 days hour by hour.
+- Names have one form everywhere, first what it is, then which one: "Container …", "Script …", "SSH commands from …", "Network access from …".
 - Better names: computers behind NFS, ssh and Samba, programs that have ended, containers without a name, VMs with spaces in their name.
 - Suggestions (experimental) also find programs that keep a disk awake for next to nothing, files of containers and VMs on array disks, and disks set to never spin down. Each one says what the downside is.
 - Fixed: some wake-ups were put down to the wrong program, and two scripts of the same interpreter were counted as one.

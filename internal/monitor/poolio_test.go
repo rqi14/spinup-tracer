@@ -84,10 +84,10 @@ func TestPoolIO(t *testing.T) {
 
 	r := m.PoolIO()
 	want := []PoolProcRate{
-		{"smbd", "", 0, 200000},
-		{"app (container)", "worker --big", 10000, 40000},
-		{"rsync", "", 10000, 0},
-		{"backup.sh", "", 3000, 0},
+		{"Network access", "", 0, 200000},
+		{"Container app", "worker --big", 10000, 40000},
+		{"Program rsync", "", 10000, 0},
+		{"Program backup.sh", "", 3000, 0},
 	}
 	if !r.Ready || !r.Traced || fmt.Sprint(r.Procs) != fmt.Sprint(want) {
 		t.Errorf("got  %+v\nwant %+v", r, want)

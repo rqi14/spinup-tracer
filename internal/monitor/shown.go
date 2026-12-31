@@ -11,9 +11,10 @@ import (
 
 // Shown is a wake-up in words. The page and the command line both print this, neither works anything out itself.
 type Shown struct {
-	Who     string      `json:"who,omitempty"` // see words
-	Summary string      `json:"summary"`
-	Files   []ShownFile `json:"files,omitempty"` // the most telling first
+	Who      string      `json:"who,omitempty"` // see words
+	Programs []string    `json:"programs,omitempty"`
+	Summary  string      `json:"summary"`
+	Files    []ShownFile `json:"files,omitempty"` // the most telling first
 }
 
 type ShownFile struct {
@@ -21,16 +22,16 @@ type ShownFile struct {
 	Tag  string `json:"tag,omitempty"` // R, W, RW or where it was found
 }
 
-// words returns who woke the disk, "" when that is not known, and the sentence about it.
-func (w *Wake) words() (who, summary string) {
+// words returns who woke the disk, "" when that is not known, the programs, and the sentence about it.
+func (w *Wake) words() (who string, programs []string, summary string) {
 	if w.said != "" {
-		return w.who, w.said
+		return w.who, w.progs, w.said
 	}
 	at := w.decoded()
 	if c := causeFrom(at); !strings.HasPrefix(groupKey(c.group()), "unknown:") {
-		who = c.short()
+		who, programs = c.short()
 	}
-	return who, summaryOf(w, at)
+	return who, programs, summaryOf(w, at)
 }
 
 // decoded returns the attribution, nil when there is none.
@@ -51,7 +52,7 @@ func (x wakeShown) MarshalJSON() ([]byte, error) {
 		return nil, err
 	}
 	var s Shown
-	s.Who, s.Summary = x.w.words()
+	s.Who, s.Programs, s.Summary = x.w.words()
 	if at := x.w.decoded(); at != nil {
 		s.Files = filesOf(x.w.Disk, at)
 	}

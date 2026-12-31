@@ -481,7 +481,7 @@ func (h *history) idleAdvice(id string, e *idleOf) Advice {
 func (h *history) remedy(key string, e *idleOf) (how, lose string) {
 	it, once := "it", "New files, backups or alerts then wait up to a day."
 	if len(e.keys) > 1 {
-		it = groupLabel(key)
+		it = jobLabel(key)
 	}
 	switch {
 	case strings.Contains(key, "cache.dirs") || strings.Contains(key, "cache_dirs"):
@@ -583,30 +583,6 @@ func (h *history) files() []Advice {
 		Lose: "It takes room on the pool, and parity does not protect files there, so keep a backup."}}
 }
 
-// early names containers and VMs with files on an array disk, on the first days: most servers whose disks never sleep have
-// this. It says no more than what was seen; from then on files() decides.
-func (h *history) early() (out []string) {
-	if !h.pool || h.days(h.from) >= minIdle {
-		return nil
-	}
-	for _, d := range h.disks {
-		if d.typ != "Data" {
-			continue
-		}
-		share, keys := "", []string(nil)
-		for k, a := range d.apps {
-			if typ, _, _ := strings.Cut(k, ":"); (typ == "container" || typ == "vm") && a.Last-a.First >= 3*3600 && h.now-float64(a.Last) < 86400 {
-				share, keys = max(share, a.Share), append(keys, k)
-			}
-		}
-		if len(keys) > 0 {
-			slices.Sort(keys)
-			out = append(out, fmt.Sprintf("First finding, not certain yet: %s used files of the share %s on %s again and again. Files of containers and VMs belong on an SSD pool; on an array disk they can keep it awake all day.", some(labels(keys)), share, d.name))
-		}
-	}
-	return out
-}
-
 // never: array disks with a setting of their own not to spin down, while others do.
 func (h *history) never() []Advice {
 	var disks []string
@@ -644,7 +620,7 @@ func (h *history) never() []Advice {
 
 func labels(keys []string) (out []string) {
 	for _, k := range keys {
-		out = append(out, groupLabel(k))
+		out = append(out, jobLabel(k))
 	}
 	return out
 }

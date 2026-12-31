@@ -325,9 +325,6 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, string, []byte) {
 				}
 				putf(&b, "  %s  %s  days: %d  woke: %s  last: %s\n", when, f.Who, f.Days, strings.Join(ds, " "), m.ts(f.Last))
 			}
-			for _, s := range as.Early {
-				putf(&b, "- %s\n", s)
-			}
 			for _, a := range as.Advice {
 				putf(&b, "- %s\n  %s\n  Downside: %s\n", a.Text, a.How, a.Lose)
 			}

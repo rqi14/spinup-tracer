@@ -15,15 +15,15 @@ Both show the same records. Nothing is recorded differently.
 
 ## Reading an entry
 
-Click an entry in **Top causes** or **Recent wake-ups** to open it. It begins with plain words: what the program does, for example "The program tar packs files into one archive, or unpacks them". Then comes **What you can do**. The exact commands, and what started them, are under **Technical details**. You do not need those to find the cause, but they help if you ask somebody.
+Click an entry in **Top causes** or **Recent wake-ups** to open it. It begins with plain words: what the program does, for example "The program tar packs files into one archive, or unpacks them". If it is known what the program was doing and which setting changes that, **What you can do** names the setting. Otherwise there is no advice, because a guess would only mislead. The exact commands, and what started them, are under **Technical details**. You do not need those to find the cause, but they help if you ask somebody.
 
-**Common applications** get an answer of their own: Plex, Jellyfin, Emby, Sonarr, Radarr, Lidarr, Bazarr, Prowlarr, Immich, Nextcloud, qBittorrent, Transmission, Deluge, SABnzbd, NZBGet, Syncthing, Tdarr, Unmanic, Duplicati, Frigate, Navidrome, Audiobookshelf, Komga, Kavita, PhotoPrism, Paperless-ngx, Scrutiny, Home Assistant and Netdata. For these the page tells apart, as far as the recorded command shows it, whether somebody was watching or the application was scanning, making preview pictures or checking files. It names the setting to change and what you lose by it. If the record does not show which it was, it says so. The applications themselves are not asked.
+**Common applications** get an answer of their own: Plex, Jellyfin, Emby, Sonarr, Radarr, Lidarr, Bazarr, Prowlarr, Immich, Nextcloud, qBittorrent, Transmission, Deluge, SABnzbd, NZBGet, Syncthing, Tdarr, Unmanic, Duplicati, Frigate, Navidrome, Audiobookshelf, Komga, Kavita, PhotoPrism, Paperless-ngx, Scrutiny, Home Assistant and Netdata. For these the page tells apart, as far as the recorded command shows it, whether somebody was watching or the application was scanning, making preview pictures or checking files. Where a setting changes just that, it names the setting and what you lose by it. If the record does not show which it was, it says so and gives no advice. The applications themselves are not asked.
 
 Two examples, both made up:
 
 ### A media manager that looks through its library
 
-> **media-manager (container)**: kept disk1 awake for 24 h in the last 24 hours, 0 wake-ups, about every 20 minutes
+> **Container media-manager**: kept disk1 awake for 24 h in the last 24 hours, 0 wake-ups, about every 20 minutes
 
 **What it means.** The container looks through the folder with your films every 20 minutes. It reads very little. But disk1 only goes to sleep after 30 minutes without any use, and that moment never comes. There are 0 wake-ups because the disk never slept.
 
@@ -31,7 +31,7 @@ Two examples, both made up:
 
 ### A photo album that wakes a disk at night
 
-> **photo-album (container)**: kept disk2 awake for 5 h in the last 7 days, 9 wake-ups, most of them between 3 and 4 o'clock; last file `/mnt/disk2/photos/2024/IMG_0412.jpg`
+> **Container photo-album**: kept disk2 awake for 5 h in the last 7 days, 9 wake-ups, most of them between 3 and 4 o'clock; last file `/mnt/disk2/photos/2024/IMG_0412.jpg`
 
 **What it means.** Every night at about 3 o'clock the container does a job, for example it looks for new photos. The other two wake-ups were at other times: probably somebody opened the album. A disk that wakes when you look at your photos does what it should.
 
@@ -39,18 +39,24 @@ Two examples, both made up:
 
 ## What the words mean
 
+A name always says first what it is, then which one. Advanced also shows the programs behind it.
+
 | You see | It means |
 |---|---|
-| **container** | One of the applications on Unraid's Docker tab. Change it in the settings of that application. |
-| **VM** | A virtual machine. Which program inside it used the disk cannot be seen from outside. |
-| **plugin** | A plugin on Unraid's Plugins tab. |
-| **script** | A file with a list of commands, for example one of yours in User Scripts. |
-| **cron job** | Something the server starts by itself at fixed times. Many plugins and User Scripts do this. |
-| **from ssh** | Somebody, or a program, logged in to the server over the network and ran a command. The address says from which computer. |
-| **smbd for** a user | A computer opened a shared folder of the server, as Windows and macOS do. |
-| **nfsd for** an address | The same over NFS, which Linux computers often use. |
-| **basic commands** | Simple steps such as copying, moving or deleting files. The script behind them is not known. |
-| **the system itself** | Unraid looked something up or saved data, and no program was seen behind it. |
+| **Container** … | One of the applications on Unraid's Docker tab. Change it in the settings of that application. |
+| **VM** … | A virtual machine. Which program inside it used the disk cannot be seen from outside. |
+| **Plugin** … | A plugin on Unraid's Plugins tab. |
+| **Script** … | A file with a list of commands, for example one of yours in User Scripts. |
+| **Scheduled job** … | Something the server starts by itself at fixed times. |
+| **SSH commands from** … | Somebody, or a program, logged in to the server over the network and ran commands. The address says from which computer. If one computer has several entries, the programs behind the name tell them apart. |
+| **Network access from** … | A computer opened a shared folder of the server (SMB or NFS). |
+| **Terminal commands** | Commands typed in a terminal of the server. |
+| **Unraid web interface** | Something a page of Unraid did while it was open. |
+| **Unraid mover** | The mover, which moves files between the pools and the array. |
+| **Program** … | A program that runs on the server itself, outside of a container. |
+| **Commands of an unknown script** | Simple steps such as copying, moving or deleting files. The script behind them is not known. |
+| **The system itself** | Unraid looked something up or saved data, and no program was seen behind it. |
+| **Cause unknown** | It could not be seen what woke the disk. |
 | **parity** | The parity disk must be written each time something is written to an array disk. So the entry names what wrote to the other disk. |
 
 ## The sections
@@ -78,7 +84,7 @@ Point at a part, or tap it, to see its times and what kept the disk awake at tha
 
 One line per wake-up, the newest first. Choose a disk, or search the latest 500 by container, script or file. The cause appears about 20 seconds after the wake-up.
 
-Sometimes a disk wakes up **without any read or write being seen**. Then the entry lists what to check:
+Sometimes a disk wakes up **without any read or write being seen**. The entry then says so. What can cause it:
 
 - a tool that asks the disk for its status or temperature, such as Scrutiny or a Home Assistant integration
 - the disk itself, which can start for its own reasons
@@ -113,7 +119,7 @@ What could have let the disks sleep more in the last 14 days, with the downside 
 - to let a script wait until the disks are awake anyway, with [`spinuptracer wait`](command-line.md#let-a-script-wait)
 - a longer spin-down delay, if a disk often wakes soon after it fell asleep
 
-Most need 3 to 5 days of records, the last one a week. On the first days you may see a first finding that is not certain yet. The hours are a careful estimate, at the low end. A suggestion that you followed disappears within 3 days. **Hide** removes one in this browser.
+Most need 3 to 5 days of records, the last one a week. The hours are a careful estimate, at the low end. A suggestion that you followed disappears within 3 days. **Hide** removes one in this browser.
 
 "Nothing to suggest" does not mean that all is well, so look at Top causes too. Some things are never suggested: large scans, programs that come back only every few hours without a schedule on the server, and anything that a computer on your network does.
 

@@ -85,8 +85,8 @@ func TestAdviceJobsOneAfterTheOther(t *testing.T) {
 	}
 	settle()
 	a := has(e.m.advise().Advice, "together")
-	if a == nil || !strings.Contains(a.Text, "media (container) first uses disk1 and disk2 at about 03:0") ||
-		!strings.Contains(a.Text, "photos (container) first uses disk1 at about 04:30") || a.Saves < 6 || a.Saves > 7 {
+	if a == nil || !strings.Contains(a.Text, "Container media first uses disk1 and disk2 at about 03:0") ||
+		!strings.Contains(a.Text, "Container photos first uses disk1 at about 04:30") || a.Saves < 6 || a.Saves > 7 {
 		t.Fatalf("%+v", a)
 	}
 }
@@ -477,11 +477,11 @@ func TestFixedJobs(t *testing.T) {
 	}
 	sort.Slice(e.m.wakes, func(i, j int) bool { return e.m.wakes[i].T < e.m.wakes[j].T })
 	f := e.m.advise().Fixed
-	if len(f) != 2 || f[0].Who != "backup (container)" || f[0].At != "02:50" || f[0].Woke["disk2"] != 8 || f[0].Woke["parity"] != 3 || f[0].Days != 8 || f[1].Who != "midnight (container)" || f[1].At != "23:57" || f[1].Woke["disk1"] != 4 {
+	if len(f) != 2 || f[0].Who != "Container backup" || f[0].At != "02:50" || f[0].Woke["disk2"] != 8 || f[0].Woke["parity"] != 3 || f[0].Days != 8 || f[1].Who != "Container midnight" || f[1].At != "23:57" || f[1].Woke["disk1"] != 4 {
 		t.Errorf("%+v", f)
 	}
 	_, _, body := e.m.Serve("GET", "/api/advice", map[string][]string{"format": {"text"}})
-	if !strings.Contains(string(body), "about 02:50 (seen)  backup (container)  days: 8  woke: disk2=8 parity=3  last: ") {
+	if !strings.Contains(string(body), "about 02:50 (seen)  Container backup  days: 8  woke: disk2=8 parity=3  last: ") {
 		t.Errorf("%s", body)
 	}
 }

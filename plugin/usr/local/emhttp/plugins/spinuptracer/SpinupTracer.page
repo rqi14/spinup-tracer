@@ -542,18 +542,18 @@ function who(x){
   if(x.paused) return mut(E(x.shown.summary));
   var a=x.attribution||{}, cl=a.clients||[], h='';
   // New records carry a one-sentence root cause; plain words follow, the per-process details are folded.
-  var nm=x.shown.who, head=a.summary?(nm?'<b>'+E(nm)+'</b><br>'+E(a.summary):'<b>'+E(a.summary)+'</b>'):'';
-  if(head) head+=x.pending?'<br>':W.html(causeOfWake(x),programs(a));
+  var nm=x.shown.who, plain=x.pending?'':W.html(causeOfWake(x),programs(a)), short=!adv&&nm&&plain;   // the technical sentence is then among the details
+  var head=a.summary?(nm?'<b>'+E(nm)+'</b>'+(adv?progs(x.shown):'')+(short?'':'<br>'+E(a.summary)):'<b>'+E(a.summary)+'</b>')+(plain||'<br>'):'', said=short?E(a.summary)+'<br>':'';
   if(cl.length){
     var list=function(l){return l.slice(0,3).map(function(c){return clientHtml(c,wid)}).join('<br>')+(l.length>3?'<br>'+mut('+'+(l.length-3)+' more'):'')};
     var first=cl[0], dirt=a.dirtiers||[];
     h=((first.kernel||first.via==='kernel')&&dirt.length?list(dirt)+'<br>'+mut('the system then saved it to the disk:')+'<br>':'')+list(cl);
-    return head+tech('w'+wid,h);
+    return head+tech('w'+wid,said+h);
   }
   if(!head) return mut(E(x.shown.summary));
   if(!(a.dirtiers||[]).length&&(a.execs||[]).length)
     h=a.execs.slice(0,6).map(function(e){return mut(E(e.exe)+ctrTag(e.container)+(e.parents&&e.parents.length?' \u2190 '+chain(e.parents,wid):'')+(e.background?' (also runs regularly)':''))}).join('<br>');
-  return head+tech('w'+wid,h);
+  return head+tech('w'+wid,said+h);
 }
 function fileHtml(f){return '<span class="dw-path">'+E(f.text)+'</span>'+(f.tag?tag(f.tag):'')}
 function files(x){
@@ -579,13 +579,14 @@ document.getElementById('dw-w-view').addEventListener('click',function(ev){
   wView.view=b.getAttribute('data-view'); shown=15; wSave(); uiSave(); wShow(); fLoad();
 });
 function arrowOf(open){return '<span class="dw-arrow'+(open?' dw-down':'')+'"><i></i></span>'}
-function brief(x){return x.shown.who?E(x.shown.who):x.attribution&&!x.paused?E(x.shown.summary):mut(E(x.shown.summary))}
+function progs(x){return (x.programs||[]).length?' '+mut(E(x.programs.join(', '))):''}   // what ran, after the title
+function brief(x){return x.shown.who?E(x.shown.who)+(adv?progs(x.shown):''):x.attribution&&!x.paused?E(x.shown.summary):mut(E(x.shown.summary))}
 function wakeRow(x){
   var a=x.attribution||{}, b=a.block_kb, open=allRows()||expanded[x.id]===true, f=open?[]:x.shown.files||[], more=f.length-1, name=more<0?'':f[0].text, none=x.legacy||x.paused||x.pending?'':mut('not recorded');
   var rw=x.reads==null||!x.had_io&&!x.reads&&!x.writes?'-':E(x.reads)+' / '+E(x.writes);
   var arrow=allRows()?'':'<button type="button" class="dw-more" data-wake="'+E(x.id)+'" aria-expanded="'+open+'" aria-label="Details of '+E(x.disk+' '+F(x.t))+'">'+arrowOf(open)+'</button>'+F(x.t);
   var head='<tr id="dw-wake-'+E(x.id)+'"'+(open?'':' class="dw-one"')+'><td>'+(arrow||F(x.t))+'<td>'+E(x.disk)+'<td>'+rw;
-  if(!open) return head+'<td title="'+E(x.shown.summary)+'">'+brief(x)+(x.note?' '+tag(x.note):'')+'<td title="'+E(name)+'">'+(more>0?mut('+'+more+' ')+' ':'')+(E(name)||none);
+  if(!open) return head+'<td title="'+E(x.shown.summary)+'">'+brief(x)+(x.note?' '+tag(x.note):'')+'<td title="'+E(name)+'">'+(more>0&&adv?mut('+'+more)+' ':'')+(E(name)||none);
   return head+(b&&adv?'<br>'+mut('blk R '+E(b.R)+' W '+E(b.W)+' KB'):'')
    +'<td>'+who(x)+(x.note?'<br>'+tag(x.note):'')+'<td>'+(files(x)||none);
 }
@@ -627,18 +628,19 @@ function hours(h){return h>=10?Math.round(h)+' h':h>=1?h.toFixed(1)+' h':Math.ro
 function causeDetail(x){
   var w=x.count&&wakeCache[x.example.id+' '+x.last], a=w&&w.attribution||{}, one=x.uses===1, k=causeKey(x);
   var out=W.html(Object.assign({noio:w&&!w.error&&!(a.clients||[]).length&&!(a.dirtiers||[]).length},x),programs(a));
-  var note='It used the disks in '+(one?'one period':T.count(+(x.uses||x.count),'separate period'))+'. A disk stays awake for the spin-down delay after its last use, so that makes '+(x.estimated?'at least ':'')+hours(x.awake_h)+' awake, not '+hours(x.awake_h)+' of reading and writing.';
+  var many=T.names(x.awake_per_disk).length>1;
+  var note='It used the disks in '+(one?'one period':T.count(+(x.uses||x.count),'separate period'))+'. After each use a disk stays awake for a while (its spin-down delay), so this is '+(x.estimated?'at least ':'')+hours(x.awake_h)+' awake'+(many?', all its disks added up':'')+', not '+hours(x.awake_h)+' of reading and writing.';
   if(x.type==='system') note='Only the time in which no program had used the disk is counted here.';
-  else if(!x.estimated) note+=' For '+hours(x.alone_h)+' of it no other program had used the disk.';
+  else if(!x.estimated) note+=' Without it, the disks could have slept up to '+hours(x.alone_h)+' more.';
   out+='<div>'+note+(x.count?'':' It did not wake a disk in this period, it only kept them from sleeping.')+'</div>';
   if(x.name==='basic commands') out+='<div>These are rm, mkdir, mv, cp and the like, from a script or session whose name is not known.</div>';
-  if(w&&!w.error) out+='<div>Latest wake-up: '+F(w.t)+', '+E(w.disk)+'. '+E(w.shown.summary)+'</div>'; else if(x.count) out+='<div>'+(w?'<span class="red-text">'+E(w.error)+'</span>':mut('loading...'))+'</div>';
+  if(w&&!w.error) out+='<div>Latest wake-up: '+F(w.t)+', '+E(w.disk)+'.'+(adv?' '+E(w.shown.summary):'')+'</div>'; else if(x.count) out+='<div>'+(w?'<span class="red-text">'+E(w.error)+'</span>':mut('loading...'))+'</div>';
   var h=T.about(x), parts=x.parts||[];
   if(parts.length>1) h+=mut('It woke disks in these ways:')+parts.slice(0,8).map(function(p){return '<br>'+E(p.count)+'&times; <span class="dw-path">'+E(p.who)+'</span>'+kindTag(p.kind)}).join('')
     +(parts.length>8?'<br>'+mut('+'+(parts.length-8)+' more'):'')+'<br>';
   if(w&&!w.error){
     var list=(a.clients||[]).concat(a.dirtiers||[]), f=w.shown.files||[];
-    h+=mut('Latest wake-up:')+'<div class="dw-detail">'+(list.length?list.slice(0,10).map(function(p){return procHtml(p.proc,p.container,p.cmd,p.parents)}).join('')
+    h+=mut('Latest wake-up:')+'<div class="dw-detail">'+(adv?'':'<div>'+E(w.shown.summary)+'</div>')+(list.length?list.slice(0,10).map(function(p){return procHtml(p.proc,p.container,p.cmd,p.parents)}).join('')
         :(a.execs||[]).slice(0,10).map(function(e){return procHtml(e.exe,e.container,'',e.parents)}).join('')||mut('No program was recorded for this wake-up.'))
       +(f.length?mut('files:')+f.slice(0,20).map(function(i){return '<br>'+fileHtml(i)}).join(''):'')+'</div>';
   }
@@ -675,13 +677,14 @@ function causesHtml(c){
   var gone=document.getElementById('dw-causes-hidden'); gone.hidden=!noProg.length;
   gone.innerHTML=mut('Hidden: '+E(noProg.map(function(x){return x.who}).join(', '))+'.')+' <button type="button" class="dw-more dw-link">Show again</button>';
   var list=(c.culprits||[]).filter(function(x){return !hiddenProg(causeKey(x))}).slice(0,10), most=Math.max.apply(null,[1e-9].concat(list.map(function(x){return x.awake_h})));
+  var same=function(x){return list.filter(function(y){return y.who===x.who}).length>1};   // then the programs tell one from the other
   var rows=list.map(function(x){
     var k=causeKey(x), open=!!openCauses[k], per=x.awake_per_disk||{}, n=x.per_disk||{};
     var all=T.names(Object.assign({},per,n)).sort(byHours(per)).map(function(d){return '<span style="white-space:nowrap">'+E(d)+((c.never||[]).indexOf(d)<0?' '+hours(per[d]||0):'')+'</span>'}), disks=open?all.join(', '):few(all,3);
     var hrs=x.hours||[], top=Math.max.apply(null,[0].concat(hrs)), mh=W.mainHour(x);
     var when=top?'<span class="dw-hrs" aria-hidden="true">'+hrs.map(function(n){return '<i style="height:'+(n?Math.max(15,100*n/top):0)+'%"></i>'}).join('')+'</span>'+(mh>=0?'mostly '+W.clock(mh):x.count===1?'once, at '+W.clock(hrs.indexOf(1)):mut('different times')):mut('did not wake a disk');
     var tip=hrs.map(function(n,h){return n?W.clock(h)+' '+n+'\u00d7':''}).filter(Boolean).join(', ');
-    return '<tr><td class="dw-n">'+(x.estimated?'&ge; ':'')+hours(x.awake_h)+'<span class="dw-len" style="width:'+(6*x.awake_h/most).toFixed(2)+'em"></span><td class="dw-path"><button type="button" class="dw-more" data-cause="'+E(k)+'" aria-expanded="'+open+'" aria-label="Details of '+E(x.who)+'">'+arrowOf(open)+'</button>'+E(x.who)+(x.every_s?' '+mut('about every '+W.every(x.every_s)):'')
+    return '<tr><td class="dw-n">'+(x.estimated?'&ge; ':'')+hours(x.awake_h)+'<span class="dw-len" style="width:'+(6*x.awake_h/most).toFixed(2)+'em"></span><td class="dw-path"><button type="button" class="dw-more" data-cause="'+E(k)+'" aria-expanded="'+open+'" aria-label="Details of '+E(x.who)+'">'+arrowOf(open)+'</button>'+E(x.who)+(adv||same(x)?progs(x):'')+(x.every_s?' '+mut('(about every '+W.every(x.every_s)+')'):'')
       +'<td class="dw-n">'+E(x.count)+'<td>'+disks+'<td title="'+E(tip)+'">'+when+'<td>'+(x.count?F(x.last):'')+(open?'<tr class="dw-opened"><td><td colspan=5>'+causeDetail(x):'');
   }).join('');
   return '<tr><th title="How long disks were awake because of it, all disks added up. This includes the spin-down delay after each use; it is not the time spent reading and writing.">Kept awake<th>Who<th>Wake-ups<th title="Awake time per disk, the longest first">Disks<th title="At which hours of the day it woke disks, from 0 to 24">Wakes at<th>Last wake-up</tr>'
@@ -708,7 +711,7 @@ function renderAdvice(a){
   document.getElementById('dw-fixed').innerHTML=fixed
     ?'<p>Jobs that woke disks. '+mut('From the schedules of the server, or seen at the same time on 3 or more days. Disks that were awake already are not listed.')+'</p><table class="dw-t"><thead><tr><th>When</th><th>Who</th><th>Woke</th><th>Days</th><th>Last</th></tr></thead><tbody>'+fixed+'</tbody></table>'
     :'<p>'+mut('No scheduled job has woken a disk.')+'</p>';
-  document.getElementById('dw-advice').innerHTML=(advice.early||[]).map(function(t){return '<p>'+E(t)+'</p>'}).join('')+l.map(function(x){
+  document.getElementById('dw-advice').innerHTML=l.map(function(x){
     return '<p>'+E(x.text)+'<br>'+mut(E(x.how))+'<br>'+mut('Downside: '+E(x.lose))+' <button type="button" class="dw-more dw-link" data-hide="'+E(x.id)+'">Hide</button></p>'}).join('')
     +(advice.note?'<p>'+mut(E(advice.note))+'</p>':'')
     +(gone?'<p>'+mut(gone+' hidden,')+' <button type="button" class="dw-more dw-link" data-show>show</button></p>':'')
@@ -760,11 +763,10 @@ function fDisks(names){
     return '<button type="button" class="dw-chip" data-disk="'+E(n)+'" aria-pressed="'+(n===disk)+'">'+(n?E(n):'All disks')+'</button>'}).join('');
 }
 // What the search box suggests for a wake-up: what caused it, as Top causes names it, and containers that also used the disk.
-var UNNAMED=' (unnamed container)';
 function names(x,causes){
-  var a=x.attribution||{}, o={}, k=(causes||{})[x.id]||'', i=k.indexOf(':');
-  if(k==='system:') o['the system itself']='system'; else if(k.slice(i+1)) o[k.slice(i+1)+(k.slice(0,i)==='image'?UNNAMED:'')]=k.slice(0,i);
-  if(!x.paused) (a.clients||[]).concat(a.dirtiers||[]).forEach(function(c){var m=/^(?:(image|vm):)?(.*)/.exec(c.container||''), n=m[2]+(m[1]==='image'?UNNAMED:''); if(n&&!o[n]) o[n]=m[1]||'container'});
+  var a=x.attribution||{}, o={}, k=(causes||{})[x.id]||'', by=(x.shown.who||'').replace(/, probably$/,'');
+  if(by) o[by]=k.split(':')[0];
+  if(!x.paused) (a.clients||[]).concat(a.dirtiers||[]).forEach(function(c){var m=/^(?:(image|vm):)?(.*)/.exec(c.container||''), n=m[2]&&(m[1]==='vm'?'VM ':'Container ')+m[2]; if(n&&!o[n]) o[n]=m[1]||'container'});
   return o;
 }
 var known={};   // the suggestions, in lower case: one of these is looked for as a whole name, anything else as text
@@ -773,7 +775,7 @@ function suggest(w){
   known={};
   (w.wakes||[]).forEach(function(x){var o=names(x,w.causes); Object.keys(o).forEach(function(k){n[k]=(n[k]||0)+1; type[k]=o[k]; known[k.toLowerCase()]=true})});
   document.getElementById('dw-f-names').innerHTML=Object.keys(n).sort(function(a,b){return order.indexOf(type[a])-order.indexOf(type[b])||n[b]-n[a]||a.localeCompare(b)})
-    .map(function(k){return '<option value="'+E(k)+'" label="'+E((type[k]==='vm'?'VM':type[k])+', '+n[k]+'\u00d7')+'"></option>'}).join('');
+    .map(function(k){return '<option value="'+E(k)+'" label="'+E(T.count(n[k],'wake-up'))+'"></option>'}).join('');
 }
 function fLoad(){
   var q=wakesQuery(), id=JSON.stringify(q);

@@ -143,7 +143,7 @@ func Timeline(trs []Transition, wakes []Wake, busy map[string]*BusyLog, names []
 		}
 		for _, w := range wakes {
 			if w.Disk == name && w.T >= from && w.T <= now {
-				who, summary := w.words()
+				who, _, summary := w.words()
 				dt.Wakes = append(dt.Wakes, TimelineWake{w.ID, w.T, who, summary})
 			}
 		}

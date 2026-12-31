@@ -105,7 +105,7 @@ func TestCausesNameWhoKeepsADiskAwake(t *testing.T) {
 	}
 	_, _, b := e.m.Serve("GET", "/api/state", nil)
 	must(t, json.Unmarshal(b, &s))
-	if l := s.Disks["disk1"].Last; l == nil || l.Who != "media (container)" || !l.Write || l.File != "/mnt/disk1/f" {
+	if l := s.Disks["disk1"].Last; l == nil || l.Who != "Container media" || !l.Write || l.File != "/mnt/disk1/f" {
 		t.Errorf("last = %+v", l)
 	}
 
@@ -268,8 +268,8 @@ func TestHolders(t *testing.T) {
 	code, _, b := e.m.Serve("GET", "/api/holders", url.Values{"disk": {"disk1"}, "hours": {"24"}})
 	var h Holders
 	must(t, json.Unmarshal(b, &h))
-	if code != 200 || h.Hold != 1800 || h.Never || len(h.Users) != 2 || h.Users[0].Who != "backup (script)" ||
-		h.Users[1].Who != "media (container)" || len(h.Users[1].Spans) != 1 || h.Users[1].Spans[0] != (span{now - 3000, now - 2000}) {
+	if code != 200 || h.Hold != 1800 || h.Never || len(h.Users) != 2 || h.Users[0].Who != "Script backup" ||
+		h.Users[1].Who != "Container media" || len(h.Users[1].Spans) != 1 || h.Users[1].Spans[0] != (span{now - 3000, now - 2000}) {
 		t.Errorf("%d %s", code, b)
 	}
 	e.m.OnAccess(attrib.Access{T: float64(now), Dev: dev(9, 1), Disk: true, Via: "direct", Path: "/mnt/disk1/f",
@@ -379,7 +379,7 @@ func TestLoginProgramIsNotTheName(t *testing.T) {
 
 func TestFreshWakeIsNotCalledUnknown(t *testing.T) {
 	w := Wake{Pending: true}
-	if _, s := w.words(); strings.Contains(s, "not captured") {
+	if _, _, s := w.words(); strings.Contains(s, "not captured") {
 		t.Fatal(s)
 	}
 	s := stateFile{Wakes: []Wake{{ID: 1, T: 1.7e9, Pending: true}}}
