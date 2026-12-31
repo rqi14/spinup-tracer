@@ -10,6 +10,7 @@ function is(what,x,progs,...want){   // each a part of the text, "!" in front: m
 }
 const c=(name,cmd,o)=>Object.assign({type:'container',name,cmd},o), at=h=>Array.from({length:24},(_,i)=>i===h?9:0);
 is('unknown container',c('thing','tar -cf x'),['tar'],'A Docker container.','The program tar packs','There is no pattern');
+is('at one time',c('thing','x',{hours:at(19)}),[],'Mostly at about 19:00. If that is when you use it, nothing is wrong. Otherwise look in the settings');
 is('at an interval',c('thing','x',{every_s:1200}),[],'about every 20 minutes','with that interval');
 is('files on the array',c('thing','x',{apps:{disk2:'appdata'}}),[],'on disk2 (share appdata)','SSD pool');
 is('VM',{type:'vm',name:'Windows 11',cmd:'/usr/bin/qemu-system-x86_64'},['qemu'],'A virtual machine.','not which program inside','Look inside','!The program');

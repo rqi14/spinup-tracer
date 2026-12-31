@@ -71,7 +71,7 @@ function explain(x,progs){
     var set=is.known.filter(function(i){return !i.play}).map(function(i){return i.todo||app.todo}); if(!set.length) set=[app.todo];
     todo.push(time); set.filter(function(s,i){return set.indexOf(s)===i}).slice(0,2).forEach(function(s){todo.push(app.app+': '+s)});
   }else if(mover) todo.push('This is normal. How often it runs is set in Settings > Scheduler.');
-  else if(t==='container'||t==='image') todo.push(time+(time?'Look in the settings of this container for something with that '+(ev?'interval':'time')+', such as a scan of the library, making thumbnails, a backup or watching folders for changes, and '+less+'.'
+  else if(t==='container'||t==='image') todo.push(time+(time?(ev?'Look':'If that is when you use it, nothing is wrong. Otherwise look')+' in the settings of this container for something with that '+(ev?'interval':'time')+', such as a scan of the library, making thumbnails, a backup or watching folders for changes, and '+less+'.'
       :'There is no pattern to it so far. If you were using it then, nothing is wrong. Otherwise look in its settings for scanning the library or watching folders for changes.'));
   else if(t==='vm') todo.push(time+'Look inside the virtual machine for a backup, a virus scanner, a search index or an update'+(time?' with that '+(ev?'interval':'time'):'')+'.');
   else if(t==='plugin') todo.push(time+'Look at the settings page of this plugin for a schedule, and '+less+'.');

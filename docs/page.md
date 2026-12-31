@@ -15,13 +15,15 @@ Both show the same records. Nothing is recorded differently.
 
 ## Reading an entry
 
-Click an entry in **Top causes** or **Recent wake-ups** to open it. It begins with plain words: what the program does, for example "tar packs files into one archive, or unpacks them". Then comes **What you can do**. The exact commands, and what started them, are under **Technical details**. You do not need those to find the cause, but they help if you ask somebody.
+Click an entry in **Top causes** or **Recent wake-ups** to open it. It begins with plain words: what the program does, for example "The program tar packs files into one archive, or unpacks them". Then comes **What you can do**. The exact commands, and what started them, are under **Technical details**. You do not need those to find the cause, but they help if you ask somebody.
+
+**Common applications** get an answer of their own: Plex, Jellyfin, Emby, Sonarr, Radarr, Lidarr, Bazarr, Prowlarr, Immich, Nextcloud, qBittorrent, Transmission, Deluge, SABnzbd, NZBGet, Syncthing, Tdarr, Unmanic, Duplicati, Frigate, Navidrome, Audiobookshelf, Komga, Kavita, PhotoPrism, Paperless-ngx, Scrutiny, Home Assistant and Netdata. For these the page tells apart, as far as the recorded command shows it, whether somebody was watching or the application was scanning, making preview pictures or checking files. It names the setting to change and what you lose by it. If the record does not show which it was, it says so. The applications themselves are not asked.
 
 Two examples, both made up:
 
 ### A media manager that looks through its library
 
-> **media-manager (container)**: kept disk1 awake for 24 h in the last 24 hours, 0 wake-ups, about every 20 min
+> **media-manager (container)**: kept disk1 awake for 24 h in the last 24 hours, 0 wake-ups, about every 20 minutes
 
 **What it means.** The container looks through the folder with your films every 20 minutes. It reads very little. But disk1 only goes to sleep after 30 minutes without any use, and that moment never comes. There are 0 wake-ups because the disk never slept.
 
@@ -40,7 +42,7 @@ Two examples, both made up:
 | You see | It means |
 |---|---|
 | **container** | One of the applications on Unraid's Docker tab. Change it in the settings of that application. |
-| **VM** | A virtual machine. Which program inside it used the disk cannot be seen. |
+| **VM** | A virtual machine. Which program inside it used the disk cannot be seen from outside. |
 | **plugin** | A plugin on Unraid's Plugins tab. |
 | **script** | A file with a list of commands, for example one of yours in User Scripts. |
 | **cron job** | Something the server starts by itself at fixed times. Many plugins and User Scripts do this. |
@@ -90,7 +92,7 @@ What kept your disks awake in the last 24 hours, 3, 7 or 30 days, the most hours
 
 - a **bar** for the hours it kept disks awake
 - **small columns** for the hours of the day at which it woke disks
-- **"about every 20 min"** if it comes back at a regular interval. After a restart of the plugin it takes a few visits until this shows again.
+- **"about every 20 minutes"** if it comes back at a regular interval. After a restart of the plugin it takes a few visits until this shows again.
 
 The hours are the time a disk stayed awake because of it, not the time it was reading or writing. Each use counts with the spin-down delay after it. Two programs can keep a disk awake at the same time, so an opened entry also says for how much of the time no other program used the disk. A disk that you set to never spin down is not counted.
 

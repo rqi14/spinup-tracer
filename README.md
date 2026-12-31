@@ -22,7 +22,7 @@ https://github.com/rqi14/spinup-tracer/releases/latest/download/spinuptracer.plg
 
 1. Let it run for a day. It knows nothing about the time before you installed it.
 2. Open **Tools > Spinup Tracer** and look at **Top causes**. The entry at the top kept your disks awake the longest.
-3. Click it. It says in plain words what the program does and what you can do. [Two examples](https://github.com/rqi14/spinup-tracer/blob/main/docs/page.md#reading-an-entry)
+3. Click it. It says in plain words what the program does and what you can do. For common applications such as Plex, Jellyfin, Immich and Sonarr it names the setting. [Two examples](https://github.com/rqi14/spinup-tracer/blob/main/docs/page.md#reading-an-entry)
 4. Change the setting that causes it: for example, run a library scan less often, or move a log from the array to an SSD pool.
 
 A program can keep a disk awake without ever waking it. One small read every 20 minutes is enough, because each read starts the spin-down delay again. That is why Top causes counts hours, not only wake-ups.

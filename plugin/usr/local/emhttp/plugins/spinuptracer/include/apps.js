@@ -10,9 +10,9 @@ window.SpinupApps=[
  // https://forums.plex.tv/t/errors-detecting-credits/935640
  {app:"Plex",ctr:"(^|[^a-z0-9])(plex([-_. ]?(media[-_. ]?server|server|pass|ms|docker|[0-9]))*|pms([-_. ]?docker)?)$",prog:"Plex Media Serv|Plex Media Scan|Plex Transcoder|Plex Tuner Serv|^PMS ",
   todo:"Settings > Server > Library: turn off \"Scan my library periodically\" or choose a longer \"Library scan interval\"; night jobs run at the \"Schedule Time\" under Settings > Server > Scheduled Tasks (default 3am to 6am). With fewer scans, new files appear in Plex later.",is:[
-   {when:"Plex Media Scanner.* --server-action \\S*(credits|voiceActivity|addetect|intro)|PlexCreditsDetection",say:"Plex was examining a video to find its intro, credits, ads or speech. Nobody was watching because of this.",todo:"Settings > Server > Library: set \"Generate intro video markers\", \"Generate credits video markers\" and \"Generate ad video markers\" to \"never\" or \"as a scheduled task\". With \"never\" you lose the skip buttons for new videos."},
+   {when:"Plex Media Scanner.* --server-action \\S*(credits|voiceActivity|addetect|intro)|PlexCreditsDetection",say:"Plex was examining a video to find its intro, credits, ads or speech. This runs in the background, not because somebody was watching.",todo:"Settings > Server > Library: set \"Generate intro video markers\", \"Generate credits video markers\" and \"Generate ad video markers\" to \"never\" or \"as a scheduled task\". With \"never\" you lose the skip buttons for new videos."},
    {when:"Plex Media Scanner.* --analyze-deeply(\\s|$)",say:"Plex was reading a whole file to measure its bitrate, a nightly maintenance job.",todo:"Settings > Server > Scheduled Tasks: turn off \"Perform extensive media analysis during maintenance\". Plex then judges less exactly how much bandwidth a video needs."},
-   {when:"Plex Media Scanner.* (--generate|-g|--index|-b|--chapter-thumbs-only)(\\s|$)",say:"Plex was making preview pictures from your videos. Nobody was watching because of this.",todo:"Settings > Server > Library: set \"Generate video preview thumbnails\" and \"Generate chapter thumbnails\" to \"never\". New videos then have no pictures when you jump forward or choose a chapter."},
+   {when:"Plex Media Scanner.* (--generate|-g|--index|-b|--chapter-thumbs-only)(\\s|$)",say:"Plex was making preview pictures from your videos. This runs in the background, not because somebody was watching.",todo:"Settings > Server > Library: set \"Generate video preview thumbnails\" and \"Generate chapter thumbnails\" to \"never\". New videos then have no pictures when you jump forward or choose a chapter."},
    {when:"Plex Media Scanner.* (--analyze|-a)(\\s|$)",say:"Plex was examining a media file (length, codec, pictures). This is background work, not someone watching."},
    {when:"Plex Media Scanner.* (--scan|-s|--refresh|-r)(\\s|$)",say:"Plex was looking through your library folders for new or changed files."},
    {when:"Plex Media Scan",say:"Plex was scanning or analysing your library in the background. This program is not used to play anything."},
@@ -26,10 +26,10 @@ window.SpinupApps=[
  // https://github.com/jellyfin/jellyfin/blob/v12.4/MediaBrowser.MediaEncoding/Subtitles/SubtitleEncoder.cs
  {app:"Jellyfin",ctr:"(^|[^a-z0-9])(jellyfin)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"(^|/)jellyfin(-ffmpeg/ff(mpeg|probe))?(\\s|$)",
   todo:"Dashboard > Scheduled Tasks > \"Scan Media Library\": change the trigger (default every 12 hours) to once a day at an hour when the disks are awake anyway. New files that real time monitoring misses then appear later.",is:[
-   {when:"(^|/)ffmpeg -loglevel error ",say:"Jellyfin was making the small preview pictures you see when you move along the time bar (trickplay). Nobody was watching because of this.",todo:"Dashboard > Libraries > Manage library: turn off \"Enable trickplay image extraction\"; the task \"Generate Trickplay Images\" (daily at 3:00 by default) then skips that library. You lose the preview pictures for new videos."},
-   {when:"-threads \\d+ -v quiet -vframes 1",say:"Jellyfin was taking a still picture out of a video, for a chapter or as its cover. Nobody was watching because of this.",todo:"Dashboard > Libraries > Manage library: turn off \"Enable chapter image extraction\"; the task \"Extract Chapter Images\" (daily at 2:00 by default) then skips that library. You lose the chapter pictures for new videos."},
-   {when:"(^|/)ffmpeg -hide_banner (-threads \\d+ )?-loglevel ",say:"The Intro Skipper add-on of Jellyfin was examining a video to find its intro and credits. Nobody was watching because of this.",todo:"Dashboard > Scheduled Tasks > \"Detect and Analyze Media Segments\": change its time (default midnight) or remove the trigger. Without it, new episodes get no skip button."},
-   {when:"-af ebur128|(^|/)ffmpeg -hide_banner (-f concat -safe 0 )?-i ",say:"Jellyfin was measuring how loud your music is. Nobody was listening because of this.",todo:"Dashboard > Libraries > Manage library: turn off \"Enable LUFS scan\" for the music library; the task \"Audio Normalization\" (every 24 hours by default) then skips it. New songs are no longer played at an even volume."},
+   {when:"(^|/)ffmpeg -loglevel error ",say:"Jellyfin was making the small preview pictures you see when you move along the time bar (trickplay). This runs in the background, not because somebody was watching.",todo:"Dashboard > Libraries > Manage library: turn off \"Enable trickplay image extraction\"; the task \"Generate Trickplay Images\" (daily at 3:00 by default) then skips that library. You lose the preview pictures for new videos."},
+   {when:"-threads \\d+ -v quiet -vframes 1",say:"Jellyfin was taking a still picture out of a video, for a chapter or as its cover. This runs in the background, not because somebody was watching.",todo:"Dashboard > Libraries > Manage library: turn off \"Enable chapter image extraction\"; the task \"Extract Chapter Images\" (daily at 2:00 by default) then skips that library. You lose the chapter pictures for new videos."},
+   {when:"(^|/)ffmpeg -hide_banner (-threads \\d+ )?-loglevel ",say:"The Intro Skipper add-on of Jellyfin was examining a video to find its intro and credits. This runs in the background, not because somebody was watching.",todo:"Dashboard > Scheduled Tasks > \"Detect and Analyze Media Segments\": change its time (default midnight) or remove the trigger. Without it, new episodes get no skip button."},
+   {when:"-af ebur128|(^|/)ffmpeg -hide_banner (-f concat -safe 0 )?-i ",say:"Jellyfin was measuring how loud your music is. This runs in the background, not because somebody was listening.",todo:"Dashboard > Libraries > Manage library: turn off \"Enable LUFS scan\" for the music library; the task \"Audio Normalization\" (every 24 hours by default) then skips it. New songs are no longer played at an even volume."},
    {when:"(^|/)ffmpeg (-nostdin -y -i |-dump_attachment)",say:"Jellyfin was pulling subtitles or fonts out of a video. This often happens when someone starts it, but an add-on can do it too.",unclear:1},
    {when:"ffprobe -fflags \\+genpts -v error -skip_frame nokey",say:"Jellyfin was indexing a video so that it can be cut into pieces for playing. Either someone started it or the task \"Keyframe Extractor\" ran.",unclear:1},
    {when:"(^|/)ffmpeg -analyzeduration \\S+ -probesize ",say:"Jellyfin was converting a video or song for someone who was playing it.",play:1},
@@ -44,8 +44,8 @@ window.SpinupApps=[
  {app:"Emby",ctr:"(^|[^a-z0-9])(emby)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"(^|/)EmbyServer(\\s|$|\\.dll)|/opt/emby-server/",
   todo:"Server dashboard > Scheduled Tasks: open a task and change when it runs; \"Detect Episode Intros\" runs every 24 hours by default. Run less often, new files and skip buttons appear later.",is:[
    {when:"-print_graphs_file |ffmpeg-(transcode|remux|directstream)-",say:"Emby was converting a video for someone who was playing it.",play:1},
-   {when:" -skip_interval \\d",say:"Emby was making the preview pictures you see when you jump through a video. Nobody was watching because of this."},
-   {when:" -skip_list \\d",say:"Emby was taking still pictures out of a video, for chapters or as its cover. Nobody was watching because of this."},
+   {when:" -skip_interval \\d",say:"Emby was making the preview pictures you see when you jump through a video. This runs in the background, not because somebody was watching."},
+   {when:" -skip_list \\d",say:"Emby was taking still pictures out of a video, for chapters or as its cover. This runs in the background, not because somebody was watching."},
    {when:"(^|/)ffprobe(\\s|$)",say:"Emby was reading the details of a file, normally because it is new or changed."},
    {when:"(^|/)ff(mpeg|detect)(\\s|$)",say:"Emby was working on a video, but the record does not show whether someone was watching.",unclear:1},
    {when:"EmbyServer",say:"Emby itself was reading: someone watching without conversion, or a library scan. The record does not show which.",unclear:1},
@@ -149,7 +149,7 @@ window.SpinupApps=[
  {app:"Tdarr",ctr:"(^|[^a-z0-9])(tdarr)([-_. ]?(app|server|web|docker|main|vpn|[0-9]|node))*$",prog:"Tdarr_(Server|Node)",
   todo:"In the library's Source tab: turn off \"Hourly Scan (Find new)\" and raise \"Folder watch scan interval\" (default 30 seconds). New files are then converted later.",is:[
    {when:"(^|/)(ffprobe|mediainfo|exiftool)(\\s|$)",say:"Tdarr was reading the details of a video to decide whether it needs work."},
-   {when:"(^|/)(ffmpeg|tdarr-ffmpeg|HandBrakeCLI)(\\s|$)",say:"Tdarr was converting a video or testing it for damage. Nobody was watching because of this."},
+   {when:"(^|/)(ffmpeg|tdarr-ffmpeg|HandBrakeCLI)(\\s|$)",say:"Tdarr was converting a video or testing it for damage. This runs in the background, not because somebody was watching."},
    {when:"Tdarr_(Server|Node)",say:"Tdarr was looking through your library folders or moving a converted file.",unclear:1},
   ]},
  // https://github.com/Unmanic/unmanic-documentation/blob/master/docs/configuration/libraries/library_scanner.mdx
@@ -157,7 +157,7 @@ window.SpinupApps=[
  {app:"Unmanic",ctr:"(^|[^a-z0-9])(unmanic)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"(^|/)unmanic(\\s|$)",
   todo:"Settings > Library: raise \"Library scan schedule in minutes\" (default 1440, once a day) or turn off \"Enable periodic library scans\". New files are then converted later, or only when you start a scan yourself.",is:[
    {when:"(^|/)ffprobe(\\s|$)",say:"Unmanic was reading the details of a video to decide whether it needs work."},
-   {when:"(^|/)ffmpeg(\\s|$)",say:"Unmanic was converting a video. Nobody was watching because of this."},
+   {when:"(^|/)ffmpeg(\\s|$)",say:"Unmanic was converting a video. This runs in the background, not because somebody was watching."},
    {when:"(^|/)unmanic(\\s|$)",say:"Unmanic was looking through your library folders or moving a converted file.",unclear:1},
   ]},
  // https://docs.duplicati.com/getting-started/set-up-a-backup-in-the-ui
