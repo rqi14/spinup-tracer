@@ -45,3 +45,13 @@ DESIGN.md              how it works and why
 [Issues](https://github.com/rqi14/spinup-tracer/issues/new/choose) and pull requests are welcome. Please run the tests before you send a change.
 
 Keep the program to a single timer and to the standard library: low overhead is a feature. If you change how a wake-up gets its cause, update [DESIGN.md](../DESIGN.md) as well.
+
+## Test versions
+
+The branch `test` holds one file, `spinuptracer.plg`, which is what people who try the next version install and update from:
+
+```
+https://raw.githubusercontent.com/rqi14/spinup-tracer/test/spinuptracer.plg
+```
+
+A test version is built from `dev` with `UPDATE_URL=https://raw.githubusercontent.com/rqi14/spinup-tracer/test`. Its package is a pre-release of its own, because published files cannot be replaced. With each finished version, its normal `.plg` goes into the branch too: that takes everybody back to the normal address.

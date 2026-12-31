@@ -3,13 +3,14 @@
 #   VERSION=2026.12.19   default: today (YYYY.MM.DD)
 #   PLUGIN_URL=...       base URL of both files (default: the txz from the GitHub release of this version, updates of the
 #                        plg from the latest one)
+#   UPDATE_URL=...       where the installed plugin looks for updates. Test versions: the branch "test", see docs/development.md
 #   SKIP_GO=1            package without the daemon binary (packaging tests only)
 # Works in Git Bash on Windows and on Linux; needs go (unless SKIP_GO), GNU tar, xz, md5sum.
 set -euo pipefail
 cd "$(dirname "$0")"
 
 VERSION=${VERSION:-$(date +%Y.%m.%d)}
-UPDATE_URL=${PLUGIN_URL:-https://github.com/rqi14/spinup-tracer/releases/latest/download}
+UPDATE_URL=${UPDATE_URL:-${PLUGIN_URL:-https://github.com/rqi14/spinup-tracer/releases/latest/download}}
 PLUGIN_URL=${PLUGIN_URL:-https://github.com/rqi14/spinup-tracer/releases/download/$VERSION}
 NAME=spinuptracer
 PKG=$NAME-$VERSION-x86_64-1.txz
