@@ -166,6 +166,9 @@ func groupLabel(key string) string {
 	case "vm":
 		return "VM " + vmTitle(name)
 	case "plugin":
+		if name == "unraid-api" {
+			return "Unraid API"
+		}
 		return "Plugin " + name
 	case "script":
 		return "Script " + name

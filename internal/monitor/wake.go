@@ -55,6 +55,7 @@ type File struct {
 type ExecCount struct {
 	Exe        string   `json:"exe"`
 	Container  string   `json:"container"`
+	Cmd        string   `json:"cmd,omitempty"` // of its first run
 	Parents    []string `json:"parents,omitempty"`
 	N          int      `json:"n"`
 	Background bool     `json:"background,omitempty"` // also runs regularly outside the wake window
@@ -409,7 +410,7 @@ func (m *Monitor) rankExecs(lo, hi float64) []ExecCount {
 		c.harmless = c.harmless && (onlyIfAwake.MatchString(e.Proc.Cmd) || len(e.Proc.Parents) > 0 && onlyIfAwake.MatchString(e.Proc.Parents[0]))
 		if e.T >= lo && e.T <= hi {
 			if c.N == 0 {
-				c.first, c.Parents = e.T, e.Proc.Parents
+				c.first, c.Cmd, c.Parents = e.T, e.Proc.Cmd, e.Proc.Parents
 			}
 			c.N++
 		} else {

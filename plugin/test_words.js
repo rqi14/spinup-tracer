@@ -18,7 +18,7 @@ is('ssh',{type:'ssh',name:'tar, cat',remotes:['ssh (192.0.2.9)']},[],'!another c
 is('a share',{type:'program',name:'smbd',remotes:['alice@laptop']},['smbd'],'!smbd');
 is('a share, an address twice',{type:'program',name:'nfsd',remotes:['192.0.2.4','192.0.2.4:845']},[],'!nfsd');
 is('a plugin',{type:'plugin',name:'some.plugin',cmd:'/bin/bash /x'},[],'!bash');
-is('a plugin with one job',{type:'plugin',name:'ca.mover.tuning',cmds:['rsync -a x y']},['rsync'],'It starts the mover','!rsync');
+is('a plugin with one job',{type:'plugin',name:'ca.mover.tuning',cmds:['rsync -a x y']},['rsync'],'moves them','!rsync');
 is('a guess',{type:'container',name:'jellyfin',noio:true,cmds:['/usr/lib/jellyfin-ffmpeg/ffmpeg -i x']},['ffmpeg'],'This is a guess','!Jellyfin was');
 is('nothing known but that it wrote',{type:'container',name:'thing',cmds:['python x.py'],write:true},['python'],'!python');
 is('nothing was read',{type:'unknown',name:'',noio:true,cmds:[]},[],'no reading or writing was seen','!Scrutiny');
@@ -70,8 +70,57 @@ is('playing and a task',c('jellyfin','',{cmds:['/usr/lib/jellyfin-ffmpeg/ffmpeg 
 const hrs=o=>Array.from({length:24},(_,i)=>o[i]||0);
 for(const [o,want] of [[{3:3},'03:00–04:00'],[{3:3,4:3},'03:00–05:00'],[{23:3,0:4},'23:00–01:00'],[{2:1,21:1},'']]) if(W.mainTime({hours:hrs(o)})!==want){bad++; console.log('FAIL hours '+want+' '+W.mainTime({hours:hrs(o)}))}
 if(W.mainTime({hours:at(3).map(n=>n/3)})!=='03:00–04:00'){bad++; console.log('FAIL three times at the same hour')}
+// What is known about wake-ups that people ask about: type, name, command, what started it, file, then what must (not) be said.
+const EMH='/usr/local/emhttp/plugins/';
+for(const [t,n,cmd,by,file,...want] of [
+ ['plugin','recycle.bin','/usr/bin/du -sc /mnt/RecycleBin/User Shares/x','/usr/bin/php '+EMH+'recycle.bin/scripts/get_trashsizes','','adding up the size','Update Recycle Bin Size'],
+ ['plugin','recycle.bin','find -P . -mindepth 1 -atime +7 -delete','/bin/bash '+EMH+'recycle.bin/scripts/rc.recycle.bin cron','','removing deleted files','!Update Recycle Bin Size'],
+ ['plugin','fix.common.problems','/usr/bin/php '+EMH+'fix.common.problems/scripts/scan.php','','/mnt/disk1/1377164513.tmp','a small file to each disk','Skip tests on spun down'],
+ ['plugin','fix.common.problems','/usr/bin/php '+EMH+'fix.common.problems/scripts/scan.php','','/mnt/disk1/media','looks for mistakes','!Skip tests'],
+ ['plugin','dynamix.file.integrity','b3sum x','/bin/bash '+EMH+'dynamix.file.integrity/scripts/bunker -Vqj -b3 -n -L /mnt/disk1','','scheduled check','Disk verification schedule'],
+ ['plugin','dynamix.file.integrity','b3sum x','/bin/bash '+EMH+'dynamix.file.integrity/scripts/bunker -Aq1 -b3 -f x','','new or changed file','Automatically protect'],
+ ['plugin','dynamix.file.integrity','setfattr x','/bin/bash '+EMH+'dynamix.file.integrity/scripts/bunker -aq -b3 -L','','It checks that files are intact','!Settings >'],
+ ['plugin','dynamix.cache.dirs','find /mnt/disk1/m -noleaf','','','again and again','Folder caching function'],
+ ['plugin','ca.mover.tuning','find /mnt/disk1/appdata -type f','/bin/bash '+EMH+'ca.mover.tuning/age_mover start','','even when there is nothing to move'],
+ ['plugin','appdata.backup','tar --diff -P -f /mnt/user/b/x.tar /mnt/cache/appdata/plex','','','reading a finished archive','Verify Backup?'],
+ ['plugin','zfs.master','zpool list -v','','','ZFS datasets','Refresh Interval'],
+ ['plugin','dynamix','/sbin/btrfs scrub start -B /mnt/disk1','','','for damage'],
+ ['program','smbd','','','/mnt/disk1/b/FileHistory/x/PC/Data/C/a','File History'],
+ ['program','smbd','','','/mnt/disk2/TM/Mac.sparsebundle/bands/1a','Time Machine'],
+ ['program','smbd','','','desktop.ini','showing a folder'],
+ ['program','smbd','','','/mnt/disk1/a.mkv','!showing a folder'],
+ ['program','rsyslogd','/usr/sbin/rsyslogd','','/mnt/user/system/syslog-192.0.2.4.log','log messages','Syslog Server'],
+ ['program','libvirtd','/usr/sbin/libvirtd','','/mnt/disk1/isos/virtio-win.iso','VMs page','remove the ISO'],
+ ['program','libvirtd','/usr/sbin/libvirtd','','/mnt/disk1/domains/w/vdisk1.img','VMs page','!ISO'],
+ ['system','','','','/mnt/disk1/system/docker/docker.img','keeps your containers','Move the share system'],
+ ['script','cloud','restic prune','','','removing old backups'],
+ ['script','cloud','rcloneorig --config x mount --allow-other --cache-dir=/mnt/user0/mount_rclone/cache r: /mnt/x','','','cache folder','RcloneCacheShare'],
+ ['container','nextcloud','php-fpm: pool www','','/mnt/disk2/nextcloud/nextcloud.log','its log file',"'logfile'",'!Someone was using'],
+ ['container','qbittorrent','/usr/bin/qbittorrent-nox','','/mnt/disk1/appdata/q/qBittorrent/BT_backup/ab.fastresume','progress of your torrents','appdata folder'],
+ ['container','qbit_manage','python3 qbit_manage.py','','','qBit Manage was'],
+ ['container','FileBrowser-Quantum','./filebrowser','','','search list'],
+ ['container','minio','minio server /data','','/mnt/disk1/s3/.minio.sys/buckets/x','even when nobody uses it'],
+ ['container','kopia','/bin/kopia server start','','/mnt/disk1/b/kopia.maintenance.f','between backups'],
+ ['container','duplicacy','/root/.duplicacy-web/bin/duplicacy_linux_x64_3.2.3 -log prune -all','','','removing old backups'],
+ ['container','sonarr','/app/sonarr/bin/Sonarr','','/mnt/disk1/m/.recycle/sonarr_write_test.txt','testing whether it may write'],
+ ['container','bazarr','python3 -u /app/bazarr/bin/bazarr/main.py --no-update','','/mnt/disk3/movies/X/X.mkv','a part of a video','hash calculation'],
+ ['container','bazarr','/usr/bin/ffprobe x','','/mnt/disk3/movies/X/X.mkv','it already contains','!hash calculation'],
+ ['container','jellyfin','/usr/bin/jellyfin','','/mnt/disk3/movies/X/poster.jpg','It read a picture'],
+ ['container','immich_server','/usr/lib/postgresql/14/bin/pg_dump --dbname x','','','safety copy'],
+ ['container','stash','ffmpeg -v error -y -ss 12 -i /data/a.mp4 -frames:v 1 -','','','preview pictures or a fingerprint'],
+ ['container','UrBackup','urbackupsrv run','','','backing up a computer'],
+]) is(t+' '+n+' '+(file||cmd),{type:t,name:n,cmds:cmd?[cmd]:[],parents:by?[by]:[],files:file?[file]:[]},t==='program'?[n]:[],...want);
+// Nothing was read: only who asks the disk itself is named, and it stays a guess.
+const smart=(t,n,cmd,by)=>({type:t,name:n,noio:true,cmds:[cmd],parents:by||[]});
+is('the Unraid API',smart('plugin','unraid-api','smartctl -a -j /dev/sdb',['/bin/sh -c smartctl -a -j /dev/sdb;','node /usr/local/unraid-api/dist/main.js']),['smartctl'],'Home Assistant','This is a guess');
+is('Scrutiny asks',smart('container','scrutiny','smartctl --xall --json /dev/sdb'),['smartctl'],'Scrutiny was asking','This is a guess','COLLECTOR_CRON_SCHEDULE');
+is('Glances asks',smart('container','glances','smartctl -d sat --all /dev/sda'),['smartctl'],'Glances was asking','This is a guess');
+is('Telegraf in some container',smart('container','mystack','/usr/sbin/smartctl --info --health --attributes --tolerance=verypermissive -n never --format=brief /dev/sda'),['smartctl'],'Telegraf was asking');
+is('a plugin that only ran',smart('plugin','dynamix.cache.dirs','find x'),['find'],'This is a guess','!Folder Caching');
+is('turbo write',{type:'unknown',name:'',cmds:[],turbo:true},[],'use all disks for every write','md_write_method');
+for(const j of window.SpinupJobs){for(const r of [j.who,j.when,j.file]) if(r) new RegExp(r,'i'); if(!j.say||!j.who&&!j.when){bad++; console.log('FAIL job '+j.say)}}
 for(const a of window.SpinupApps){   // every expression is valid, and quick with a long name that nearly fits
-  const t=Date.now(); for(const r of [a.ctr,a.prog,...a.is.map(i=>i.when)]) new RegExp(r,'i').test(a.app.toLowerCase()+'1'.repeat(60)+'!');
+  const t=Date.now(); for(const r of [a.ctr,a.prog,...a.is.flatMap(i=>[i.when,i.file].filter(Boolean))]) new RegExp(r,'i').test(a.app.toLowerCase()+'1'.repeat(60)+'!');
   if(Date.now()-t>200||a.is.some(i=>!i.say)){bad++; console.log('FAIL entry of '+a.app)}
 }
 const p=W.plainHtml({type:'container',who:'Container jellyfin',cmd:'ffmpeg -loglevel error -i <b>'}); if(!p.includes('trickplay')||p.includes('<b>')){bad++; console.log('FAIL pop-up '+p)}

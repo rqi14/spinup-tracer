@@ -556,9 +556,12 @@ var NOIO=/^(no I\/O seen|nothing identified)/;   // how the daemon says that not
 function causeOfWake(x){
   var a=x.attribution||{}, k=(lastWakes.causes||{})[x.id]||'', i=k.indexOf(':'), cl=(a.clients||[]).concat(a.dirtiers||[]);
   var c=(lastCauses.culprits||[]).find(function(c){return causeKey(c)===k})||{type:k.slice(0,i),name:k.slice(i+1),remotes:cl.map(function(c){return c.remote}).filter(Boolean).slice(0,1),cmd:(cl[0]||{}).cmd};
-  var own=ofCause(a,c,x.shown), apps=(c.apps||{})[x.disk]?{}:null; if(apps) apps[x.disk]=c.apps[x.disk];   // of this wake-up, not what the program did last
-  return Object.assign({},c,{apps:apps,parents:[].concat.apply([],own.map(function(p){return p.parents||[]})),runs:(lastWakes.runs||{})[x.id],tasks:c.type==='container'&&(lastWakes.apps||{})[c.name],clock:T.fmt(x.t,ST_TZ).slice(-8,-3),noio:NOIO.test(a.summary),write:a.trigger?!!a.trigger.write||!!(a.dirtiers||[]).length:null,cmds:own.map(function(p){return p.cmd})});
+  var own=ofCause(a,c,x.shown), ex=askedBy(a), apps=(c.apps||{})[x.disk]?{}:null; if(apps) apps[x.disk]=c.apps[x.disk];   // of this wake-up, not what the program did last
+  return Object.assign({},c,{apps:apps,files:filesUsed(x),parents:[].concat.apply([],own.concat(ex).map(function(p){return p.parents||[]})),runs:(lastWakes.runs||{})[x.id],tasks:c.type==='container'&&(lastWakes.apps||{})[c.name],clock:T.fmt(x.t,ST_TZ).slice(-8,-3),noio:NOIO.test(a.summary),turbo:/; probably turbo write/.test(a.summary),write:a.trigger?!!a.trigger.write||!!(a.dirtiers||[]).length:null,cmds:own.concat(ex).map(function(p){return p.cmd})});
 }
+function filesUsed(x){return ((x&&x.shown||{}).files||[]).map(function(f){return f.text})}
+// Nothing was read or written: the program that probably asked the disk something, as the daemon chose it.
+function askedBy(a){return NOIO.test(a.summary)?(a.execs||[]).filter(function(e){return !e.background}).slice(0,1):[]}
 // The clients of a wake-up that belong to the cause c: others can have used the disk at the same moment.
 function ofCause(a,c,shown){
   var all=(a.clients||[]).concat(a.dirtiers||[]); if(shown&&shown.own) return shown.own.map(function(i){return all[i]}).filter(Boolean);
@@ -662,7 +665,7 @@ function procHtml(name,ctr,cmd,parents){
 function hours(h){return h>=10?Math.round(h)+' h':h>=1?h.toFixed(1)+' h':Math.round(h*60)+' min'}
 function causeDetail(x){
   var w=x.count&&wakeCache[x.example.id+' '+x.last], a=w&&w.attribution||{}, k=causeKey(x);
-  var alone=x.type!=='system'&&!x.estimated, out=W.html(Object.assign({noio:NOIO.test(a.summary),tasks:x.type==='container'&&(lastWakes.apps||{})[x.name]},x),programs(a,x,w&&w.shown));
+  var alone=x.type!=='system'&&!x.estimated, ex=askedBy(a)[0]||{}, out=W.html(Object.assign({noio:NOIO.test(a.summary),files:filesUsed(w),parents:ex.parents||[].concat.apply([],w?ofCause(a,x,w.shown).map(function(p){return p.parents||[]}):[]),cmd:ex.cmd,tasks:x.type==='container'&&(lastWakes.apps||{})[x.name]},x),programs(a,x,w&&w.shown));
   var none=!out; out=plainly('q'+k,out);
   if(alone&&x.type!=='unknown'&&x.alone_h>=.1*x.awake_h) out='<div>Without it, the disks could have slept up to '+hours(x.alone_h)+' more.</div>'+out;
   if(x.count&&(!w||w.error)) out+='<div>'+(w?'<span class="red-text">'+E(w.error)+'</span>':mut('loading...'))+'</div>';

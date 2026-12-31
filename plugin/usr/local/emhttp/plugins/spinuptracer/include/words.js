@@ -2,24 +2,25 @@
  * programs and set-ups to have an answer for each: this says what was seen, and gives advice only where it is known what
  * the program was doing and which setting changes that. Needs timeline.js; text from the API is only ever inserted with esc(). */
 (function(){
-var T=window.SpinupTimeline, E=T.esc, APPS=window.SpinupApps||[], RX={};
+var T=window.SpinupTimeline, E=T.esc, APPS=window.SpinupApps||[], JOBS=window.SpinupJobs||[], RX={};
 // What a program does, to follow its name: "tar (packs files into one archive)".
 var DOES={
  cat:'reads a file, or writes one',cp:'copies files',mv:'moves or renames files',rm:'deletes files',mkdir:'creates folders',rmdir:'removes empty folders',touch:'creates a file or changes its date',
  chown:'changes who owns a file',chmod:'changes who may use a file',ln:'creates shortcuts to files',stat:'asks for the size and date of a file',ls:'lists what is in a folder',du:'adds up the sizes of all files in a folder',df:'asks how full the disks are',
  find:'goes through folders and looks for files',grep:'searches for text in files',updatedb:'makes a list of all files, for searching',head:'reads the beginning of a file',tail:'reads the end of a file',wc:'counts the lines of a file',sed:'changes text in files',awk:'works on text in files',dd:'copies data',sync:'writes unsaved data to the disks',
  tar:'packs files into one archive, or unpacks them',zip:'packs files',unzip:'unpacks files',gzip:'packs a file',zstd:'packs or unpacks a file',xz:'packs or unpacks a file','7z':'packs or unpacks files',unrar:'unpacks files',
- rsync:'copies files that are new or changed',rclone:'copies files to or from cloud storage',restic:'makes backups',borg:'makes backups',duplicati:'makes backups',scp:'copies files from or to another computer','sftp-server':'gives files to another computer over ssh',curl:'downloads or uploads',wget:'downloads',
+ rsync:'copies files that are new or changed',rclone:'copies files to or from cloud storage',restic:'makes and checks backups',borg:'makes and checks backups',duplicati:'makes backups',scp:'copies files from or to another computer','sftp-server':'gives files to another computer over ssh',curl:'downloads or uploads',wget:'downloads',
  md5sum:'reads whole files to calculate a checksum',sha1sum:'reads whole files to calculate a checksum',sha256sum:'reads whole files to calculate a checksum',b2sum:'reads whole files to calculate a checksum',b3sum:'reads whole files to calculate a checksum',
  ffmpeg:'converts or plays video and sound',ffprobe:'reads the details of a video',HandBrakeCLI:'converts video',mkvmerge:'puts video files together',exiftool:'reads the details of photos',
  smartctl:'asks a disk for its health and temperature',hdparm:'asks a disk for its state or changes its settings',sdspin:'asks a disk whether it is spinning, or starts and stops it',btrfs:'checks or manages a btrfs disk',xfs_repair:'checks an XFS file system',
  smbd:'gives files to other computers over the network (SMB, used by Windows and Mac)',nfsd:'gives files to other computers over the network (NFS)',shfs:'handles the user shares of Unraid',mover:'moves files between the pools and the array, as set in the shares',move:'moves files between the pools and the array',
  dockerd:'runs the Docker containers, keeps their logs and downloads their updates',containerd:'runs the Docker containers',mc:'a file manager for the terminal',sqlite3:'reads or changes a database',mysqld:'a database',mariadbd:'a database',postgres:'a database','redis-server':'a database',mongod:'a database',
  inotifywait:'waits for changes in a folder',lsof:'lists open files',git:'keeps versions of files',crond:'starts jobs at their set times',
- rcloneorig:'copies files to or from cloud storage',rsyslogd:'writes the system log'};
+ rcloneorig:'copies files to or from cloud storage',rsyslogd:'saves log messages, also those of other devices',
+ zfs:'checks or manages ZFS disks',zpool:'checks or manages ZFS disks',hddtemp:'asks a disk for its temperature',lsblk:'lists the disks',libvirtd:'runs the virtual machines','qemu-img':'looks at or changes the disk file of a virtual machine',virtiofsd:'gives files to a virtual machine',
+ clamscan:'reads whole files to look for viruses',influxd:'a database',kopia:'makes and checks backups',duplicacy:'makes and checks backups',borgmatic:'makes and checks backups',aria2c:'downloads'};
 // Plugins whose one job is known.
-var PLUGINS={'ca.mover.tuning':'It starts the mover, which moves files between the pools and the array.','dynamix.file.integrity':'It checks that files are intact: it reads whole files and keeps a checksum of each.',
- 'dynamix.cache.dirs':'It reads the lists of files in your folders again and again, to keep them in memory.',
+var PLUGINS={'ca.mover.tuning':'It looks for files to move between the pools and the array, and moves them.','dynamix.file.integrity':'It checks that files are intact: it reads whole files and keeps a checksum of each.',
  'fix.common.problems':'It looks for mistakes in your settings. For that it also looks into your shares.','appdata.backup':'It makes, checks or restores a backup of your containers.',
  unbalanced:'It moves or copies files between your disks. Somebody starts this by hand.','ca.update.applications':'It looks for updates of your containers or plugins and installs them, at the times you set.',
  share_size:'Unraid adds up how much a share uses on each disk, after a click on Compute on the Shares tab.',disk_size:'Unraid adds up how much each share uses on a disk, after a click on Compute.',
@@ -43,14 +44,18 @@ function appOf(type,name,cmds){
   return box&&APPS.find(function(a){return re(a.ctr).test(name)})||APPS.find(function(a){return cmds.map(program).concat(box?[]:name).some(function(c){return re(a.prog).test(c)})})||null;
 }
 // What the app was doing. A bare "ffmpeg" says too little: it takes the command line. {known: [...], unclear: [...]}
-function doing(app,cmds,progs){
-  var r={known:[],unclear:[]};
+function doing(app,cmds,progs,files){
+  var r={known:[],unclear:[]}, f=app.is.find(function(i){return i.file&&hit(i.file,files)&&(!i.when||cmds.length&&cmds.every(function(c){return re(i.when).test(c)}))});
+  if(f){r.known.push(f); return r}
   (cmds.length?cmds:progs.filter(function(p){return !/^ff(mpeg|detect)$/.test(p)})).forEach(function(c){
-    var i=c&&app.is.find(function(i){return re(i.when).test(c)}), l=i&&(i.unclear?r.unclear:r.known);
+    var i=c&&app.is.find(function(i){return i.when&&!i.file&&re(i.when).test(c)}), l=i&&(i.unclear?r.unclear:r.known);
     if(l&&!l.some(function(y){return y.say===i.say})) l.push(i);
   });
   return r;
 }
+function hit(s,l){return (l||[]).some(function(x){return re(s).test(x||'')})}
+// The job of a plugin, of Unraid or of another computer, see SpinupJobs.
+function jobOf(key,lines,files){return JOBS.find(function(j){return (!j.who||re(j.who).test(key))&&(!j.when||hit(j.when,lines))&&(!j.file||hit(j.file,files))})}
 function own(o,k){return Object.prototype.hasOwnProperty.call(o,k)?o[k]:''}
 function base(cmd){return String(cmd||'').trim().split(/\s+/)[0].replace(/^-/,'').split('/').pop()}
 // "Program: tar (packs files into one archive).", for the names among these that are known. last = instead of "Program".
@@ -82,15 +87,15 @@ function tasksOf(app,l){
   return (l||[]).filter(function(t){return own(app.tasks||{},t.name)&&!seen[t.name]&&(seen[t.name]=1)}).map(function(t){return {name:app.tasks[t.name],set:setText(t),sched:t.sched,at:t.at,to:t.to}});
 }
 // x = an entry of Top causes, or as much of one as is known: {type, name, count, apps, cmd}; for a single wake-up, cmds = the
-// command lines seen then. For those who allow reading the schedules: tasks = those of the app, runs = those at work at that
+// command lines seen then, parents = what started them, files = the files used. For those who allow reading the schedules: tasks = those of the app, runs = those at work at that
 // moment, clock = its time of day. progs = names of the programs seen. Only what the title does not say
 // already. Returns {what: [sentences], todo: [sentences]}.
 function explain(x,progs){
   var what=[], todo=[], t=x.type, n=x.name||'', apps=x.apps||{}, on=T.names(apps), share=t==='program'&&/^(smbd|nfsd)$/.test(n);
   // Unraid's own mover, not a script of that name.
-  var mover=t!=='container'&&(x.cmds?x.cmds.concat(x.parents||[]):[x.cmd,x.by]).some(function(c){return /(^|\s)\/usr\/local\/s?bin\/mover?(\s|$)/.test(c||'')});
+  var mover=t!=='container'&&(x.cmds?x.cmds.concat(x.parents||[]):[x.cmd,x.by]).some(function(c){return /(^|\s)\/usr\/local\/s?bin\/mover?(\.old)?(\s|$)/.test(c||'')});
   var basic=n==='basic commands', keyed=/^(ssh|cron|at|web|terminal|program)$/.test(t)&&!basic?n.split(', '):[], other=(progs||[]).concat(x.cmds?[]:[base(x.cmd)]).filter(function(p){return keyed.indexOf(p)<0});
-  var cmds=(x.cmds||[x.cmd]).filter(Boolean), app=appOf(t,n,cmds), is=app&&doing(app,cmds,progs||[]);
+  var cmds=(x.cmds||[x.cmd]).filter(Boolean), app=appOf(t,n,cmds), is=app&&doing(app,cmds,progs||[],x.files), job=!app&&jobOf(t+':'+n,cmds.concat(x.parents||[],x.by||[]),x.files);
   what.push(...({vm:['Which program inside the virtual machine used the disk cannot be seen.'],
     web:keyed.concat(other).indexOf('emhttpd')>=0?[]:['Usually because one of its pages was open.'],system:['Unraid did its own work on the disk, or saved data for a program that was not seen.'],
     array:own(ARRAY,n)?[ARRAY[n]]:[],
@@ -101,7 +106,11 @@ function explain(x,progs){
   if(app&&!what.length) what.push('This is '+app.app+'. What it was doing is not known.');
   if(!app&&!share&&!(basic&&!x.cmds)&&!/^(vm|system|unknown|array)$/.test(t)&&does(keyed.concat(other))) what.push(does(keyed.concat(other),x.cmds?'':'Programs seen'));
   if((t==='plugin'||t==='script')&&own(PLUGINS,n)) what=[PLUGINS[n]];
-  if(x.cmds&&x.noio&&t!=='unknown') return {what:['This is a guess: it ran just before the disk started, but was not seen using it.'],todo:[]};
+  if(job) what=[(x.cmds||!job.when&&!job.file?'':'Last seen: ')+job.say];
+  if(x.cmds&&x.noio&&t!=='unknown'){   // only what asks the disk itself can wake it without reading
+    var ask=job||app&&is.known.length===1&&is.known[0];
+    return {what:(ask&&ask.ask?[ask.say]:[]).concat('This is a guess: it ran just before the disk started, but was not seen using it.'),todo:ask&&ask.ask&&ask.todo?[ask.todo]:[]};
+  }
   if(app){
     var now=tasksOf(app,x.runs), set=tasksOf(app,x.tasks), by={}, q=function(l){return l.map(function(k){return '"'+k.name+'"'}).join(', ')};
     if(x.cmds){
@@ -125,8 +134,10 @@ function explain(x,progs){
   }
   if(app){
     is.known.map(function(i){return i.reads&&x.write?'':i.todo}).filter(Boolean).slice(0,2).forEach(function(s){todo.push(app.app+': '+s)});
-  }else if(n==='Parity check'&&t==='array') todo.push('How often it runs is set in Settings > Scheduler > Parity Check.');
+  }else if(job&&job.todo) todo.push(job.todo);
+  else if(n==='Parity check'&&t==='array') todo.push('How often it runs is set in Settings > Scheduler > Parity Check.');
   else if(mover) todo.push('How often it runs is set in Settings > Scheduler.');
+  else if(x.turbo) what=['Something was written to another disk of the array. Your server is set to use all disks for every write, so this one started too.'],todo.push('Settings > Disk Settings: set "Tunable (md_write_method)" to "Auto". Writing to the array then becomes slower.');
   return {what:what,todo:todo,app:app&&app.app};
 }
 function html(x,progs){

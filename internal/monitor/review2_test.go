@@ -77,3 +77,19 @@ func rawAt(at *Attribution) json.RawMessage {
 	b, _ := json.Marshal(at)
 	return b
 }
+
+func TestNameOfUnraidsOwnServices(t *testing.T) {
+	for _, c := range []struct {
+		cmd     string
+		parents []string
+		want    string
+	}{
+		{"smartctl -a -j /dev/sdb", []string{"/bin/sh -c smartctl -a -j /dev/sdb;", "/usr/local/bin/node /usr/local/unraid-api/dist/main.js"}, "Unraid API"},
+		{"/usr/bin/docker pull x", []string{"/usr/bin/php /usr/local/emhttp/plugins/dynamix.docker.manager/scripts/dockerupdate", "/usr/bin/php /usr/local/emhttp/plugins/ca.update.applications/scripts/updateDocker.php"}, "Plugin ca.update.applications"},
+		{"/usr/bin/docker pull x", []string{"/usr/bin/php /usr/local/emhttp/plugins/dynamix.docker.manager/scripts/dockerupdate", "/usr/sbin/crond"}, "Plugin dynamix.docker.manager"},
+	} {
+		if got := whoLabel(procKey("x", "", c.cmd, c.parents), nil); got != c.want {
+			t.Errorf("%v: %q, want %q", c.parents, got, c.want)
+		}
+	}
+}

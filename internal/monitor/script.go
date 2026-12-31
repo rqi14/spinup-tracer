@@ -18,7 +18,7 @@ var interpreters = map[string]string{"sh": "cs", "bash": "cs", "dash": "cs", "as
 var userScript = regexp.MustCompile(`/user\.scripts/(?:tmpScripts|scripts)/([^/]+)/script(?:\s|$)`)
 
 // Unraid plugins live in a folder of their own name; a program or script run from there is the plugin's work.
-var pluginFile = regexp.MustCompile(`^(?:/usr/local/emhttp|/boot/config)/plugins/([^/]+)/`)
+var pluginFile = regexp.MustCompile(`^(?:/usr/local/emhttp|/boot/config)/plugins/([^/]+)/|^/usr/local/(unraid-api)/`)
 
 // pluginIn returns the name of the plugin whose file a command line runs, or "". The User Scripts plugin only starts
 // what the user wrote.
@@ -26,7 +26,7 @@ func pluginIn(cmd string) string {
 	words := strings.Fields(cmd)
 	for i, w := range words {
 		if m := pluginFile.FindStringSubmatch(w); m != nil && m[1] != "user.scripts" {
-			return m[1]
+			return m[1] + m[2]
 		}
 		if i > 0 && !strings.HasPrefix(w, "-") || i == 0 && interpreters[path.Base(w)] == "" {
 			break // only the program, or the script given to an interpreter
@@ -92,9 +92,12 @@ func starter(cmd string) string {
 // origin says where a program on the host came from: "in nightly.sh", "in plugin some.plugin", "(ssh)" for a remote
 // login and the like for the other starters, else "(host)".
 func origin(cmd string, parents []string) string {
-	by := ""
+	by, docker := "", false
 	for _, c := range append([]string{cmd}, parents...) {
-		if s := pluginIn(c); s != "" {
+		if s := pluginIn(c); s == "dynamix.docker.manager" {
+			docker = true // its scripts also serve other plugins, which are further up then
+			continue
+		} else if s != "" {
 			return "in plugin " + s
 		}
 		if s := scriptIn(c); s != "" && !strings.Contains(c, "/emhttp/plugins/user.scripts/") {
@@ -103,6 +106,9 @@ func origin(cmd string, parents []string) string {
 		if by == "" {
 			by = starter(c)
 		}
+	}
+	if docker {
+		return "in plugin dynamix.docker.manager"
 	}
 	if by != "" {
 		return "(" + by + ")"
