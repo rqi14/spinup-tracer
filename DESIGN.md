@@ -1,7 +1,7 @@
 # Spinup Tracer — design
 
 An Unraid plugin that records when spinning disks wake up and which process woke them.
-One static daemon on the host plus one page in the Unraid web UI.
+One static binary on the host, which runs as two processes, plus one page in the Unraid web UI and a tile on its dashboard.
 
 ## Why a plugin
 
@@ -9,19 +9,17 @@ One static daemon on the host plus one page in the Unraid web UI.
   as a filtering proxy, an image that ships an interpreter, and an external reverse proxy for login.
   A plugin runs on the host and uses the web UI's own login and CSRF protection.
 - Existing tools (checked 2026-12, from their READMEs, not their code):
-  - Unspin — hot-file tiering plugin (fanotify, its beta of December 2026 kernel tracing; in Community Apps) whose "Disk Spin-ups" view already names the
-    program / container / VM / SMB client behind a spin-up, including access through user shares, directory
-    listings, delayed metadata changes, and "no I/O seen" for commands sent to the disk. This is the closest
-    equivalent and covers most of the same ground.
-  - Spin Dashboard — a privileged Docker container using fatrace (fanotify); ties a spin-up to the first file opened.
-  - Disk Talkers — polls `fuser` and the File Activity log every 5 s; describes its result as probable.
-  - File Activity — inotify; file names, no process.
-  What Spinup Tracer does differently: it works from the block layer and FUSE request ids, so it reports what really
-  reached the device (bytes, metadata vs file data), names who dirtied a disk before a kernel-thread write woke it,
-  lists the programs started around a wake that did no I/O, keeps per-day sleep statistics, and is a single-purpose
-  tool that never moves files.
-- Cost: needs the `fuse:fuse_request_send/end` tracepoints (Unraid 7.1+). On older kernels only state
-  tracking and direct (non-user-share) access attribution work; the page says so.
+  - Unspin: moves files that are used often to a faster pool (fanotify). Its "Disk Spin-ups" view names the program, container, VM or
+    SMB client behind a spin-up, also through user shares. A different purpose; both can run on one server.
+  - Spin Dashboard: a privileged Docker container using fatrace (fanotify). It ties a spin-up to the first file opened and who opened it,
+    and ranks what keeps the disks awake, with the interval of each source.
+  - Disk Talkers: polls `fuser` and the log of File Activity.
+  - File Activity v2: file names, no program. Its author stopped working on it in October 2026.
+  What Spinup Tracer does: it works from the block layer and FUSE request ids, so it reports what really reached the device (bytes,
+  metadata or file data), names who dirtied a disk before a kernel thread's write woke it, lists the programs started around a wake-up
+  without I/O, and never moves files.
+- Cost: needs the `fuse:fuse_request_send/end` tracepoints, so Unraid 7.1 is the oldest version the plugin installs on. Where they are
+  missing, only state tracking and direct (non-user-share) access work, and the page says so.
 
 ## Pitfalls found with a first prototype, and what this design does instead
 
@@ -114,6 +112,8 @@ A wake caused by a script usually shows up as `find`, `stat` or `cat` — names 
 - **SSH origin.** When an ancestor is an `sshd-session: user@tty` process, its socket inode (`/proc/<pid>/fd`, then its parent
   `[priv]` process) is looked up in `/proc/net/tcp` and `tcp6` for the remote address of the ESTABLISHED connection, cached
   per sshd pid for 10 minutes. It becomes `Proc.Remote` (`ssh root from 192.0.2.9`). No external command runs.
+- **Computers on the network.** For `smbd` the helper asks `smbstatus -p` once, while the wake record is finished, never per event. NFS
+  requests carry the address of the client (`sunrpc:svc_process`); the module has to be loaded when tracing starts.
 - **Names.** `xfs:xfs_lookup` (dev-filtered, dcache misses only) gives the name being looked up; a metadata access carries the last one of its request.
 - **Paths while the request is still blocked.** A file-data event on a device whose disk is asleep triggers the fd scan
   immediately: the request waits 8–15 s for the spin-up, so the file is still open. No fd scan happens for awake disks.
@@ -129,19 +129,21 @@ kernel write-back) the process that dirtied the disk.
   are attributed from writes to **all array data disks**.
 - Every 2 s: `spundown` from `disks.ini`, counters `rdevReads/rdevWrites` from `/proc/mdstat`. Never paused.
 - `spundown` 1→0 creates a wake record. Attribution is summarised 20 s later (so `FuseEnd` has arrived):
-  1. Take `Disk=true` accesses on the disk's devices in `[flip−45 s, flip+5 s]`. The earliest is the
+  1. Take `Disk=true` accesses on the disk's devices in `[flip−45 s, flip+1 s]` (the disk was up by then: what comes later did not wake it). The earliest is the
      **trigger** and gives the wake time; the rest are grouped by process (count, bytes, opcodes, paths).
   2. Trigger is a kernel-thread write → also list `Disk=false` accesses (dirtiers) on those devices in
      `[trigger−DIRTY_LOOKBACK (60 s, env-tunable), trigger]`.
   3. No access seen, but the disk's counters moved (parity check, rebuild, turbo write: the md driver reads below the traced device) → say so and name no program.
-  4. No access at all (e.g. a SMART command) → list non-noise programs started in `[flip−30 s, flip+5 s]`.
-- Kept in memory: 10 minutes of accesses and execs; 5000 wake records and 40000 state transitions, capped by count, never by age.
+  4. No access at all (e.g. a SMART command) → list non-noise programs started in `[flip−30 s, flip+1 s]`.
+- Kept in memory: 3 minutes of accesses (at most 100,000) and execs (at most 20,000); 5000 wake records and 40000 state transitions, capped by count, never by age.
 - Stats per day (asleep/awake minutes, share, wake/sleep counts, longest sleep), day boundaries in host local time.
 - **Who keeps a disk awake** (`uses.go`). Every access starts the spin-down delay again, so each disk has, per container, VM,
   plugin, script or program, a list of spans (first and last access; accesses closer together than the delay are one span). An entry's
   awake time is its spans, each extended by the delay, cut to the time the disk was really awake; `alone` is the part no other
   entry covers. A write counts when the program makes it, and again when a kernel thread writes it out. Recorded for every
   access, but one that repeats an access of the last half second is skipped: no allocation, 20 ns in the benchmark. Kept for 90 days in `state.json` (`uses`, `uses_from`).
+- **How regularly it comes back** (`rhythm.go`): the beginnings of its latest 12 visits per disk, a visit being accesses less than a minute
+  apart. From 7 visits on, the median distance is given if four fifths of them are near it. In memory only: after a restart it takes a few visits.
 - Pause only switches tracing off (`tracing_on=0`); it always expires by itself (max 720 min). State sampling continues.
 
 ## Suggestions (`internal/monitor/advice.go`, `idle.go`, `trade.go`, experimental)
@@ -199,6 +201,9 @@ The point of the tool is to let disks sleep; it must not cost noticeable power i
   (per-event merge across CPU buffers plus formatting): 7.6 % of a core at 8300 events/s. Decoding `trace_pipe_raw`
   pages in user space brought the same workload to 0.67 % (5700 events/s) and context switches from 180/s to 15/s.
   Field offsets and event ids are read from the kernel's `format` files at start, not hardcoded.
+- Measured with version 2026.12.27b, not repeated since, on a 4-core i3-9300T in normal use (disks awake, load average about 6): 0.7 % of one
+  core and 39 MB over 15 minutes at about 500 events/s, up to 61 MB while copying to the array; about 2 % during 20 seconds of three
+  programs reading 4 KB at a time through a user share. The list of SSD pool activity, while open, added about 0.6 % with 500 processes.
 - In-kernel filters keep block/xfs events to tracked devices only. Process lookups (`/proc`) happen only for tasks
   that end up in an emitted access or a non-noise exec, not for every FUSE request. docker.sock is queried only on an unknown container id.
 - State file is written hourly only if something changed. By default it is on an SSD pool; if the user puts it on a hard disk pool, it is not saved while that pool sleeps. Starting and stopping the daemon still reads and writes it there.
@@ -222,6 +227,8 @@ network of its own; there only `GET /api/summary`, `/api/widget` and `/metrics` 
 without it the static files of the widget. The widget has its options and the key after the `#` of its address, so that they reach no server or log, and shares its drawing with the dashboard tile (`include/tile.js`). The Prometheus counters are kept in memory: the history is pruned, and a counter must not go down. The API is served by a ~100-line HTTP/1.0 handler
 (`internal/httpd`) instead of `net/http`, and docker names are fetched with a raw request: dropping `net/http` and
 `regexp` took the stripped binary from 7.6 MB to 3.7 MB.
+
+The table below has the main endpoints; [docs/command-line.md](docs/command-line.md) has all of them with their parameters.
 
 ### Two processes
 
@@ -249,7 +256,7 @@ as the worker, joined by a socket pair (length-prefixed JSON, `internal/helper`)
 
 | | |
 |---|---|
-| `GET /api/state` | `{now, uptime_s, cpu_s, paused, paused_until, trace_ok, trace_lag_s, fuse_tracepoints, events, disks:{name:{state, since, reads, writes, type}}, wakes_total}` |
+| `GET /api/state` | `{now, uptime_s, cpu_s, paused, paused_until, trace_ok, trace_lag_s, fuse_tracepoints, events, disks:{name:{state, since, reads, writes, type, delay_s, idle_s, last}}, wakes_total, history_dir, recorded_from}` |
 | `GET /api/wakes?disk=&since=&limit=` | `{wakes:[...]}` newest first |
 | `GET /api/wakes/<id>` | one record |
 | `GET /api/stats?days=7` | `{stats:{disk:{date:{asleep_min, awake_min, asleep_pct, wakes, sleeps, longest_sleep_min}}}}` |
@@ -265,14 +272,17 @@ Wake record: `{id, t, observed, disk, paused, reads, writes, had_io, note, expec
 - `spinuptracer.plg`: install/remove; package `spinuptracer-<version>.txz` unpacks to `/usr/local/emhttp/plugins/spinuptracer/` (binary included).
 - `event/disks_mounted` restarts, `event/unmounting_disks` stops, via `scripts/rc.spinuptracer start|stop|restart|apply|status`
   (pid file, or the process list when it is gone; stops only its own binary, not one in a container). No watchdog loops.
-- `SpinupTracer.page` under Tools: disk cards + tracing health, recent wake-ups, sleep share per day, pause/resume, and the settings.
+- `SpinupTracer.page` under Tools: the only page, records and settings together, so the gear of the dashboard tile opens it too. What is on it
+  is in [docs/page.md](docs/page.md). Simple and Advanced show the same records; what a browser hides stays in that browser.
+- `SpinupTracer.Dashboard.page`: the tile; `include/timeline.js` and `include/tile.js` draw it, the page and the widget.
 - `api.php`: relays the table above to the socket (path whitelist + parameter validation); POST protected by Unraid's `csrf_token`.
-- Settings (`/boot/config/plugins/spinuptracer/spinuptracer.cfg`): `SERVICE=enable|disable`, `DATA_DIR`.
+- Settings: `/boot/config/plugins/spinuptracer/spinuptracer.cfg`, defaults in `default.cfg`. Only `SERVICE`, `DATA_DIR`, the API settings and `ZFS`
+  (experimental, not on the page) restart the daemon; those of the tile do not.
 - `build.sh`: compile, package, fill the checksum into the plg; output in `dist/`.
 
 ## Not doing (until someone needs it)
 
-File-level events on ZFS array disks (block layer and direct access still work), LUKS specifics,
+LUKS specifics,
 translations, CI, arming tracing only while a disk is asleep.
 
 ## Work split
@@ -282,5 +292,5 @@ translations, CI, arming tracing only while a disk is asleep.
 | `internal/trace` | `ParseLine`; tracefs instance setup / filters / on-off / cleanup; non-blocking drain; self-test | `event.go` (fixed) |
 | `internal/attrib` | `Correlator`; real `Resolver`; fd-based path lookup | `event.go`, `access.go` (fixed) |
 | `internal/monitor` | disk list, sampling, wakes, stats, persistence, HTTP API | `access.go` |
-| `plugin/`, `build.sh`, `README.md` | above | API table |
+| `plugin/`, `build.sh`, `README.md`, `docs/` | above | API table |
 | `cmd/spinuptracerd` | wiring; install and measure on a real box | all |

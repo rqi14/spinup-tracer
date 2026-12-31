@@ -1,0 +1,195 @@
+# The page and its settings
+
+Open **Tools > Spinup Tracer**, or click the gear on the dashboard tile.
+
+[Reading an entry](#reading-an-entry) · [What the words mean](#what-the-words-mean) · [Sections](#the-sections) · [Settings](#settings) · [ZFS](#zfs-experimental) · [If something does not work](#if-something-does-not-work) · [Good to know](#good-to-know)
+
+At the top is how much of the last 24 hours your disks slept, for example "89% asleep in the last 24 hours". After a week it also says whether that is more or less than usual, in percentage points (pp): from 85% to 89% is 4 pp more. Below are links to the sections.
+
+**Simple / Advanced** at the top changes how much you see. Your browser remembers it.
+
+- **Simple** (at first): plain words for what each program does, and what you can do about it. The technical details of an entry are folded.
+- **Advanced**: the technical details are open, and you also see numbers such as the reads and writes of each wake-up and the processor use of Spinup Tracer.
+
+Both show the same records. Nothing is recorded differently.
+
+## Reading an entry
+
+Click an entry in **Top causes** or **Recent wake-ups** to open it. It begins with plain words: what the program does, for example "tar packs files into one archive, or unpacks them". Then comes **What you can do**. The exact commands, and what started them, are under **Technical details**. You do not need those to find the cause, but they help if you ask somebody.
+
+Two examples, both made up:
+
+### A media manager that looks through its library
+
+> **media-manager (container)**: kept disk1 awake for 24 h in the last 24 hours, 0 wake-ups, about every 20 min
+
+**What it means.** The container looks through the folder with your films every 20 minutes. It reads very little. But disk1 only goes to sleep after 30 minutes without any use, and that moment never comes. There are 0 wake-ups because the disk never slept.
+
+**What you can do.** Open the settings of the application in that container and look for a library scan, a refresh or a folder check that runs on a schedule. Let it run less often, for example once a night. Look again a day later: the hours should be lower.
+
+### A photo album that wakes a disk at night
+
+> **photo-album (container)**: kept disk2 awake for 5 h in the last 7 days, 9 wake-ups, most of them between 3 and 4 o'clock; last file `/mnt/disk2/photos/2024/IMG_0412.jpg`
+
+**What it means.** Every night at about 3 o'clock the container does a job, for example it looks for new photos. The other two wake-ups were at other times: probably somebody opened the album. A disk that wakes when you look at your photos does what it should.
+
+**What you can do.** Five hours in a week are not much, so you can leave it. If you want fewer wake-ups, start the nightly job at the same time as another job that uses disk2. If the application keeps its database or preview pictures on the array, move those to an SSD pool.
+
+## What the words mean
+
+| You see | It means |
+|---|---|
+| **container** | One of the applications on Unraid's Docker tab. Change it in the settings of that application. |
+| **VM** | A virtual machine. Which program inside it used the disk cannot be seen. |
+| **plugin** | A plugin on Unraid's Plugins tab. |
+| **script** | A file with a list of commands, for example one of yours in User Scripts. |
+| **cron job** | Something the server starts by itself at fixed times. Many plugins and User Scripts do this. |
+| **from ssh** | Somebody, or a program, logged in to the server over the network and ran a command. The address says from which computer. |
+| **smbd for** a user | A computer opened a shared folder of the server, as Windows and macOS do. |
+| **nfsd for** an address | The same over NFS, which Linux computers often use. |
+| **basic commands** | Simple steps such as copying, moving or deleting files. The script behind them is not known. |
+| **the system itself** | Unraid looked something up or saved data, and no program was seen behind it. |
+| **parity** | The parity disk must be written each time something is written to an array disk. So the entry names what wrote to the other disk. |
+
+## The sections
+
+Click a heading to fold a section away. Your browser remembers it.
+
+### Disks
+
+A card for each disk that is awake: since when, how long nothing has used it, when it should go to sleep, and which program used it last. The disks that are asleep share one line. Only hard disks are listed: those of the array and of hard disk pools.
+
+The **Tracing** card says whether recording works. In **Advanced** it also shows what Spinup Tracer itself costs: processor use as a share of one core, memory, and events that were lost. *Lag* is how old the newest event was when it was read.
+
+### Timeline
+
+One bar per disk, for 6 or 24 hours, 3, 7 or 30 days:
+
+- **thin green line at the bottom**: asleep
+- **full height, orange**: awake. The stronger the colour, the more the disk was used. A pale part means that something used it just often enough to keep it awake. **Shade by use** switches this off.
+- **thin line in the colour of the text**: a wake-up. In ranges over 2 days it is not drawn: there, every awake part begins with one.
+- **hatched**: not observed, because the plugin was not running.
+
+Point at a part, or tap it, to see its times and what kept the disk awake at that moment. Click an awake part for the full list.
+
+### Recent wake-ups
+
+One line per wake-up, the newest first. Choose a disk, or search the latest 500 by container, script or file. The cause appears about 20 seconds after the wake-up.
+
+Sometimes a disk wakes up **without any read or write being seen**. Then the entry lists what to check:
+
+- a tool that asks the disk for its status or temperature, such as Scrutiny or a Home Assistant integration
+- the disk itself, which can start for its own reasons
+- the USB or SAS controller it is connected to
+
+To find out, switch off one of these tools at a time and see whether the wake-ups stop. The list also names programs that started just before. That is a hint, not proof.
+
+### Top causes
+
+What kept your disks awake in the last 24 hours, 3, 7 or 30 days, the most hours first. For each entry:
+
+- a **bar** for the hours it kept disks awake
+- **small columns** for the hours of the day at which it woke disks
+- **"about every 20 min"** if it comes back at a regular interval. After a restart of the plugin it takes a few visits until this shows again.
+
+The hours are the time a disk stayed awake because of it, not the time it was reading or writing. Each use counts with the spin-down delay after it. Two programs can keep a disk awake at the same time, so an opened entry also says for how much of the time no other program used the disk. A disk that you set to never spin down is not counted.
+
+"≥" means that part of the time is from before the plugin recorded this, so it is a minimum.
+
+**Hide in the lists**, in an opened entry, hides that program in Top causes and Recent wake-ups, in this browser only. A link shows it again. Nothing is deleted.
+
+**Ask an AI what to change** puts the records and a question into one text to paste into any AI chat. Look through the text first: it contains commands, file names, user names and addresses from your network, and not every password is recognized.
+
+### Suggestions (experimental)
+
+What could have let the disks sleep more in the last 14 days, with the downside of each change. The plugin never makes the change itself. It can suggest:
+
+- to stop or change a program that keeps a disk awake for next to nothing
+- to move files of containers or VMs from an array disk to an SSD pool
+- to let a disk sleep that is set to never spin down
+- to start two jobs at the same time
+- to let a script wait until the disks are awake anyway, with [`spinuptracer wait`](command-line.md#let-a-script-wait)
+- a longer spin-down delay, if a disk often wakes soon after it fell asleep
+
+Most need 3 to 5 days of records, the last one a week. On the first days you may see a first finding that is not certain yet. The hours are a careful estimate, at the low end. A suggestion that you followed disappears within 3 days. **Hide** removes one in this browser.
+
+"Nothing to suggest" does not mean that all is well, so look at Top causes too. Some things are never suggested: large scans, programs that come back only every few hours without a schedule on the server, and anything that a computer on your network does.
+
+Below is a list of the **jobs that woke disks**: those the server starts on a schedule, and those seen at the same time of day on 3 or more days.
+
+### When disks are awake
+
+For each disk, 7 days with 24 squares each, one per hour. The stronger the square, the more of that hour the disk was awake. On the right are the share of the day it was asleep and the number of wake-ups. A column of strong squares at the same hour points to a nightly job.
+
+### SSD pool activity
+
+What reads and writes your SSD pools right now, and how fast. It is measured only while the page is open and this section is not folded away. **Pause** freezes the list.
+
+The speeds of the programs are estimates over all SSD pools together. Writes are counted when a program hands them over; the SSD gets them a little later. The work of a program that has just ended counts for the one that started it. This was checked on a btrfs pool only.
+
+### Empty lists
+
+If a list is empty, it says since when the plugin has been recording and that no disk woke up since. That can be good news.
+
+## Settings
+
+**Apply** saves and says "Saved".
+
+**General**
+
+| Setting | Meaning |
+|---|---|
+| Enable | Turns the recording on or off. |
+| Data directory | Where the history is kept. The page shows where it is now. Leave it empty to use `appdata/spinuptracer` on the SSD pool of your `appdata` share, or on the first SSD pool if that share is on the array. |
+
+- Folders under `/mnt/user` and on array disks are refused, so that the plugin never wakes those disks.
+- If there is no SSD pool, or your `appdata` share is on a hard disk pool, the history is kept in memory only. **It is then lost when the plugin restarts**: at an update, when the array stops, and when you change the data directory or the settings of the API.
+- If you choose a folder on a hard disk pool yourself, starting and stopping the plugin can wake that pool.
+- Only root can read the history file. It can contain commands with private data. Known kinds of passwords are replaced by `***`, others are not.
+
+**Dashboard tile**
+
+| Setting | Meaning |
+|---|---|
+| Show the dashboard tile | Reload the dashboard after you change it. |
+| Period on the dashboard | 24 hours, 3, 7 or 30 days. |
+| Shade the dashboard by use | Paler where the disk was used less. |
+| Rows | **Detailed**, **Compact** or **Automatic**: compact if there are more than 6 disks. |
+| Disks on the dashboard | Untick those you do not want to see there. They are still recorded. |
+
+**Other dashboards**: see [Homepage, Prometheus and Grafana](dashboards.md). The port and the key appear once it is on.
+
+**Pause**: stops recording causes for 30 minutes or 2 hours, for example while you copy a lot of files yourself. Asleep and awake are still recorded. It goes on by itself afterwards.
+
+**Diagnostic report**: see [below](#if-something-does-not-work).
+
+## ZFS (experimental)
+
+Without a setting, the program that reads from a sleeping ZFS disk is named, but not the file, and not the program that writes. An experimental setting adds the open file and the program that wrote.
+
+**It was only tested in a virtual machine. If you use ZFS, please try it and [tell us how it went](https://github.com/rqi14/spinup-tracer/discussions), also when it works.**
+
+It needs Unraid 7.4 (ZFS 2.4). Open the terminal with the `>_` button at the top right of Unraid's page, and paste these two lines. The first adds the setting to the settings file, the second restarts Spinup Tracer:
+
+```
+echo 'ZFS="enable"' >> /boot/config/plugins/spinuptracer/spinuptracer.cfg
+/usr/local/emhttp/plugins/spinuptracer/scripts/rc.spinuptracer restart
+```
+
+To turn it off, do the same with `disable` instead of `enable`. Use the second line again after you made, imported or exported a pool, or replaced a dataset.
+
+It cannot tell who started a scrub (the check of a whole pool), the name of a file that is closed already, or who wrote to a file that a program keeps mapped into its memory. Not tested: disks of the array, and access through user shares.
+
+## If something does not work
+
+If the plugin does not run, the page says why and shows its log. You get the same at any time in the settings: **Diagnostic report**, click **Show**, then **Copy report**. Look through it, then paste it into an [issue](https://github.com/rqi14/spinup-tracer/issues/new/choose). The log is kept in memory, so it is gone after a restart of the server.
+
+If wake-ups are missing, add the numbers of the **Tracing** card (choose **Advanced**) and your Unraid version.
+
+## Good to know
+
+- **File names.** If the full path is not known, you may see only the end of it (`…/name`), the path from the command, or a number that the file system uses for the file. This happens with containers that see the disk under another path, and with files that were opened long before.
+- **btrfs pools** of several disks: a wake-up can lack the file.
+- **Computers on the network.** SMB shows the user and the computer if Samba, Unraid's SMB server, knows them. NFS shows the address. If you turn NFS on while the plugin runs, addresses appear after its next start.
+- **Encrypted disks** (LUKS) have no special support.
+- **Install without internet access on the server**: download both files of the [latest release](https://github.com/rqi14/spinup-tracer/releases/latest). Put the `.txz` file into `/boot/config/plugins/spinuptracer/` on the server. Then install the `.plg` file at **Plugins > Install Plugin** by its path.
