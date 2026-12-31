@@ -322,6 +322,16 @@ function showTip(lines,cx,cy){
   t.style.left=Math.max(4,Math.min(cx+12,w-t.offsetWidth-4))+'px';
   t.style.top=(cy-t.offsetHeight-16<4?Math.min(h-t.offsetHeight-4,cy+20):cy-t.offsetHeight-16)+'px';   // above the pointer: below it are the other disks
 }
+// The pop-up of the timeline for other small things: at once, a title= comes only after a moment.
+function tips(root){
+  var at=null, show=function(ev){
+    var e=ev.target.closest&&ev.target.closest('[data-tip]');
+    if(e) showTip([e.getAttribute('data-tip')],ev.clientX,ev.clientY); else if(at) hideTip();
+    at=e;
+  };
+  root.addEventListener('pointermove',show); root.addEventListener('pointerdown',show);
+  root.addEventListener('pointerleave',function(){if(at) hideTip(); at=null});
+}
 function cursorEl(bar){
   var c=bar.querySelector('.stl-cursor');
   if(!c){c=document.createElement('i');c.className='stl-cursor';bar.appendChild(c)}
@@ -477,6 +487,6 @@ function attach(root,tl,tz,opts){
   if(typeof window.addEventListener==='function') window.addEventListener('blur',hideTip);
 }
 
-window.SpinupTimeline={noCause:noCause,shade:shade,esc:esc,about:about,count:count,names:names,stateHtml:stateHtml,call:call,span:span,when:when,at:atLocal,awakeShare:awakeShare,nameCol:nameCol,WD:WD,fmt:fmt,parts:parts,tzOff:tzOff,dayStart:dayStart,rangeText:rangeText,segLines:segLines,tickLines:tickLines,
+window.SpinupTimeline={tips:tips,noCause:noCause,shade:shade,esc:esc,about:about,count:count,names:names,stateHtml:stateHtml,call:call,span:span,when:when,at:atLocal,awakeShare:awakeShare,nameCol:nameCol,WD:WD,fmt:fmt,parts:parts,tzOff:tzOff,dayStart:dayStart,rangeText:rangeText,segLines:segLines,tickLines:tickLines,
   busyMask:busyMask,hit:hit,hitLines:hitLines,holdLine:holdLine,close:closePanel,barHtml:barHtml,axisHtml:axisHtml,rowsHtml:rowsHtml,attach:attach};
 })();

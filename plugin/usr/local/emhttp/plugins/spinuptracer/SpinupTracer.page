@@ -48,9 +48,8 @@ foreach (['/api/state', '/api/wakes?limit=' . ($st_m[2] === 'short' ? 9 : 500), 
 .dw-tech>summary{cursor:pointer;padding:3px 0}
 .dw-n{font-variant-numeric:tabular-nums}
 .dw-len{display:inline-block;height:8px;margin-left:8px;border-radius:0 2px 2px 0;background:var(--dw-awake);vertical-align:baseline}
-.dw-hrs{display:inline-grid;grid-template-columns:repeat(24,6px);height:18px;border-bottom:1px solid rgba(128,128,128,.6);vertical-align:middle;margin:0 6px}
+.dw-hrs{display:inline-grid;grid-template-columns:repeat(24,6px);height:18px;border-bottom:1px solid rgba(128,128,128,.6);vertical-align:middle}
 .dw-hrs i{background:linear-gradient(var(--dw-awake),var(--dw-awake)) bottom/100% var(--h) no-repeat}
-.dw-hrs i[title]{cursor:help}
 .dw-mt{display:none}
 :root{--dw-awake:var(--orange-300,#e68a00)}
 @supports (color:color-mix(in srgb,red,red)){:root{--dw-awake:color-mix(in srgb,var(--orange-300,#e68a00) 85%,var(--text-color,#888))}}
@@ -126,7 +125,7 @@ button.dw-chip.dw-chip.dw-chip:focus-visible{outline:2px solid currentColor;outl
 /* On a phone five or six columns leave no room for the names: each entry is a few lines instead. */
 @media (max-width:700px){
 :is(#dw-wakes,#dw-causes) :is(tbody,tr,td){display:block;height:auto}
-:is(#dw-wakes,#dw-causes) tr:has(>th),#dw-wakes td:nth-child(3),#dw-causes td:nth-child(n+6),#dw-causes td:nth-child(5):not(.dw-when),#dw-causes .dw-day,#dw-causes .dw-opened>td:empty{display:none}
+:is(#dw-wakes,#dw-causes) tr:has(>th),#dw-wakes td:nth-child(3),#dw-causes td:nth-child(n+6),#dw-causes td:nth-child(5):not(.dw-when),#dw-causes .dw-hrs,#dw-causes .dw-opened>td:empty{display:none}
 :is(#dw-wakes,#dw-causes) tr{padding:6px 10px;border-bottom:1px solid rgba(128,128,128,.3)}
 :is(table#dw-wakes,table#dw-causes) td{border:0;padding:0;overflow-wrap:anywhere}
 #dw-wakes tr.dw-one td{white-space:normal}
@@ -711,11 +710,11 @@ function causesHtml(c){
     var k=causeKey(x), open=!!openCauses[k], per=x.awake_per_disk||{}, n=x.per_disk||{};
     var all=T.names(Object.assign({},per,n)).sort(byHours(per)).map(function(d){return '<span style="white-space:nowrap">'+E(d)+((c.never||[]).indexOf(d)<0?' '+hours(per[d]||0):'')+'</span>'}), disks=open?all.join(', '):few(all,3);
     var hrs=x.hours||[], top=Math.max.apply(null,[0].concat(hrs)), mh=W.mainTime(x), guess=(x.parts||[]).reduce(function(s,p){return s+(p.kind==='no-io'?p.count:0)},0);
-    var when=top?'<span style="white-space:nowrap" class="dw-day">'+mut('00:00')+'<span class="dw-hrs">'+hrs.map(function(n,h){return n?'<i style="--h:'+Math.max(15,100*n/top)+'%" title="'+W.clock(h)+'\u2013'+W.clock((h+1)%24)+': '+T.count(n,'wake-up')+'"></i>':'<i style="--h:0%"></i>'}).join('')+'</span>'+mut('24:00')+'</span>'+(mh?'<span class="dw-mt">mostly '+mh+'</span>':''):mut('-');
+    var when=top?'<span class="dw-hrs">'+hrs.map(function(n,h){return n?'<i style="--h:'+Math.max(15,100*n/top)+'%" data-tip="'+W.clock(h)+'\u2013'+W.clock((h+1)%24)+': '+T.count(n,'wake-up')+'"></i>':'<i style="--h:0%"></i>'}).join('')+'</span>'+(mh?'<span class="dw-mt">mostly '+mh+'</span>':''):mut('-');
     return '<tr><td class="dw-n">'+(x.estimated?'&asymp; ':'')+hours(x.awake_h)+'<span class="dw-len" style="width:'+(6*x.awake_h/most).toFixed(2)+'em"></span><td class="dw-path"><button type="button" class="dw-more" data-cause="'+E(k)+'" aria-expanded="'+open+'" aria-label="Details of '+E(x.who)+'">'+arrowOf(open)+'</button>'+E(x.who)+(adv||same(x)?progs(x):'')+(x.every_s?' '+mut('(used about every '+W.every(x.every_s)+')'):'')
       +'<td class="dw-n">'+E(x.count)+(guess?'<br><span class="dw-mut" title="The disk woke up without a read or write being seen. This ran just before.">'+(guess===x.count?x.count===1?'a guess':'guesses':guess+' guessed')+'</span>':'')+'<td>'+disks+'<td'+(x.count&&mh?' class="dw-when"':'')+'>'+when+'<td>'+(x.count?F(x.last):'')+(open?'<tr class="dw-opened"><td><td colspan=5>'+causeDetail(x):'');
   }).join('');
-  return '<tr><th title="How long disks were awake because of it, all disks added up. This includes the spin-down delay after each use; it is not the time spent reading and writing.">Kept awake<th>Who<th>Wake-ups<th title="Awake time per disk, the longest first">Disks<th title="At which hours of the day it woke disks; point at a column to see the hour">Wakes at<th>Last wake-up</tr>'
+  return '<tr><th title="How long disks were awake because of it, all disks added up. This includes the spin-down delay after each use; it is not the time spent reading and writing.">Kept awake<th>Who<th>Wake-ups<th title="Awake time per disk, the longest first">Disks<th title="At which hours of the day it woke disks">Wakes at 00:00\u201324:00<th>Last wake-up</tr>'
     +(rows||'<tr><td colspan=6>'+mut('Nothing recorded since '+F(Math.max(c.recorded_from||0,Date.now()/1000-c.days*86400))+'.'));
 }
 // Suggestions: read once per visit, they change slowly. A hidden one stays hidden in this browser.
@@ -919,11 +918,12 @@ function heat(st,tl){
         var u=new Date(l*1000), r=(st[n]||{})[u.toISOString().slice(0,10)], cells='';
         for(var h=0;h<24;h++){
           var a=T.at(l+h*3600,week.to,ST_TZ), b=T.at(l+(h+1)*3600,week.to,ST_TZ), v=a>=week.to?-2:T.awakeShare(d,a,Math.min(b,week.to));
-          cells+='<i class="'+(v===-2?'f':v<0?'u':v>0?'a':'')+'"'+(v>0?' style="--v:'+Math.round(35+65*v)+'"':'')+(v>-2?' title="'+W.clock(h)+': '+(v<0?'not observed':v>0?'awake '+Math.max(1,Math.round(v*100))+'% of the time':'asleep')+'"':'')+'></i>';
+          cells+='<i class="'+(v===-2?'f':v<0?'u':v>0?'a':'')+'"'+(v>0?' style="--v:'+Math.round(35+65*v)+'"':'')+(v>-2?' data-tip="'+W.clock(h)+': '+(v<0?'not observed':v>0?'awake '+Math.max(1,Math.round(v*100))+'% of the time':'asleep')+'"':'')+'></i>';
         }
         return '<tr><th scope="row" class="dw-mut">'+T.WD[u.getUTCDay()]+' '+u.getUTCDate()+'</th><td><div class="dw-hours">'+cells+'</div></td><td'+(r&&r.longest_sleep_min>0?' title="longest sleep that began that day: '+E(T.span(r.longest_sleep_min*60))+'"':'')+'>'+(r&&r.asleep_pct!=null?E(r.asleep_pct)+'%':'-')+'</td><td class="dw-mut">'+(r&&r.asleep_pct!=null?E(r.wakes)+'\u00d7':'')+'</td></tr>';
       }).join('')+'</tbody></table>'}).join('');
 }
+['dw-causes','dw-heat'].forEach(function(id){T.tips(document.getElementById(id))});
 document.getElementById('dw-heat-all').addEventListener('click',function(){heatAll=!heatAll; heat(lastStats)});
 
 // ---- settings
