@@ -1,5 +1,5 @@
 **Spinup Tracer**
 
-Shows what wakes your spinning disks and what keeps them awake. It reads the kernel block layer and FUSE request tracing, so it sees what really reached the disk, including kernel write-back and processes that bypass user shares, and it never touches the disks itself.
+Shows what wakes your hard disks and what keeps them awake: the container, the script or the computer on your network. It only watches, and does not wake your array disks itself.
 
-Needs Unraid 7.1 or later for full attribution through user shares. The page is under Tools.
+Needs Unraid 7.1 or later. Open it under Tools.

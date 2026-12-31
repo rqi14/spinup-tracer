@@ -1,7 +1,8 @@
 /* Shared by the Tools page and the dashboard tile: renders the awake/asleep timeline bars and their details.
  * Plain script, no dependencies. Text taken from the API is only ever inserted with esc() or textContent.
- * Colours come from currentColor and the webGui's own green-text / orange-text / red-text classes, so light and
- * dark themes both work. The styles are injected once so both consumers look the same.
+ * Colours come from currentColor and the webGui's own green-text / orange-text classes, so light and
+ * dark themes both work. Asleep is a thin line, awake takes the full height: that is what one looks for, and it can be told
+ * without seeing colours. The styles are injected once so both consumers look the same.
  *
  * Details: hovering a bar, or tapping it on a touch screen, shows a pop-up next to the pointer. A click on an
  * awake part lists below the bars what kept the disk awake at that moment. Segments and wake
@@ -9,14 +10,22 @@
 (function(){
 var css=
 '.stl-row{display:flex;align-items:flex-start;gap:10px;margin:6px 0}'+
-'.stl-name{width:70px;flex:none;font-weight:bold;overflow:hidden;text-overflow:ellipsis;line-height:24px}'+
+'.stl-name{width:var(--stl-n,70px);flex:none;font-weight:bold;overflow:hidden;text-overflow:ellipsis;line-height:24px}'+
 '.stl-wrap{flex:1;min-width:0}'+
-'.stl-bar{position:relative;height:var(--stl-h,22px);border:1px solid rgba(128,128,128,.45);border-radius:3px;overflow:hidden;touch-action:manipulation}'+
-'.stl-bar.stl-thin{height:var(--stl-h,10px)}'+
+'.stl-bar{position:relative;height:var(--stl-h,22px);--stl-s:5px;border-radius:2px;background:rgba(128,128,128,.1);overflow:hidden;touch-action:manipulation}'+
+'.stl-bar.stl-thin{height:var(--stl-h,14px);--stl-s:4px}'+
+'.stl-grid{position:absolute;top:0;bottom:0;width:1px;background:rgba(128,128,128,.28)}'+
+'.stl-grid.stl-day{background:rgba(128,128,128,.75)}'+
 '.stl-seg{position:absolute;top:0;bottom:0;min-width:1px;background:currentColor}'+
-'.stl-seg-unknown{color:transparent;background:repeating-linear-gradient(45deg,rgba(128,128,128,.5) 0 3px,transparent 3px 6px)}'+
-'.stl-tick{position:absolute;top:0;bottom:0;width:3px;margin-left:-1px;background:currentColor}'+
-'.stl-long .stl-tick{width:1px;margin-left:0}'+
+'.stl-seg.green-text{top:auto;height:var(--stl-s)}'+
+/* On light themes the orange alone is too pale. The lower end stays solid however little the disk was used. */
+'.stl-seg.orange-text{background:color-mix(in srgb,currentColor 85%,var(--text-color,currentColor));mask-size:100% var(--stl-s),100% 100%;mask-position:0 100%,0 0;mask-repeat:no-repeat}'+
+'.stl-seg-unknown{color:transparent;background:repeating-linear-gradient(45deg,rgba(128,128,128,.55) 0 1px,transparent 1px 5px)}'+
+'.stl-tick{position:absolute;top:0;bottom:0;width:2px;background:currentColor}'+
+'.stl-long .stl-tick{display:none}'+   /* so many that they would be all one sees; every awake part begins with one */
+/* Small text: mixed with the colour of the text around it, so that it is lighter on dark themes and darker on light ones. */
+'.stl-asleep{color:color-mix(in srgb,var(--green-800,#4f8a10) 65%,currentColor)}'+
+'.stl-awake{color:color-mix(in srgb,var(--orange-300,#e68a00) 65%,currentColor)}'+
 '.stl-nouse.stl-nouse{background:repeating-linear-gradient(135deg,color-mix(in srgb,currentColor 75%,transparent) 0 5px,color-mix(in srgb,currentColor 45%,transparent) 5px 8px)}'+
 '.stl-mark{position:absolute;top:0;bottom:0;width:3px;margin-left:-1px;background:#222;border:solid #fff;border-width:0 1px;box-sizing:content-box}'+
 '.stl-bar:focus-visible{outline:2px solid currentColor;outline-offset:1px}'+
@@ -34,7 +43,7 @@ var css=
 '.stl-track i.stl-at{width:1px;min-width:1px;background:#888}'+
 'button.stl-x.stl-x.stl-x{all:unset;float:right;cursor:pointer;padding:8px 14px;font-size:1.4rem}'+
 'button.stl-x.stl-x.stl-x:focus-visible{outline:2px solid currentColor}'+
-'@container (max-width:380px){.stl-axis span:nth-child(even){display:none}}'+
+'@container (max-width:380px){.stl-axis span:nth-child(even):not(.stl-now){display:none}}'+
 '.stl-axis{container-type:inline-size;position:relative;height:18px;font-size:.85em}'+
 '.stl-axis span{position:absolute;transform:translateX(-50%);white-space:nowrap;opacity:.7}';
 if(typeof document!=='undefined'&&document.head&&!document.getElementById('stl-style')){
@@ -50,8 +59,8 @@ function count(n,what){return n+' '+what+(n===1?'':'s')}
 // The names in an object of disks, disk2 before disk10.
 function names(o){return Object.keys(o||{}).sort(function(a,b){return a.localeCompare(b,'en',{numeric:true})})}
 // How the state of a disk is shown.
-var STATE={asleep:['green-text','asleep'],awake:['orange-text','awake']}, NOSTATE=['','unknown'];
-function stateHtml(s){var x=STATE[s]||NOSTATE; return '<span class="'+x[0]+'">'+x[1]+'</span>'}
+var STATE={asleep:'green-text',awake:'orange-text'};
+function stateHtml(s){return STATE[s]?'<span class="stl-'+s+'">'+s+'</span>':'<span>unknown</span>'}
 // Asks the daemon, by way of api.php. as: 'text' for the plain-text form. The error of an HTTP status has it in .status;
 // one without means that there was no usable answer.
 function call(path,params,method,as){
@@ -66,14 +75,11 @@ function call(path,params,method,as){
   });
 }
 
-// Spoken duration for details: 42s, 5m 07s, 2h 34m 51s, 1d 3h 05m.
-function durLong(s){
-  s=Math.round(s);
-  var d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60),sec=s%60;
-  if(d) return d+'d '+h+'h '+pad(m)+'m';
-  if(h) return h+'h '+pad(m)+'m '+pad(sec)+'s';
-  if(m) return m+'m '+pad(sec)+'s';
-  return sec+'s';
+// A duration: 42 s, 5 min, 18 h 16 min, 5 d 3 h.
+function span(s){
+  if(s<59.5) return Math.round(s)+' s';
+  var m=Math.round(s/60), h=Math.floor(m/60);
+  return h>=48?Math.floor(h/24)+' d '+h%24+' h':(h?h+' h ':'')+m%60+' min';
 }
 
 var dtf={};
@@ -88,6 +94,8 @@ function fmt(t,tz,short){
   if(!t) return '-';
   var p=parts(t,tz); return short?p.time.slice(0,5):p.date.slice(5)+' '+p.time;
 }
+// For "latest": 14:05 today, else 12-30 14:05.
+function when(t,now,tz){return parts(t,tz).date===parts(now,tz).date?fmt(t,tz,true):fmt(t,tz).slice(0,-3)}
 // Offset of zone tz from UTC at that moment, in seconds.
 function tzOff(sec,tz){
   var p=parts(sec,tz), d=p.date.split('-'), h=p.time.split(':');
@@ -112,7 +120,7 @@ function rangeText(t0,t1,tz){
 // earlier, one that touches the end still goes on.
 function segLines(g,tz,from,to){
   var a=parts(g.t0,tz), early=g.t0<=from+1, now=g.t1>=to-1;
-  return [(LABEL[g.state]||g.state)+' \u00b7 '+(early?'more than ':'')+durLong(g.t1-g.t0),
+  return [(LABEL[g.state]||g.state)+' \u00b7 '+(early?'more than ':'')+span(g.t1-g.t0),
     early||now?(early?'since before ':'since ')+a.date+' '+a.time+(now?'':', until '+rangeText(g.t0,g.t1,tz).split(' \u2192 ')[1]):rangeText(g.t0,g.t1,tz)];
 }
 function tickLines(w,tz){var p=parts(w.t,tz);return ['Wake-up',p.date+' '+p.time].concat(w.summary?[clip(w.summary,160)]:[])}
@@ -127,14 +135,14 @@ function shade(on){
   }catch(e){return on!==false}
 }
 // The busier, the stronger the colour: a mask over an awake segment, blending from one value to the next.
-// Not known = full colour. A bar gets at most about 300 values, more would be narrower than a pixel.
-function busyMask(b,g,span){
+// base = with a layer for the lower end of a bar, see the style. Not known = full colour. A bar gets at most about 300 values, more would be narrower than a pixel.
+function busyMask(b,g,span,base){
   if(!b) return '';
   var k=Math.max(1,Math.ceil(span/b.step/300)), w=k*b.step, out=[], last=null, held=null;
   for(var t=Math.floor(g.t0/w)*w;t<g.t1;t+=w){
     var sum=0,n=0;
     for(var j=0;j<k;j++){var v=busyAt(b,t+j*b.step+1); if(v>=0){sum+=v;n++}}
-    var a=n?(.3+.7*Math.sqrt(sum/n/100)).toFixed(2):'1.00', p='rgba(0,0,0,'+a+') '+((Math.min(Math.max(t+w/2,g.t0),g.t1)-g.t0)/(g.t1-g.t0)*100).toFixed(2)+'%';
+    var a=n?(.45+.55*Math.sqrt(sum/n/100)).toFixed(2):'1.00', p='rgba(0,0,0,'+a+') '+((Math.min(Math.max(t+w/2,g.t0),g.t1)-g.t0)/(g.t1-g.t0)*100).toFixed(2)+'%';
     if(a===last){held=p;continue}
     if(held){out.push(held);held=null}
     out.push(p); last=a;
@@ -142,8 +150,14 @@ function busyMask(b,g,span){
   if(held) out.push(held);
   if(!out.length) return '';
   if(out.length<2) out.push(out[0]);
-  var m='linear-gradient(to right,'+out.join(',')+')';
-  return ';-webkit-mask-image:'+m+';mask-image:'+m;
+  var m=(base?'linear-gradient(#000 0 0),':'')+'linear-gradient(to right,'+out.join(',')+')';
+  return ';mask-image:'+m;
+}
+// How much of the time from t0 to t1 the disk was awake, 0..1; -1 = not observed at all.
+function awakeShare(d,t0,t1){
+  var on=0, seen=0;
+  (d.segments||[]).forEach(function(g){var l=Math.min(g.t1,t1)-Math.max(g.t0,t0); if(l>0&&g.state!=='unknown'){seen+=l; if(g.state==='awake') on+=l}});
+  return seen?on/seen:-1;
 }
 
 // The bar of one disk: segments and wake ticks positioned in percent of [from,to].
@@ -162,36 +176,48 @@ function barHtml(dk,from,to,tz,thin,name,shaded){
     if(t<g.t1) list.push({t0:t,t1:g.t1,state:g.state});
   });
   var segs=list.map(function(g){
-    var cls=STATE[g.state]?STATE[g.state][0]+(g.nouse?' stl-nouse':''):'stl-seg-unknown';
-    return '<i class="stl-seg '+cls+'" style="left:'+((g.t0-from)/span*100).toFixed(4)+'%;width:'+((g.t1-g.t0)/span*100).toFixed(4)+'%'+(shaded&&g.state==='awake'&&!g.nouse?busyMask(dk.busy,g,span):'')+'"></i>';
+    var cls=STATE[g.state]?STATE[g.state]+(g.nouse?' stl-nouse':''):'stl-seg-unknown';
+    return '<i class="stl-seg '+cls+'" style="left:'+((g.t0-from)/span*100).toFixed(4)+'%;width:'+((g.t1-g.t0)/span*100).toFixed(4)+'%'+(shaded&&g.state==='awake'&&!g.nouse?busyMask(dk.busy,g,span,true):'')+'"></i>';
   }).join('');
   var ticks=(dk.wakes||[]).map(function(w){
-    return '<a class="stl-tick red-text" style="left:'+((w.t-from)/span*100).toFixed(4)+'%"></a>';
+    return '<i class="stl-tick" style="left:'+((w.t-from)/span*100).toFixed(4)+'%"></i>';
   }).join('');
   // The empty title keeps the browser from showing the title of the dashboard tile on top of the pop-up.
-  return '<div class="stl-wrap" title=""><div class="stl-bar'+(thin?' stl-thin':'')+(span>172800?' stl-long':'')+'" data-disk="'+esc(name||'')+'">'+segs+ticks+'</div></div>';
+  return '<div class="stl-wrap" title=""><div class="stl-bar'+(thin?' stl-thin':'')+(span>172800?' stl-long':'')+'" data-disk="'+esc(name||'')+'">'+marks(from,to,tz).map(function(m){return '<i class="stl-grid'+(m.day&&span<=172800?' stl-day':'')+'" style="left:'+m.x.toFixed(4)+'%"></i>'}).join('')+segs+ticks+'</div></div>';
 }
-// Time axis with labels at round hours of the server time zone; indent = px of the name column to skip.
-function axisHtml(from,to,tz,indent){
-  var span=to-from, steps=[3600,7200,10800,21600,43200,86400,172800,345600], step=steps[steps.length-1];
-  if(!(span>0)) return '';
+var WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+// Where the axis has its labels: round hours of the server time zone. [{x: percent, text, day: it is midnight}]
+var lastMarks={};   // the same for every bar
+function marks(from,to,tz){
+  var key=from+' '+to+' '+tz; if(lastMarks.key===key) return lastMarks.list;
+  var span=to-from, steps=[3600,7200,10800,21600,43200,86400,172800,345600], step=steps[steps.length-1], list=[];
   for(var i=0;i<steps.length;i++) if(span/steps[i]<=8){step=steps[i];break}
-  var h='';
   for(var l=Math.ceil((from+tzOff(from,tz))/step)*step, t;(t=atLocal(l,from,tz))<=to;l+=step){
     if(t<from) continue;
     if(t+tzOff(t,tz)!==l){if(step<86400) continue; t+=t+tzOff(t,tz)<l?3600:0}   // an hour that the clocks skip; a day begins after it
     var d=new Date(l*1000), hh=d.getUTCHours(), mm=pad(d.getUTCMonth()+1)+'-'+pad(d.getUTCDate());
-    var lab=(step>=86400||hh===0)?mm:pad(hh)+':00';
-    var x=(t-from)/span*100, edge=x<4?';transform:none':x>96?';transform:translateX(-100%)':'';   // not cut off at the ends
-    h+='<span style="left:'+x.toFixed(4)+'%'+edge+'">'+esc(lab)+'</span>';
+    list.push({x:(t-from)/span*100,day:hh===0,text:step===86400?WD[d.getUTCDay()]+' '+d.getUTCDate():hh===0?mm:pad(hh)+':00'});
   }
-  return '<div class="stl-axis" style="margin-left:'+(indent||0)+'px">'+h+'</div>';
+  lastMarks={key:key,list:list};
+  return list;
 }
+// The labels below the bars; indent = the CSS length of the name column to skip.
+function axisHtml(from,to,tz,indent){
+  if(!(to>from)) return '';
+  var now=true, h='';
+  marks(from,to,tz).forEach(function(m){
+    if(m.x>88){if(m.day) now=false; else return}   // no room for it next to "now"; a date says more than that
+    h+='<span style="left:'+m.x.toFixed(4)+'%'+(m.x<4?';transform:none':m.x>96?';transform:translateX(-100%)':'')+'">'+esc(m.text)+'</span>';   // not cut off at the ends
+  });
+  return '<div class="stl-axis" style="margin-left:'+(indent||0)+'">'+h+(now?'<span class="stl-now" style="right:0;transform:none">now</span>':'')+'</div>';
+}
+// As wide as the longest name, within limits.
+function nameCol(list){return '--stl-n:max(70px,'+Math.min(14,Math.max.apply(null,[0].concat(list.map(function(n){return n.length})))+1)+'ch)'}
 // All rows (name + bar) and the axis, for the Tools page.
 function rowsHtml(tl,tz){
-  return names(tl.disks).map(function(n){
+  return '<div style="'+nameCol(names(tl.disks))+'">'+names(tl.disks).map(function(n){
     return '<div class="stl-row"><span class="stl-name" title="'+esc(n)+'">'+esc(n)+'</span>'+barHtml(tl.disks[n],tl.from,tl.to,tz,false,n)+'</div>';
-  }).join('')+axisHtml(tl.from,tl.to,tz,80);
+  }).join('')+axisHtml(tl.from,tl.to,tz,'calc(var(--stl-n) + 10px)')+'</div>';
 }
 
 // What is under x (px from the bar's left edge, bar width px wide)? A wake tick within 4 px (2 px in long ranges, which have many) wins; else the
@@ -227,7 +253,7 @@ function hitLines(h,tz,t,busy,from,to){
 // What is known about a program, below its name. The same lines in the timeline and in Top causes.
 function about(x){
   var note=function(k,v){return v?'<div class="stl-note">'+k+esc(v)+'</div>':''}, r=x.remotes||[];
-  return note('',x.cmd)+note('ran: ',x.runs)+note('started by: ',x.by)
+  return (window.SpinupWords?window.SpinupWords.plainHtml(x):'')+note('',x.cmd)+note('ran: ',x.runs)+note('started by: ',x.by)
     +note('from: ',r.map(function(f){return f.replace(/^ssh (?:from )?/,'').replace(' from ',' at ')}).join(', '))+note('last file: ',x.file);
 }
 
@@ -262,7 +288,7 @@ function panelHtml(u,o,from,to,tz){
   var today=parts(to,tz).date, at=function(x){return parts(x,tz).date===today?fmt(x,tz,true):fmt(x,tz).slice(0,-3)};
   var lines=hitLines({kind:'seg',g:o.g},tz,t,o.busy,from,to), awake=o.g.state==='awake', l=awake&&u&&!u.failed&&!u.never?heldAt(u,t):[];
   var h='<button type="button" class="stl-x" title="Close (Esc)" aria-label="Close">\u2715</button><b>'+esc(o.disk+' at '+at(t))+'</b><div>'+esc(lines[0]+', '+lines[1])+(awake?'<br>'+esc(lines[2].replace(/^At [^:]*:\d\d(: )?/,'').replace(/^./,function(c){return c.toUpperCase()})):'')+'</div>';
-  if(o.wake) h+='<div><span class="red-text">Wake-up</span> at '+esc(at(o.wake.t))+(o.wake.summary?': '+esc(o.wake.summary):'')+'</div>';
+  if(o.wake) h+='<div><b style="display:inline">Wake-up</b> at '+esc(at(o.wake.t))+(o.wake.summary?': '+esc(o.wake.summary):'')+'</div>';
   if(!awake) return h;
   if(!l.length) return h+'<div>'+esc(holdLine(u,t))+'</div>';
   h+='<div>Kept awake by '+count(l.length,'program')+' <span class="stl-note">(strong line: it used the disk, faint line: the '+Math.round((t<u.hold_since?u.hold_was:u.hold)/60)+' min after that until the disk may sleep)</span></div>';
@@ -288,7 +314,7 @@ function showTip(lines,cx,cy){
   lines.forEach(function(s,i){var e=document.createElement(i?'div':'b');e.textContent=s;t.appendChild(e)});
   var w=document.documentElement.clientWidth, h=window.innerHeight;   // without the scroll bar
   t.style.left=Math.max(4,Math.min(cx+12,w-t.offsetWidth-4))+'px';
-  t.style.top=(cy+18+t.offsetHeight>h?Math.max(4,cy-t.offsetHeight-12):cy+18)+'px';   // above the pointer near the bottom edge
+  t.style.top=(cy-t.offsetHeight-16<4?Math.min(h-t.offsetHeight-4,cy+20):cy-t.offsetHeight-16)+'px';   // above the pointer: below it are the other disks
 }
 function cursorEl(bar){
   var c=bar.querySelector('.stl-cursor');
@@ -309,7 +335,7 @@ function inSeg(d){return Math.min(Math.max(d.t,d.h.g.t0),d.h.g.t1)}
 function opens(root,d){return d.h.kind==='tick'?root._stl.opts.onWake||root._stl.opts.holders:d.h.g.state==='awake'&&root._stl.opts.holders}
 function showDetails(root,ev,d){
   var s=root._stl, l=hitLines(d.h,s.tz,d.t,d.busy,s.tl.from,s.tl.to), more=opens(root,d);
-  if(more&&d.h.kind==='seg') l.push(holdLine(holders(root,d.disk),inSeg(d)));
+  if(more&&d.h.kind==='seg') l.splice(1,0,holdLine(holders(root,d.disk),inSeg(d)));   // what one looks for comes first
   if(more) l.push('Click for details');
   showTip(l,ev.clientX,ev.clientY);
   last={root:root,clientX:ev.clientX,clientY:ev.clientY,target:ev.target};
@@ -445,6 +471,6 @@ function attach(root,tl,tz,opts){
   if(typeof window.addEventListener==='function') window.addEventListener('blur',hideTip);
 }
 
-window.SpinupTimeline={shade:shade,esc:esc,about:about,count:count,names:names,stateHtml:stateHtml,call:call,durLong:durLong,fmt:fmt,parts:parts,tzOff:tzOff,dayStart:dayStart,rangeText:rangeText,segLines:segLines,tickLines:tickLines,
+window.SpinupTimeline={shade:shade,esc:esc,about:about,count:count,names:names,stateHtml:stateHtml,call:call,span:span,when:when,at:atLocal,awakeShare:awakeShare,nameCol:nameCol,WD:WD,fmt:fmt,parts:parts,tzOff:tzOff,dayStart:dayStart,rangeText:rangeText,segLines:segLines,tickLines:tickLines,
   busyMask:busyMask,hit:hit,hitLines:hitLines,holdLine:holdLine,close:closePanel,barHtml:barHtml,axisHtml:axisHtml,rowsHtml:rowsHtml,attach:attach};
 })();

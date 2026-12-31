@@ -7,6 +7,8 @@ $dashCfg = parse_plugin_cfg('spinuptracer');
 $dashShade = ($dashCfg['DASHBOARD_SHADE'] ?? '') !== 'disable';
 $dashHours = (int)($dashCfg['DASHBOARD_HOURS'] ?? 24);
 if (!in_array($dashHours, [24, 72, 168, 720], true)) $dashHours = 24;
+$dashRows = $dashCfg['DASHBOARD_ROWS'] ?? 'auto';
+$dashHide = array_values(array_filter(array_map('trim', explode(',', $dashCfg['DASHBOARD_HIDE'] ?? ''))));
 // Unraid 7.2+ (responsive webGui) uses the 'mixed' tile class and a different header layout; older versions
 // use 'sortable', like the built-in tiles.
 $isResponsiveWebgui = version_compare((parse_ini_file('/etc/unraid-version')['version'] ?? '0.0.0'), '7.2.0-beta', '>=');
@@ -58,16 +60,17 @@ var tile=document.getElementById('spinuptracer-dashboard');
 // This script is emitted before the dashboard inserts the tile, so the element may not exist yet: retry
 // briefly while the page loads (found on a real dashboard; the tile stayed on "Loading..." without it).
 if(!tile||!window.SpinupTile){ if(retries>0) setTimeout(function(){boot(retries-1)},250); return; }
-var T=window.SpinupTimeline, get=T.call, TZ=<?=json_encode($st_tz)?>, REFRESH_MS=30000, HOURS=<?=$dashHours?>, SHADE=<?=json_encode($dashShade)?>;
+var T=window.SpinupTimeline, get=T.call, TZ=<?=json_encode($st_tz)?>, REFRESH_MS=30000, HOURS=<?=$dashHours?>, SHADE=<?=json_encode($dashShade)?>, ROWS=<?=json_encode($dashRows)?>, HIDE=<?=str_replace('<', '\u003c', json_encode($dashHide) ?: '[]')?>;
 var status=document.getElementById('st-dash-status'), lostEl=document.getElementById('st-dash-lost'), body=document.getElementById('st-dash-body'), timer=null, busy=false;
 // The dashboard may evaluate this script more than once: stop the previous instance's timer first.
 if(window.stDashStop) window.stDashStop();
 
 // Build everything first, then touch the DOM once: a failed refresh never leaves a half-updated tile.
-function build(st,tl,wk){
-  var w=(wk.wakes||[])[0];
-  return {html:window.SpinupTile.html(st,tl,{tz:TZ,hours:HOURS,shade:SHADE}),
-          latest:w?'Latest wake-up: '+w.disk+' '+T.fmt(w.t,TZ):'', why:w&&w.shown.summary||'', ok:!!st.trace_ok, paused:!!st.paused, lost:(st.lost_at||0)>st.now-86400, tl:tl};
+function build(st,tl){
+  var disks=T.names(st.disks).filter(function(n){return HIDE.indexOf(n)<0}), w=null;
+  disks.forEach(function(n){var x=((tl.disks[n]||{}).wakes||[]).slice(-1)[0]; if(x&&(!w||x.t>w.t)) w={t:x.t,disk:n,why:x.summary}});
+  return {html:window.SpinupTile.html(st,tl,{tz:TZ,hours:HOURS,shade:SHADE,rows:ROWS,disks:disks}),
+          latest:w?'Latest wake-up: '+w.disk+' '+T.when(w.t,st.now,TZ):'No wake-up in the last '+window.SpinupTile.range(HOURS), why:w&&w.why||'', ok:!!st.trace_ok, paused:!!st.paused, lost:(st.lost_at||0)>st.now-86400, tl:tl};
 }
 function show(b){
   body.innerHTML=b.html;
@@ -88,8 +91,8 @@ function down(e){
 }
 function refresh(){
   if(busy) return; busy=true;
-  Promise.all([get('/api/state'),get('/api/timeline',{hours:HOURS}),get('/api/wakes',{limit:1})])
-    .then(function(r){show(build(r[0],r[1],r[2]))})
+  Promise.all([get('/api/state'),get('/api/timeline',{hours:HOURS})])
+    .then(function(r){show(build(r[0],r[1]))})
     .catch(down)
     .then(function(){busy=false});
 }

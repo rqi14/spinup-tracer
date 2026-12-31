@@ -31,16 +31,10 @@ function fit(){
   // More than once: up to the height of the text next to it, a bar grows without the row getting higher.
   for(var i=0;i<3&&!o.bar;i++) set(h=Math.max(10,Math.min(60,Math.floor(h+(window.innerHeight-root.offsetHeight)/bars))));
 }
-// How much of the time from t0 to t1 the disk was awake, 0..1; -1 = not observed at all.
-function awake(d,t0,t1){
-  var on=0, seen=0;
-  (d.segments||[]).forEach(function(g){var l=Math.min(g.t1,t1)-Math.max(g.t0,t0); if(l>0&&g.state!=='unknown'){seen+=l; if(g.state==='awake') on+=l}});
-  return seen?on/seen:-1;
-}
 // The same, fainter the less the disk was used in that time. When the use is not known, as for pools, or with shade=0: only
 // whether it was awake.
 function level(d,t0,t1){
-  var a=awake(d,t0,t1), b=d.busy, sum=0, c=0;
+  var a=T.awakeShare(d,t0,t1), b=d.busy, sum=0, c=0;
   if(a>0&&b&&o.shade) for(var j=Math.max(0,Math.floor((t0-b.from)/b.step));j<b.pct.length&&b.from+j*b.step<t1;j++) if(b.pct[j]>=0){sum+=b.pct[j];c++}
   return a>0&&c?a*(.3+.7*Math.sqrt(sum/c/100)):a;
 }
@@ -92,7 +86,7 @@ function axis(){
   var a=document.getElementById('axis'), b=root.querySelector('.stl-bar'); if(!a||!b) return;
   var r=root.getBoundingClientRect(), x=b.getBoundingClientRect(), pad=parseFloat(getComputedStyle(root).paddingLeft);
   a.style.margin='0 '+(r.right-x.right-pad)+'px 0 '+(x.left-r.left-pad)+'px';
-  a.innerHTML=T.axisHtml(data.timeline.from,data.timeline.to,data.tz,0);
+  a.innerHTML=T.axisHtml(data.timeline.from,data.timeline.to,data.tz);
   var end=-1e9; a.querySelectorAll('span').forEach(function(l){var p=l.getBoundingClientRect(); if(p.left<end+6) l.style.visibility='hidden'; else end=p.right});
 }
 var asks=0, failed=false;
