@@ -205,16 +205,17 @@ func TestNearestSkipsWrappers(t *testing.T) {
 
 func TestShortCause(t *testing.T) {
 	for want, c := range map[string]cause{
-		"backup (container): find":                    {kind: "direct", name: "find", container: "backup", parent: "/x.sh"},
-		"media (container)":                           {kind: "direct", name: "media", container: "media"},
-		"mkdir, chown (over ssh)":                     {kind: "direct", name: "chown", origin: "(ssh)", job: "mkdir, chown"},
-		"mkdir, chown (over ssh from 192.0.2.9): cat": {kind: "write-back", name: "cat", origin: "(ssh)", job: "mkdir, chown", remotes: []string{"ssh root from 192.0.2.9"}},
-		"basic commands (over ssh): rm":               {kind: "direct", name: "rm", origin: "(ssh)"},
-		"smbd for alice@laptop":                       {kind: "user-share", name: "smbd", origin: "(host)", remotes: []string{"alice@laptop"}},
-		"nightly.sh (script): cat":                    {kind: "write-back", name: "cat", origin: "in nightly.sh"},
-		"smartctl, probably":                          {kind: "no-io", name: "smartctl", origin: "(host)"},
-		"the system itself":                           {kind: "kernel"},
-		"cause unknown":                               {kind: "unattributed"},
+		"backup (container): find":                       {kind: "direct", name: "find", container: "backup", parent: "/x.sh"},
+		"media (container)":                              {kind: "direct", name: "media", container: "media"},
+		"ssh command (mkdir, chown)":                     {kind: "direct", name: "chown", origin: "(ssh)", job: "mkdir, chown"},
+		"ssh command from 192.0.2.9 (mkdir, chown, cat)": {kind: "write-back", name: "cat", origin: "(ssh)", job: "mkdir, chown", remotes: []string{"ssh root from 192.0.2.9"}},
+		"ssh command (rm)":                               {kind: "direct", name: "rm", origin: "(ssh)"},
+		"smbd for alice@laptop":                          {kind: "user-share", name: "smbd", origin: "(host)", remotes: []string{"alice@laptop"}},
+		"rsync, mv (cron job)":                           {kind: "direct", name: "mv", origin: "(cron)", job: "rsync"},
+		"nightly.sh (script): cat":                       {kind: "write-back", name: "cat", origin: "in nightly.sh"},
+		"smartctl, probably":                             {kind: "no-io", name: "smartctl", origin: "(host)"},
+		"the system itself":                              {kind: "kernel"},
+		"cause unknown":                                  {kind: "unattributed"},
 	} {
 		if got := c.short(); got != want {
 			t.Errorf("got %q, want %q", got, want)

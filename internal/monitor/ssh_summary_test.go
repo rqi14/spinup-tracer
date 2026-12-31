@@ -12,7 +12,7 @@ func TestSummaryChainCapAndSSHSession(t *testing.T) {
 	parents := []string{"-bash", "sshd-session: root@pts/0", "sshd: /usr/sbin/sshd -D [listener]", "p4", "p5", "p6", "p7", "p8"}
 	at := &Attribution{Trigger: &attrib.Access{Via: "direct", Meta: true, Path: "/mnt/disk1/x",
 		Proc: attrib.Proc{Comm: "find", Parents: parents, Remote: "ssh root from 192.0.2.9"}}}
-	want := "find (host), started by -bash ← sshd-session: root@pts/0 ← sshd: /usr/sbin/sshd -D [listener] ← p4 (+4 more) (ssh session: root from 192.0.2.9), listed /mnt/disk1/x directly on the disk"
+	want := "find, run over ssh by root from 192.0.2.9, listed /mnt/disk1/x directly on the disk"
 	if got := summarize(at, false); got != want {
 		t.Errorf("got\n%q\nwant\n%q", got, want)
 	}
@@ -44,7 +44,7 @@ func TestSSHRemoteSurvivesFinalizeAndFullChainIsKept(t *testing.T) {
 	if len(at.Trigger.Proc.Parents) != 8 || len(at.Clients[0].Parents) != 8 {
 		t.Errorf("parents = %d / %d", len(at.Trigger.Proc.Parents), len(at.Clients[0].Parents))
 	}
-	if !strings.Contains(at.Summary, "(+4 more)") || !strings.Contains(at.Summary, "(ssh session: root from 192.0.2.9)") {
+	if !strings.Contains(at.Summary, "cat, run over ssh by root from 192.0.2.9, ") {
 		t.Errorf("summary = %q", at.Summary)
 	}
 	// Verbose text prints every ancestor, unclipped.

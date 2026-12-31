@@ -71,10 +71,18 @@ func (c cause) label() string {
 // short names a cause in one line for the lists: first what Top causes calls it, then the program that did it.
 func (c cause) short() string {
 	typ, name := c.group()
-	s := whoLabel(groupKey(typ, name), c.remotes)
-	if typ == "unknown" || typ == "system" {
-		return s
+	switch typ {
+	case "unknown", "system":
+		return whoLabel(groupKey(typ, name), c.remotes)
+	case "ssh", "cron", "at", "web", "terminal":
+		// The name lists the programs of the command. Its line is recorded up to a length, so the one that used the disk can be missing.
+		if name == basicName {
+			name = c.name
+		} else if c.name != "" && !strings.HasPrefix(c.name, "sshd") && !contains(strings.Split(name, ", "), c.name) {
+			name += ", " + c.name
+		}
 	}
+	s := whoLabel(groupKey(typ, name), c.remotes)
 	if c.name != "" && !contains(strings.Split(name, ", "), c.name) {
 		s += ": " + c.name
 	}

@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"fmt"
+	"path"
 	"strings"
 
 	"spinuptracer/internal/attrib"
@@ -140,23 +141,44 @@ func describe(comm, cmd, container, remote string, parents []string, pid int) st
 		}
 		return name
 	}
-	ssh := strings.HasPrefix(remote, "ssh ")
+	login, ssh := strings.CutPrefix(remote, "ssh ")
 	switch {
 	case container != "":
 		name += " " + where(container)
-	case remote == "" || ssh:
+	case remote == "":
 		name += " (host)"
 	}
-	if !ssh {
+	if ssh {
+		parents = beforeLogin(parents)
+	} else {
 		name += by(remote)
 	}
 	if len(parents) > 0 {
 		name += ", started by " + chain(parents)
 	}
 	if ssh {
-		name += by(remote)
+		if !strings.HasPrefix(login, "from ") {
+			login = "by " + login
+		}
+		name += ", run over ssh " + login
 	}
 	return name
+}
+
+// beforeLogin leaves out the ssh server itself, and the shell it started when that only ran the command of the login.
+func beforeLogin(parents []string) []string {
+	for i, p := range parents {
+		if starter(p) != "ssh" {
+			continue
+		}
+		if i > 0 && scriptIn(parents[i-1]) == "" {
+			if w := strings.Fields(parents[i-1]); len(w) > 0 && interpreters[strings.TrimPrefix(path.Base(w[0]), "-")] == "cs" {
+				i--
+			}
+		}
+		return parents[:i]
+	}
+	return parents
 }
 
 // by says for whom a process worked: a client on the network, or the ssh session that started it.
