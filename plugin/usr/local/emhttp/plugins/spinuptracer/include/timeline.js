@@ -1,8 +1,7 @@
 /* Shared by the Tools page and the dashboard tile: renders the awake/asleep timeline bars and their details.
  * Plain script, no dependencies. Text taken from the API is only ever inserted with esc() or textContent.
- * Colours come from currentColor and the webGui's own green-text / orange-text classes, so light and
- * dark themes both work. Asleep is a thin line, awake takes the full height: that is what one looks for, and it can be told
- * without seeing colours. The styles are injected once so both consumers look the same.
+ * Colours come from currentColor and the webGui's own green-text / orange-text / red-text classes, so light and
+ * dark themes both work. The styles are injected once so both consumers look the same.
  *
  * Details: hovering a bar, or tapping it on a touch screen, shows a pop-up next to the pointer. A click on an
  * awake part lists below the bars what kept the disk awake at that moment. Segments and wake
@@ -12,17 +11,12 @@ var css=
 '.stl-row{display:flex;align-items:flex-start;gap:10px;margin:6px 0}'+
 '.stl-name{width:var(--stl-n,70px);flex:none;font-weight:bold;overflow:hidden;text-overflow:ellipsis;line-height:24px}'+
 '.stl-wrap{flex:1;min-width:0}'+
-'.stl-bar{position:relative;height:var(--stl-h,22px);--stl-s:5px;border-radius:2px;background:rgba(128,128,128,.1);overflow:hidden;touch-action:manipulation}'+
-'.stl-bar.stl-thin{height:var(--stl-h,14px);--stl-s:4px}'+
-'.stl-grid{position:absolute;top:0;bottom:0;width:1px;background:rgba(128,128,128,.28)}'+
-'.stl-grid.stl-day{background:rgba(128,128,128,.75)}'+
+'.stl-bar{position:relative;height:var(--stl-h,22px);border:1px solid rgba(128,128,128,.45);border-radius:3px;overflow:hidden;touch-action:manipulation}'+
+'.stl-bar.stl-thin{height:var(--stl-h,10px)}'+
 '.stl-seg{position:absolute;top:0;bottom:0;min-width:1px;background:currentColor}'+
-'.stl-seg.green-text{top:auto;height:var(--stl-s)}'+
-/* On light themes the orange alone is too pale. The lower end stays solid however little the disk was used. */
-'.stl-seg.orange-text{background:color-mix(in srgb,currentColor 85%,var(--text-color,currentColor));mask-size:100% var(--stl-s),100% 100%;mask-position:0 100%,0 0;mask-repeat:no-repeat}'+
-'.stl-seg-unknown{color:transparent;background:repeating-linear-gradient(45deg,rgba(128,128,128,.55) 0 1px,transparent 1px 5px)}'+
-'.stl-tick{position:absolute;top:0;bottom:0;width:2px;background:currentColor}'+
-'.stl-long .stl-tick{display:none}'+   /* so many that they would be all one sees; every awake part begins with one */
+'.stl-seg-unknown{color:transparent;background:repeating-linear-gradient(45deg,rgba(128,128,128,.5) 0 3px,transparent 3px 6px)}'+
+'.stl-tick{position:absolute;top:0;bottom:0;width:3px;margin-left:-1px;background:currentColor}'+
+'.stl-long .stl-tick{width:1px;margin-left:0}'+
 /* Small text: mixed with the colour of the text around it, so that it is lighter on dark themes and darker on light ones. */
 '.stl-asleep{color:color-mix(in srgb,var(--green-800,#4f8a10) 65%,currentColor)}'+
 '.stl-awake{color:color-mix(in srgb,var(--orange-300,#e68a00) 65%,currentColor)}'+
@@ -135,14 +129,14 @@ function shade(on){
   }catch(e){return on!==false}
 }
 // The busier, the stronger the colour: a mask over an awake segment, blending from one value to the next.
-// base = with a layer for the lower end of a bar, see the style. Not known = full colour. A bar gets at most about 300 values, more would be narrower than a pixel.
-function busyMask(b,g,span,base){
+// Not known = full colour. A bar gets at most about 300 values, more would be narrower than a pixel.
+function busyMask(b,g,span){
   if(!b) return '';
   var k=Math.max(1,Math.ceil(span/b.step/300)), w=k*b.step, out=[], last=null, held=null;
   for(var t=Math.floor(g.t0/w)*w;t<g.t1;t+=w){
     var sum=0,n=0;
     for(var j=0;j<k;j++){var v=busyAt(b,t+j*b.step+1); if(v>=0){sum+=v;n++}}
-    var a=n?(.45+.55*Math.sqrt(sum/n/100)).toFixed(2):'1.00', p='rgba(0,0,0,'+a+') '+((Math.min(Math.max(t+w/2,g.t0),g.t1)-g.t0)/(g.t1-g.t0)*100).toFixed(2)+'%';
+    var a=n?(.3+.7*Math.sqrt(sum/n/100)).toFixed(2):'1.00', p='rgba(0,0,0,'+a+') '+((Math.min(Math.max(t+w/2,g.t0),g.t1)-g.t0)/(g.t1-g.t0)*100).toFixed(2)+'%';
     if(a===last){held=p;continue}
     if(held){out.push(held);held=null}
     out.push(p); last=a;
@@ -150,7 +144,7 @@ function busyMask(b,g,span,base){
   if(held) out.push(held);
   if(!out.length) return '';
   if(out.length<2) out.push(out[0]);
-  var m=(base?'linear-gradient(#000 0 0),':'')+'linear-gradient(to right,'+out.join(',')+')';
+  var m='linear-gradient(to right,'+out.join(',')+')';
   return ';mask-image:'+m;
 }
 // How much of the time from t0 to t1 the disk was awake, 0..1; -1 = not observed at all.
@@ -177,13 +171,13 @@ function barHtml(dk,from,to,tz,thin,name,shaded){
   });
   var segs=list.map(function(g){
     var cls=STATE[g.state]?STATE[g.state]+(g.nouse?' stl-nouse':''):'stl-seg-unknown';
-    return '<i class="stl-seg '+cls+'" style="left:'+((g.t0-from)/span*100).toFixed(4)+'%;width:'+((g.t1-g.t0)/span*100).toFixed(4)+'%'+(shaded&&g.state==='awake'&&!g.nouse?busyMask(dk.busy,g,span,true):'')+'"></i>';
+    return '<i class="stl-seg '+cls+'" style="left:'+((g.t0-from)/span*100).toFixed(4)+'%;width:'+((g.t1-g.t0)/span*100).toFixed(4)+'%'+(shaded&&g.state==='awake'&&!g.nouse?busyMask(dk.busy,g,span):'')+'"></i>';
   }).join('');
   var ticks=(dk.wakes||[]).map(function(w){
-    return '<i class="stl-tick" style="left:'+((w.t-from)/span*100).toFixed(4)+'%"></i>';
+    return '<i class="stl-tick red-text" style="left:'+((w.t-from)/span*100).toFixed(4)+'%"></i>';
   }).join('');
   // The empty title keeps the browser from showing the title of the dashboard tile on top of the pop-up.
-  return '<div class="stl-wrap" title=""><div class="stl-bar'+(thin?' stl-thin':'')+(span>172800?' stl-long':'')+'" data-disk="'+esc(name||'')+'">'+marks(from,to,tz).map(function(m){return '<i class="stl-grid'+(m.day&&span<=172800?' stl-day':'')+'" style="left:'+m.x.toFixed(4)+'%"></i>'}).join('')+segs+ticks+'</div></div>';
+  return '<div class="stl-wrap" title=""><div class="stl-bar'+(thin?' stl-thin':'')+(span>172800?' stl-long':'')+'" data-disk="'+esc(name||'')+'">'+segs+ticks+'</div></div>';
 }
 var WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 // Where the axis has its labels: round hours of the server time zone. [{x: percent, text, day: it is midnight}]

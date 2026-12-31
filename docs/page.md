@@ -67,9 +67,9 @@ The **Tracing** card says whether recording works. In **Advanced** it also shows
 
 One bar per disk, for 6 or 24 hours, 3, 7 or 30 days:
 
-- **thin green line at the bottom**: asleep
-- **full height, orange**: awake. The stronger the colour, the more the disk was used. A pale part means that something used it just often enough to keep it awake. **Shade by use** switches this off.
-- **thin line in the colour of the text**: a wake-up. In ranges over 2 days it is not drawn: there, every awake part begins with one.
+- **green**: asleep
+- **orange**: awake. The stronger the colour, the more the disk was used. A pale part means that something used it just often enough to keep it awake. **Shade by use** switches this off.
+- **red line**: a wake-up
 - **hatched**: not observed, because the plugin was not running.
 
 Point at a part, or tap it, to see its times and what kept the disk awake at that moment. Click an awake part for the full list.

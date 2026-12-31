@@ -83,11 +83,9 @@ table.dw-t :is(th,td):first-child{padding-left:10px}
 .dw-key{font-size:1.3rem;font-weight:normal}
 .dw-key>span{white-space:nowrap;margin-right:12px;cursor:help}
 .dw-key i{display:inline-block;width:14px;height:14px;margin-right:5px;border-radius:2px;vertical-align:-2px;background:currentColor}
-.dw-key i.green-text{background:linear-gradient(currentColor 0 0) 0 100%/100% 5px no-repeat rgba(128,128,128,.15);width:22px}
-.dw-key i.orange-text{background:var(--dw-awake)}
-.dw-key i.stl-seg-unknown{background:repeating-linear-gradient(45deg,rgba(128,128,128,.55) 0 1px,transparent 1px 5px);width:22px}
-.dw-key i.dw-key-tick{width:2px}
-.dw-key i.dw-key-ramp{width:42px;-webkit-mask-image:linear-gradient(to right,rgba(0,0,0,.45),#000);mask-image:linear-gradient(to right,rgba(0,0,0,.45),#000)}
+.dw-key i.stl-seg-unknown{background:repeating-linear-gradient(45deg,rgba(128,128,128,.5) 0 3px,transparent 3px 6px)}
+.dw-key i.dw-key-tick{width:3px}
+.dw-key i.dw-key-ramp{width:42px;-webkit-mask-image:linear-gradient(to right,rgba(0,0,0,.3),#000);mask-image:linear-gradient(to right,rgba(0,0,0,.3),#000)}
 .dw-shade{font-size:1.4rem;font-weight:normal;white-space:nowrap;margin:0 8px}
 #dw-wakes-box.dw-scroll{max-height:480px;overflow-y:auto;scrollbar-gutter:stable}
 .dw-scroll th{position:sticky;top:0;z-index:1}
@@ -205,7 +203,7 @@ Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoin
 <span data-for=".orange-text:not(.stl-nouse)" title="The disk was spinning. With &quot;Shade by use&quot;, the stronger the colour, the more of the time it was read or written. "><i class="orange-text" id="dw-key-use"></i>awake<span id="dw-tl-pale">, idle to busy</span></span>
 <span data-for=".stl-nouse" title="The disk was awake, but Spinup Tracer did not record yet what used it." hidden><i class="orange-text stl-nouse"></i>awake, use not recorded</span>
 <span data-for=".stl-seg-unknown" title="Spinup Tracer was not running."><i class="stl-seg-unknown"></i>not observed</span>
-<span data-for=".stl-tick" title="The moment a disk woke up. Click such a line in a bar to see why."><i class="dw-key-tick"></i>wake-up</span>
+<span data-for=".stl-tick" title="The moment a disk woke up. Click a red mark in a bar to see why."><i class="dw-key-tick red-text"></i>wake-up</span>
 </span></h3></summary>
 <div id="dw-tl"></div>
 </details>
