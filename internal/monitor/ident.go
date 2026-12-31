@@ -145,7 +145,7 @@ func (u *useBook) visits(disk string, at *Attribution) {
 	}
 }
 
-// whoLabel names a cause in words, with the machine it came from: "ssh command from 192.0.2.9 (rsync)", "smbd for alice@laptop".
+// whoLabel names a cause in words, with the machine it came from: "rsync from ssh (192.0.2.9)", "smbd for alice@laptop".
 func whoLabel(key string, from []string) string {
 	s := groupLabel(key)
 	if len(from) == 0 {
@@ -157,8 +157,8 @@ func whoLabel(key string, from []string) string {
 	} else if len(from) > 2 {
 		f += " and others"
 	}
-	if t, ok := strings.CutPrefix(s, "ssh command"); ok && strings.HasPrefix(key, "ssh:") {
-		return "ssh command from " + f + t
+	if strings.HasPrefix(key, "ssh:") {
+		return s + " (" + f + ")"
 	}
 	if !strings.HasPrefix(key, "program:") { // a container or script says enough; where it was started from is in the details
 		return s

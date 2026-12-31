@@ -265,10 +265,7 @@ func groupLabel(key string) string {
 	case "container", "script", "plugin":
 		return name + " (" + typ + ")"
 	case "ssh":
-		if name == basicName {
-			return "ssh command"
-		}
-		return "ssh command (" + name + ")"
+		return name + " from ssh"
 	case "cron", "at":
 		return name + " (" + typ + " job)"
 	case "web":

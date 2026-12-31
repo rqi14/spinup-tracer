@@ -25,7 +25,7 @@
 - New: the dashboard tile says how much the disks slept, and after a week whether that is more or less than usual.
 - New: a use over NFS is put down to the address of the computer that asked. A program started over ssh or through Samba shows its computer too.
 - Better names: programs that ran for a long time keep their name after they end, a container that was given no name is called by its image, and the page, the tile and the command line all use the same names.
-- Easier to read: what a command sent over ssh did is one name, "ssh command from 192.0.2.9 (mkdir, cat)", and the details begin with the program that wrote, not with the system that saved it.
+- Easier to read: what a command sent over ssh did is one name, "mkdir, cat from ssh (192.0.2.9)", and the details begin with the program that wrote, not with the system that saved it.
 - Fixed: a wake-up was sometimes put down to the wrong program, for example to one that came when the disk was already up. For a parity disk it names what wrote to the data disk.
 - Fixed: two scripts run by the same interpreter were counted as one in Top causes.
 - Fixed: Pause and Resume did not work on Unraid 7.1 and 7.2.
