@@ -1,11 +1,11 @@
 #!/bin/bash
 # Run by the "Record download counts" workflow in a clone of this branch. Adds changed counts to downloads.csv, writes
-# README.md and commits both. Nothing is committed when no count has changed.
+# README.md and commits both. Test versions (pre-releases) are left out. Nothing is committed when no count has changed.
 set -euo pipefail
 api="repos/$GITHUB_REPOSITORY/releases?per_page=100"
 gh api --paginate "$api" \
-  --jq '.[] | .tag_name as $t | .assets[] | [$t, (.name | split(".") | last), .download_count] | join(",")' > ../now.csv
-gh api --paginate "$api" --jq '.[] | [.tag_name, .published_at] | join(",")' > ../releases.csv
+  --jq '.[] | select(.prerelease | not) | .tag_name as $t | .assets[] | [$t, (.name | split(".") | last), .download_count] | join(",")' > ../now.csv
+gh api --paginate "$api" --jq '.[] | select(.prerelease | not) | [.tag_name, .published_at] | join(",")' > ../releases.csv
 awk -F, -v now="$(date -u +%Y-%m-%dT%H:%MZ)" '
   NR == FNR { last[$2 "," $3] = $4; next }
   last[$1 "," $2] != $3 { print now "," $0 }' downloads.csv ../now.csv > ../new.csv
