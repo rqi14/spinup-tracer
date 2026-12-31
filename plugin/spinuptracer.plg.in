@@ -17,12 +17,13 @@
         launch="&launch;"
         pluginURL="&pluginURL;"
         icon="hdd-o"
+        support="https://github.com/rqi14/spinup-tracer/issues"
         min="7.1.0">
 
 <CHANGES>
 ##&name;
 ###&version;
-- New: the page speaks plainly. Each cause says what the program does. The technical details, the list of scheduled jobs and the SSD pool activity are in Advanced, at the top right.
+- New: the page speaks plainly. Each cause says what the program does. Advanced, at the top right, shows the exact sentence for each wake-up, the technical details, the list of scheduled jobs and the SSD pool activity.
 - New: 29 common applications are recognized, among them Plex, Jellyfin, Emby, Immich and Sonarr. The page tells somebody watching from a scan or preview pictures where the record shows it, and names the setting to change if there is one.
 - New: the page and the dashboard tile say how much the disks slept, and after a week whether that is more or less than usual. The tile can be compact and leave disks out.
 - New: Top causes shows at which hours a program wakes disks, and whether it comes back at a regular interval. A grid shows the last 7 days hour by hour.

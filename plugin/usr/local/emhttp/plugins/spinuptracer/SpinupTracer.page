@@ -433,9 +433,11 @@ function hideProg(k,who){
   try{localStorage.setItem('spinuptracer.programs',JSON.stringify(noProg))}catch(e){}
   getCauses().then(renderCauses,showErr); fLoad();
 }
-// What only some want to know. Opened ones stay open when the lists are drawn again.
+// Each view folds what is meant for the other. Opened ones stay open when the lists are drawn again.
 var techs={};
-function tech(id,h){return h?'<details class="dw-tech" data-tech="'+E(id)+'"'+((id in techs?techs[id]:adv)?' open':'')+'><summary>Technical details</summary>'+h+'</details>':''}
+function fold(id,title,h){return h?'<details class="dw-tech" data-tech="'+E(id)+'"'+(techs[id]?' open':'')+'><summary>'+title+'</summary>'+h+'</details>':''}
+function tech(id,h){return adv?h:fold(id,'Technical details',h)}
+function plainly(id,h){return adv?fold(id,'In plain words',h):h}
 document.addEventListener('toggle',function(ev){var id=ev.target.getAttribute&&ev.target.getAttribute('data-tech'); if(id) techs[id]=ev.target.open},true);
 function mode(){document.querySelectorAll('#dw-mode button').forEach(function(b){b.setAttribute('aria-pressed',(b.getAttribute('data-mode')==='advanced')===adv)})}
 mode();
@@ -539,22 +541,23 @@ function clientHtml(c,wid){
   return E(c.proc||'?')+(c.remote?' '+mut(E(ssh?'(ssh session: '+c.remote.slice(4)+')':'for '+c.remote)):'')+ctrTag(c.container)+kindTag(via)+'<br>'+mut(E(c.cmd||'')+(c.cmd?' ':'')+opsStr(c.ops)+(bits.length?' ['+bits.join(', ')+']':''))
     +(up.length?'<br>'+mut('started by '+chain(up,wid)):'');
 }
+var NOIO=/^(no I\/O seen|nothing identified)/;   // how the daemon says that nothing was read or written
 // What is known about the cause of a wake-up, as an entry of Top causes.
 function causeOfWake(x){
   var a=x.attribution||{}, k=(lastWakes.causes||{})[x.id]||'', i=k.indexOf(':'), cl=(a.clients||[]).concat(a.dirtiers||[]);
   var c=(lastCauses.culprits||[]).find(function(c){return causeKey(c)===k})||{type:k.slice(0,i),name:k.slice(i+1),remotes:cl.map(function(c){return c.remote}).filter(Boolean).slice(0,1),cmd:(cl[0]||{}).cmd};
   var ctr=c.type==='container'?c.name:c.type==='image'?'image:'+c.name:'';   // of this wake-up, not what the program did last
-  return Object.assign({},c,{noio:!cl.length,cmds:cl.filter(function(p){return !p.kernel&&(p.container||'')===ctr}).map(function(p){return p.cmd})});
+  return Object.assign({},c,{noio:NOIO.test(a.summary),write:a.trigger?!!a.trigger.write||!!(a.dirtiers||[]).length:null,cmds:cl.filter(function(p){return !p.kernel&&(p.container||'')===ctr}).map(function(p){return p.cmd})});
 }
 function programs(a){return (a.clients||[]).concat(a.dirtiers||[]).filter(function(c){return !c.kernel}).map(function(c){return c.proc||''})}
 function who(x){
   var wid=x.id;
-  if(x.paused) return mut(E(x.shown.summary));
+  if(x.paused||!x.attribution) return mut(E(x.shown.summary));
   var a=x.attribution||{}, cl=a.clients||[], h='';
-  // New records carry a one-sentence root cause; plain words follow, the per-process details are folded.
-  var nm=x.shown.who||(noCause(x)?'Cause unknown':''), plain=x.pending?'':W.html(causeOfWake(x),programs(a)), short=!adv&&nm&&plain;   // the technical sentence is then among the details
-  var head=a.summary?(nm?'<b>'+E(nm)+'</b>'+(adv?progs(x.shown):'')+(short?'':'<br>'+E(a.summary)):'<b>'+E(a.summary)+'</b>')+(plain||'<br>'):'', said=short?E(a.summary)+'<br>':'';
-  if(/^parity/.test(x.disk)&&(x.shown.files||[]).some(function(f){return f.text.indexOf('/mnt/')===0})) head+='<div class="dw-plain">Writing to any array disk also writes to parity.</div>';
+  // Simple: the name and plain words. Advanced: the technical sentence and the details of each process.
+  var nm=x.shown.who||(noCause(x)?'Cause unknown':''), plain=x.pending?'':W.html(causeOfWake(x),programs(a)), short=!adv&&nm&&!x.pending;   // the technical sentence is then among the details
+  if(/^parity/.test(x.disk)&&(x.shown.files||[]).some(function(f){return f.text.indexOf('/mnt/')===0})) plain+='<div class="dw-plain">Parity wakes too whenever something is written to an array disk.</div>';
+  var head=(x.shown.summary?adv||!nm?'<b>'+E(x.shown.summary)+'</b>':'<b>'+E(nm)+'</b>'+(short?'':'<br>'+E(x.shown.summary)):'')+(plainly('p'+wid,plain)||(x.shown.summary?'<br>':'')), said=short?E(x.shown.summary)+'<br>':'';
   if(cl.length){
     var list=function(l){return l.slice(0,3).map(function(c){return clientHtml(c,wid)}).join('<br>')+(l.length>3?'<br>'+mut('+'+(l.length-3)+' more'):'')};
     var first=cl[0], dirt=a.dirtiers||[];
@@ -592,7 +595,7 @@ document.getElementById('dw-w-view').addEventListener('click',function(ev){
 function arrowOf(open){return '<span class="dw-arrow'+(open?' dw-down':'')+'"><i></i></span>'}
 function progs(x){return (x.programs||[]).length?' '+mut(E(x.programs.join(', '))):''}   // what ran, after the title
 function noCause(x){return !x.shown.who&&x.attribution&&!x.paused&&!x.pending}
-function brief(x){return noCause(x)?mut('Cause unknown'):x.shown.who?E(x.shown.who)+(adv?progs(x.shown):''):x.attribution&&!x.paused?E(x.shown.summary):mut(E(x.shown.summary))}
+function brief(x){return !adv&&noCause(x)?mut('Cause unknown'):!adv&&x.shown.who?E(x.shown.who):x.attribution&&!x.paused?E(x.shown.summary):mut(E(x.shown.summary))}
 function wakeRow(x){
   var a=x.attribution||{}, b=a.block_kb, open=allRows()||expanded[x.id]===true, f=open?[]:x.shown.files||[], more=f.length-1, name=more<0?'':f[0].text, none=x.legacy||x.paused||x.pending?'':mut('not recorded');
   var rw=x.reads==null||!x.had_io&&!x.reads&&!x.writes?'-':E(x.reads)+' / '+E(x.writes);
@@ -639,14 +642,16 @@ function procHtml(name,ctr,cmd,parents){
 function hours(h){return h>=10?Math.round(h)+' h':h>=1?h.toFixed(1)+' h':Math.round(h*60)+' min'}
 function causeDetail(x){
   var w=x.count&&wakeCache[x.example.id+' '+x.last], a=w&&w.attribution||{}, one=x.uses===1, k=causeKey(x);
-  var alone=x.type!=='system'&&!x.estimated, out=W.html(Object.assign({noio:w&&!w.error&&!(a.clients||[]).length&&!(a.dirtiers||[]).length},x),programs(a));
+  var alone=x.type!=='system'&&!x.estimated, out=W.html(Object.assign({noio:NOIO.test(a.summary)},x),programs(a));
+  if(x.type==='program'&&x.name==='basic commands') out+='<div class="dw-plain">These are rm, mkdir, mv, cp and the like, from a script or session whose name is not known.</div>';
+  out=plainly('q'+k,out);
   var many=T.names(x.awake_per_disk).length>1;
-  var note=(alone?'Without it, the disks could have slept up to '+hours(x.alone_h)+' more. ':'')+'The '+hours(x.awake_h)+' include the time a disk stays awake after each use'+(many?', and all its disks are added up':'')+'.'+(adv?' It used the disks in '+(one?'one period':T.count(+(x.uses||x.count),'separate period'))+'.':'');
+  var note='It used disks for '+hours(x.awake_h)+(many?', all disks added together':'')+'. This includes the wait before a disk goes to sleep.'
+    +(!alone?'':x.alone_h<.1*x.awake_h?' Without it, they would have been awake about as long, because other things used them too.':' Without it, they could have slept up to '+hours(x.alone_h)+' more.')+(adv?' It used the disks in '+(one?'one period':T.count(+(x.uses||x.count),'separate period'))+'.':'');
   if(x.type==='system') note='Only the time in which no program had used the disk is counted here.';
   out+='<div>'+note+(x.count?'':' It did not wake a disk in this period, it only kept them from sleeping.')+'</div>';
-  if(x.name==='basic commands') out+='<div>These are rm, mkdir, mv, cp and the like, from a script or session whose name is not known.</div>';
   if(w&&!w.error) out+=!adv?'':'<div>Latest wake-up: '+F(w.t)+', '+E(w.disk)+'. '+E(w.shown.summary)+'</div>'; else if(x.count) out+='<div>'+(w?'<span class="red-text">'+E(w.error)+'</span>':mut('loading...'))+'</div>';
-  var h=T.about(x), parts=x.parts||[];
+  var h=T.about(x,true), parts=x.parts||[];
   if(parts.length>1) h+=mut('It woke disks in these ways:')+parts.slice(0,8).map(function(p){return '<br>'+E(p.count)+'&times; <span class="dw-path">'+E(p.who)+'</span>'+kindTag(p.kind)}).join('')
     +(parts.length>8?'<br>'+mut('+'+(parts.length-8)+' more'):'')+'<br>';
   if(w&&!w.error){

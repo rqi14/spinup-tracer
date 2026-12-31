@@ -35,7 +35,7 @@ window.SpinupApps=[
    {when:"ffprobe -fflags \\+genpts -v error -skip_frame nokey",say:"Jellyfin was indexing a video so that it can be cut into pieces for playing. Either someone started it or the task \"Keyframe Extractor\" ran.",unclear:1},
    {when:"(^|/)ffmpeg -analyzeduration \\S+ -probesize ",say:"Jellyfin was converting a video or song for someone who was playing it.",play:1},
    {when:"ffprobe(\\s|$)",say:"Jellyfin was reading the details of a file, normally because it is new or changed."},
-   {when:"(^|/)ffmpeg(\\s|$)",say:"Jellyfin was working on a video, but the recorded part of the command does not show whether someone was watching.",unclear:1},
+   {when:"(^|/)ffmpeg(\\s|$)",say:"Jellyfin was working on a video, but the record does not show whether someone was watching.",unclear:1},
    {when:"(^|/)jellyfin(\\s|$)",say:"Jellyfin itself was reading: someone watching without conversion, or a library scan. The record does not show which.",unclear:1},
   ]},
  // https://emby.media/support/articles/Scheduled-Tasks.html
@@ -57,7 +57,7 @@ window.SpinupApps=[
  {app:"Sonarr",ctr:"(^|[^a-z0-9])(sonarr)([-_. ]?(app|server|web|docker|main|vpn|[0-9]|4k|uhd|hd|anime|tv|movies|develop|nightly))*$",prog:"(^|/)Sonarr(\\s|$)",
   is:[
    {when:"(^|/)ffprobe(\\s|$)",say:"Sonarr was opening a video file to read its resolution, length and codec, usually because the file is new or changed.",todo:"Settings > Media Management, click Show Advanced, then under File Management turn off \"Analyse video files\". Sonarr then no longer knows the resolution and codec of new files."},
-   {when:"(^|/)Sonarr(\\s|$)",say:"Sonarr was working itself: checking your series folders, bringing in a finished download, or saving its own data. The record does not show which.",unclear:1},
+   {when:"(^|/)Sonarr(\\s|$)",say:"Sonarr was busy: checking your series folders, bringing in a finished download, or saving its own data. The record does not show which.",unclear:1},
   ]},
  // https://github.com/Radarr/Radarr/blob/v7.1.2.11103/src/NzbDrone.Core/Localization/Core/en.json
  // https://github.com/Radarr/Radarr/blob/v7.1.2.11103/src/NzbDrone.Core/Jobs/TaskManager.cs
@@ -65,7 +65,7 @@ window.SpinupApps=[
  {app:"Radarr",ctr:"(^|[^a-z0-9])(radarr)([-_. ]?(app|server|web|docker|main|vpn|[0-9]|4k|uhd|hd|anime|tv|movies|develop|nightly))*$",prog:"(^|/)Radarr(\\s|$)",
   is:[
    {when:"(^|/)ffprobe(\\s|$)",say:"Radarr was opening a video file to read its resolution, length and codec, usually because the file is new or changed.",todo:"Settings > Media Management, click Show Advanced, then under File Management turn off \"Analyze video files\". Radarr then no longer knows the resolution and codec of new files."},
-   {when:"(^|/)Radarr(\\s|$)",say:"Radarr was working itself: checking your movie folders, bringing in a finished download, or saving its own data. The record does not show which.",unclear:1},
+   {when:"(^|/)Radarr(\\s|$)",say:"Radarr was busy: checking your movie folders, bringing in a finished download, or saving its own data. The record does not show which.",unclear:1},
   ]},
  // https://github.com/Lidarr/Lidarr/blob/v3.1.6.5079/src/NzbDrone.Core/Localization/Core/en.json
  // https://github.com/Lidarr/Lidarr/blob/v3.1.6.5079/src/NzbDrone.Core/Jobs/TaskManager.cs
@@ -73,7 +73,7 @@ window.SpinupApps=[
  {app:"Lidarr",ctr:"(^|[^a-z0-9])(lidarr)([-_. ]?(app|server|web|docker|main|vpn|[0-9]|4k|uhd|hd|anime|tv|movies|develop|nightly))*$",prog:"(^|/)Lidarr(\\s|$)",
   is:[
    {when:"(^|/)fpcalc(\\s|$)",say:"Lidarr was listening to a part of a music file to recognise the song.",todo:"Settings > Media Management, click Show Advanced, then set \"Allow Fingerprinting\" to \"Never\" (default: For new imports only). Lidarr then recognises badly named songs less well."},
-   {when:"(^|/)Lidarr(\\s|$)",say:"Lidarr was working itself: checking your music folders, bringing in a finished download, or saving its own data. The record does not show which.",unclear:1},
+   {when:"(^|/)Lidarr(\\s|$)",say:"Lidarr was busy: checking your music folders, bringing in a finished download, or saving its own data. The record does not show which.",unclear:1},
   ]},
  // https://github.com/morpheus65535/bazarr/blob/v1.6.3/frontend/src/pages/Settings/Scheduler/index.tsx
  // https://github.com/morpheus65535/bazarr/blob/v1.6.3/frontend/src/Router/index.tsx
@@ -82,7 +82,7 @@ window.SpinupApps=[
   is:[
    {when:"(^|/)(ffprobe|mediainfo)(\\s|$)",say:"Bazarr was looking inside a video for the subtitles it already contains.",todo:"Settings > Application > Scheduler, section Disk Indexing: set \"Update All Episode Subtitles from Disk\" and \"Update All Movie Subtitles from Disk\" to Weekly or Manually (default: daily at 4:00), and keep \"Use cached embedded subtitles parser results\" on. Subtitle files you add by hand are then noticed later."},
    {when:"(^|/)ffmpeg(\\s|$)",say:"Bazarr was reading a video to take out subtitles or to adjust their timing. The record does not show which.",unclear:1},
-   {when:"bazarr",say:"Bazarr was working itself: looking for subtitle files next to your videos, or saving its own data.",unclear:1},
+   {when:"bazarr",say:"Bazarr was busy: looking for subtitle files next to your videos, or saving its own data.",unclear:1},
   ]},
  // https://github.com/Prowlarr/Prowlarr/blob/v3.2.1.5871/README.md
  // https://github.com/Prowlarr/Prowlarr/blob/v3.2.1.5871/src/NzbDrone.Core/Jobs/TaskManager.cs
@@ -100,7 +100,7 @@ window.SpinupApps=[
    {when:"(^|/)ffmpeg (-skip_frame nointra|-sws_flags accurate_rnd)",say:"Immich was making the preview picture of a video, normally because it is new."},
    {when:"(^|/)ffmpeg(\\s|$)",say:"Immich was converting a video so that every browser can play it, normally because it is new."},
    {when:"(^|/)(ffprobe|exiftool)(\\s|$)",say:"Immich was reading or writing the details of a photo or video (date, place, size), normally because it is new."},
-   {when:"^immich(-api)?(\\s|$)",say:"Immich itself was reading: someone looking at photos, the nightly check of your files (3:00 by default), or the scan of external libraries (midnight by default). The time is a hint, not proof.",unclear:1},
+   {when:"^immich(-api)?(\\s|$)",say:"Immich itself was reading: someone looking at photos, the nightly check of your files (3:00 by default), or the scan of external libraries (midnight by default). The record does not show which.",unclear:1},
   ]},
  // https://github.com/nextcloud/documentation/blob/stable35/admin_manual/configuration_server/background_jobs_configuration.rst
  // https://github.com/nextcloud/previewgenerator/blob/master/README.md

@@ -8,14 +8,14 @@ At the top is how much of the last 24 hours your disks slept, for example "89% a
 
 **Simple / Advanced** at the top changes how much you see. Your browser remembers it.
 
-- **Simple** (at first): plain words for what each program does, and what you can do about it. The technical details of an entry are folded.
-- **Advanced**: the technical details are open, and you also see numbers such as the reads and writes of each wake-up and the processor use of Spinup Tracer.
+- **Simple** (at first): plain words for what each program does, and what you can do about it. Each entry begins with a name such as "Container jellyfin"; its technical details are folded.
+- **Advanced**: each wake-up is one exact sentence with the program, what started it and the file. The details are open, the plain words are folded. You also see numbers such as the reads and writes of each wake-up and the processor use of Spinup Tracer.
 
 Both show the same records. Nothing is recorded differently.
 
 ## Reading an entry
 
-Click an entry in **Top causes** or **Recent wake-ups** to open it. It begins with plain words: what the program does, for example "The program tar packs files into one archive, or unpacks them". If it is known what the program was doing and which setting changes that, **What you can do** names the setting. Otherwise there is no advice, because a guess would only mislead. The exact commands, and what started them, are under **Technical details**. You do not need those to find the cause, but they help if you ask somebody.
+Click an entry in **Top causes** or **Recent wake-ups** to open it. In **Simple** it begins with plain words: what the program does, for example "Program: tar (packs files into one archive, or unpacks them)". If it is known what the program was doing and which setting changes that, **What you can do** names the setting. Otherwise there is no advice, because a guess would only mislead. The exact commands, and what started them, are under **Technical details**. In **Advanced** it is the other way round: these are shown at once, and the explanation is folded under **In plain words**. You do not need those to find the cause, but they help if you ask somebody.
 
 **Common applications** get an answer of their own: Plex, Jellyfin, Emby, Sonarr, Radarr, Lidarr, Bazarr, Prowlarr, Immich, Nextcloud, qBittorrent, Transmission, Deluge, SABnzbd, NZBGet, Syncthing, Tdarr, Unmanic, Duplicati, Frigate, Navidrome, Audiobookshelf, Komga, Kavita, PhotoPrism, Paperless-ngx, Scrutiny, Home Assistant and Netdata. For these the page tells apart, as far as the recorded command shows it, whether somebody was watching or the application was scanning, making preview pictures or checking files. Where a setting changes just that, it names the setting and what you lose by it. If the record does not show which it was, it says so and gives no advice. The applications themselves are not asked.
 

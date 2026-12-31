@@ -245,9 +245,9 @@ function hitLines(h,tz,t,busy,from,to){
 }
 
 // What is known about a program, below its name. The same lines in the timeline and in Top causes.
-function about(x){
+function about(x,bare){   // bare: without the plain words
   var note=function(k,v){return v?'<div class="stl-note">'+k+esc(v)+'</div>':''}, r=x.remotes||[];
-  return (window.SpinupWords?window.SpinupWords.plainHtml(x):'')+note('',x.cmd)+note('ran: ',x.runs)+note('started by: ',x.by)
+  return (!bare&&window.SpinupWords?window.SpinupWords.plainHtml(x):'')+note('',x.cmd)+note('ran: ',x.runs)+note('started by: ',x.by)
     +note('from: ',r.map(function(f){return f.replace(/^ssh (?:from )?/,'').replace(' from ',' at ')}).join(', '))+note('last file: ',x.file);
 }
 
