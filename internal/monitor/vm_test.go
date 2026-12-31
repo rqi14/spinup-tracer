@@ -42,7 +42,7 @@ func TestVMDiskOnArray(t *testing.T) {
 		e.m.OnAccess(a)
 		e.c.t += 120
 	}
-	if c := e.m.Causes(1, "", 5, false).Culprits; len(c) != 1 || c[0].Apps["disk1"] != "domains" {
+	if c := e.m.Causes(1, "", 5, false).Culprits; len(c) == 0 || c[0].Type != "vm" || c[0].Apps["disk1"] != "domains" {
 		t.Errorf("%+v", c)
 	}
 }
