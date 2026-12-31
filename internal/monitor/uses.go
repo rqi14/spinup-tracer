@@ -337,6 +337,8 @@ func (m *Monitor) useAccess(a *attrib.Access) {
 		if info != nil && a.Path != "" {
 			info.File[x.d.name] = a.Path
 			info.noteApp(x.d.name, a.Path, int64(a.T))
+		} else if info != nil && a.Name == "" && strings.HasPrefix(key, "vm:") { // most reads of a VM come without the file: it is its disk
+			info.noteApp(x.d.name, info.File[x.d.name], int64(a.T))
 		}
 		if info != nil {
 			if from != "" {

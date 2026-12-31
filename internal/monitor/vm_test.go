@@ -28,3 +28,21 @@ func TestVMNamesAreOne(t *testing.T) {
 		t.Error(n)
 	}
 }
+
+// Most reads of a VM come without the name of the file; that its disk is on the array is seen all the same.
+func TestVMDiskOnArray(t *testing.T) {
+	e := newEnv(t, "")
+	e.asleepAll()
+	e.m.Observe(allCtr, st("awake", "asleep", "asleep"))
+	for i := range 40 {
+		a := attrib.Access{T: e.c.t, Dev: dev(9, 1), Disk: true, Via: "direct", Proc: attrib.Proc{PID: 5, Comm: "qemu", Container: "vm:w"}}
+		if i == 0 {
+			a.Path = "/mnt/disk1/domains/w/vdisk1.img"
+		}
+		e.m.OnAccess(a)
+		e.c.t += 120
+	}
+	if c := e.m.Causes(1, "", 5, false).Culprits; len(c) != 1 || c[0].Apps["disk1"] != "domains" {
+		t.Errorf("%+v", c)
+	}
+}
