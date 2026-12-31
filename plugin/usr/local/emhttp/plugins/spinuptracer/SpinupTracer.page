@@ -681,7 +681,7 @@ function causesHtml(c){
     var k=causeKey(x), open=!!openCauses[k], per=x.awake_per_disk||{}, n=x.per_disk||{};
     var all=T.names(Object.assign({},per,n)).sort(byHours(per)).map(function(d){return '<span style="white-space:nowrap">'+E(d)+((c.never||[]).indexOf(d)<0?' '+hours(per[d]||0):'')+'</span>'}), disks=open?all.join(', '):few(all,3);
     var hrs=x.hours||[], top=Math.max.apply(null,[0].concat(hrs)), mh=W.mainHour(x);
-    var when=top?'<span class="dw-hrs" aria-hidden="true">'+hrs.map(function(n){return '<i style="height:'+(n?Math.max(15,100*n/top):0)+'%"></i>'}).join('')+'</span>'+(mh>=0?'mostly '+W.clock(mh):mut('different times')):mut('did not wake a disk');
+    var when=top?'<span class="dw-hrs" aria-hidden="true">'+hrs.map(function(n){return '<i style="height:'+(n?Math.max(15,100*n/top):0)+'%"></i>'}).join('')+'</span>'+(mh>=0?'mostly '+W.clock(mh):x.count===1?'once, at '+W.clock(hrs.indexOf(1)):mut('different times')):mut('did not wake a disk');
     var tip=hrs.map(function(n,h){return n?W.clock(h)+' '+n+'\u00d7':''}).filter(Boolean).join(', ');
     return '<tr><td class="dw-n">'+(x.estimated?'&ge; ':'')+hours(x.awake_h)+'<span class="dw-len" style="width:'+(6*x.awake_h/most).toFixed(2)+'em"></span><td class="dw-path"><button type="button" class="dw-more" data-cause="'+E(k)+'" aria-expanded="'+open+'" aria-label="Details of '+E(x.who)+'">'+arrowOf(open)+'</button>'+E(x.who)+(x.every_s?' '+mut('about every '+W.every(x.every_s)):'')
       +'<td class="dw-n">'+E(x.count)+'<td>'+disks+'<td title="'+E(tip)+'">'+when+'<td>'+(x.count?F(x.last):'')+(open?'<tr class="dw-opened"><td><td colspan=5>'+causeDetail(x):'');
