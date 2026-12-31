@@ -13,6 +13,8 @@ import (
 	"io"
 	"sync"
 	"time"
+
+	"spinuptracer/internal/appconf"
 )
 
 const (
@@ -41,14 +43,15 @@ type request struct {
 }
 
 type reply struct {
-	ID    uint64            `json:"id"`
-	Err   string            `json:"err,omitempty"`
-	Text  string            `json:"text,omitempty"`
-	Lines []string          `json:"lines,omitempty"`
-	Names map[string]string `json:"names,omitempty"`
-	Inos  []uint64          `json:"inos,omitempty"`
-	IO    [][3]int64        `json:"io,omitempty"` // pid, bytes read, bytes written
-	State []byte            `json:"state,omitempty"`
+	ID    uint64                    `json:"id"`
+	Err   string                    `json:"err,omitempty"`
+	Text  string                    `json:"text,omitempty"`
+	Lines []string                  `json:"lines,omitempty"`
+	Names map[string]string         `json:"names,omitempty"`
+	Inos  []uint64                  `json:"inos,omitempty"`
+	IO    [][3]int64                `json:"io,omitempty"` // pid, bytes read, bytes written
+	Apps  map[string][]appconf.Task `json:"apps,omitempty"`
+	State []byte                    `json:"state,omitempty"`
 }
 
 // Work is what the helper can do. Every field must be set.
@@ -61,6 +64,7 @@ type Work struct {
 	SmbStatus   func() (string, error)
 	ProcIO      func() [][3]int64
 	Cron        func() []string
+	Apps        func() (map[string][]appconf.Task, error)
 	Load        func() ([]byte, error)
 	Save        func([]byte) error
 	Corrupt     func() error // put an unreadable history aside
@@ -90,6 +94,8 @@ func (w *Work) do(q *request) (r reply) {
 		r.IO = w.ProcIO()
 	case "cron":
 		r.Lines = w.Cron()
+	case "apps":
+		r.Apps, err = w.Apps()
 	case "load":
 		r.State, err = w.Load()
 	case "save":
@@ -140,10 +146,10 @@ func Serve(conn io.ReadWriter, w *Work) error {
 	defer saves.Wait() // the worker can be gone before its last save is written
 	all := make(chan struct{}, inFlight)
 	slots := map[string]chan struct{}{}
-	for _, op := range []string{"file", "inodes", "dir", "ssh", "names", "smb", "io", "cron", "load", "save", "corrupt"} {
+	for _, op := range []string{"file", "inodes", "dir", "ssh", "names", "smb", "io", "cron", "apps", "load", "save", "corrupt"} {
 		n := atOnce
 		switch op {
-		case "save", "load", "corrupt", "smb", "io":
+		case "save", "load", "corrupt", "smb", "io", "apps":
 			n = 1
 		}
 		slots[op] = make(chan struct{}, n)
@@ -317,6 +323,11 @@ func (c *Client) ProcIO() [][3]int64 {
 func (c *Client) Cron() []string {
 	r, _ := c.call(request{Op: "cron"})
 	return r.Lines
+}
+
+func (c *Client) Apps() (map[string][]appconf.Task, error) {
+	r, err := c.callFor(stateTimeout, request{Op: "apps"})
+	return r.Apps, err
 }
 
 func (c *Client) Load() ([]byte, error) {

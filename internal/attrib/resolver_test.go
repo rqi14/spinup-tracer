@@ -572,3 +572,18 @@ func TestRemovedContainerKeepsItsName(t *testing.T) {
 		t.Fatal(first, second, r.dockerName(a))
 	}
 }
+
+// Whether somebody was watching shows only behind the part that is kept.
+func TestShortCmdPlex(t *testing.T) {
+	long := "/usr/lib/plexmediaserver/Plex Transcoder -codec:0 h264 -i /media/" + strings.Repeat("a", 250)
+	for in, want := range map[string]string{
+		long + " -f ssegment -x":                 " … -f ssegment",
+		long + " /Transcode/Detection/1 -y":      " … /Transcode/Detection/",
+		long + " -y":                             "aaa",
+		"ffmpeg " + long[40:] + " -f ssegment -": "aaa",
+	} {
+		if got := shortCmd(in); !strings.HasSuffix(got, want) || len(got) > 240 {
+			t.Errorf("%q, want it to end in %q", got, want)
+		}
+	}
+}

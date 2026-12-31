@@ -14,11 +14,16 @@ var DOES={
  ffmpeg:'converts or plays video and sound',ffprobe:'reads the details of a video',HandBrakeCLI:'converts video',mkvmerge:'puts video files together',exiftool:'reads the details of photos',
  smartctl:'asks a disk for its health and temperature',hdparm:'asks a disk for its state or changes its settings',sdspin:'asks a disk whether it is spinning, or starts and stops it',btrfs:'checks or manages a btrfs disk',xfs_repair:'checks an XFS file system',
  smbd:'gives files to other computers over the network (SMB, used by Windows and Mac)',nfsd:'gives files to other computers over the network (NFS)',shfs:'handles the user shares of Unraid',mover:'moves files between the pools and the array, as set in the shares',move:'moves files between the pools and the array',
- dockerd:'runs the Docker containers',containerd:'runs the Docker containers',mc:'a file manager for the terminal',sqlite3:'reads or changes a database',mysqld:'a database',mariadbd:'a database',postgres:'a database','redis-server':'a database',mongod:'a database',
- inotifywait:'waits for changes in a folder',lsof:'lists open files',git:'keeps versions of files',crond:'starts jobs at their set times'};
+ dockerd:'runs the Docker containers, keeps their logs and downloads their updates',containerd:'runs the Docker containers',mc:'a file manager for the terminal',sqlite3:'reads or changes a database',mysqld:'a database',mariadbd:'a database',postgres:'a database','redis-server':'a database',mongod:'a database',
+ inotifywait:'waits for changes in a folder',lsof:'lists open files',git:'keeps versions of files',crond:'starts jobs at their set times',
+ rcloneorig:'copies files to or from cloud storage',rsyslogd:'writes the system log'};
 // Plugins whose one job is known.
 var PLUGINS={'ca.mover.tuning':'It starts the mover, which moves files between the pools and the array.','dynamix.file.integrity':'It checks that files are intact: it reads whole files and keeps a checksum of each.',
- 'dynamix.cache.dirs':'It reads the lists of files in your folders again and again, to keep them in memory.'};
+ 'dynamix.cache.dirs':'It reads the lists of files in your folders again and again, to keep them in memory.',
+ 'fix.common.problems':'It looks for mistakes in your settings. For that it also looks into your shares.','appdata.backup':'It makes, checks or restores a backup of your containers.',
+ unbalanced:'It moves or copies files between your disks. Somebody starts this by hand.','ca.update.applications':'It looks for updates of your containers or plugins and installs them, at the times you set.',
+ share_size:'Unraid adds up how much a share uses on each disk, after a click on Compute on the Shares tab.',disk_size:'Unraid adds up how much each share uses on a disk, after a click on Compute.',
+ 'recycle.bin':'It adds up the size of the deleted files, or removes old ones.','dynamix.docker.manager':'The Docker page of Unraid: it looks for updates of your containers, or changes them.'};
 function re(s){return RX[s]||(RX[s]=new RegExp(s,'i'))}
 // The program of a command line, without its arguments: a backup of /appdata/sonarr is not Sonarr. For Python and the like, what it runs.
 function program(cmd){
@@ -31,6 +36,7 @@ function appOf(type,name,cmds){
   name=name.replace(/:[^\/]*$/,'').split('/').pop();   // of an image: without the registry and the version
   // A database beside an app is not the app, though named after it.
   if(box&&/postgres|maria|mysql|redis|valkey|mongo|(^|[-_])db([-_]|$)/i.test(name)||cmds.length&&cmds.every(function(c){return /^\S*(postgres|mariadbd|mysqld|redis-server|valkey-server)\b/.test(c)})) return null;
+  if(box&&/(^|[^a-z])(for|to|mcp|simple|huntarr)[-_. ]/i.test(name)) return null;   // a helper for the app
   return APPS.find(function(a){return box&&re(a.ctr).test(name)||cmds.map(program).concat(box?[]:name).some(function(c){return re(a.prog).test(c)})})||null;
 }
 // What the app was doing. A bare "ffmpeg" says too little: it takes the command line. {known: [...], unclear: [...]}
@@ -44,10 +50,10 @@ function doing(app,cmds,progs){
 }
 function own(o,k){return Object.prototype.hasOwnProperty.call(o,k)?o[k]:''}
 function base(cmd){return String(cmd||'').trim().split(/\s+/)[0].replace(/^-/,'').split('/').pop()}
-// "Program: tar (packs files into one archive).", for the names among these that are known.
-function does(names){
+// "Program: tar (packs files into one archive).", for the names among these that are known. last = instead of "Program".
+function does(names,last){
   var seen={}, l=names.map(function(n){n=n.replace(/\[.*/,''); if(!n||seen[n]) return ''; seen[n]=1; var d=own(DOES,n); return d?n+' ('+d+')':''}).filter(Boolean).slice(0,5);
-  return l.length?'Program'+(l.length>1?'s':'')+': '+l.join(', ')+'.':'';
+  return l.length?(last||'Program'+(l.length>1?'s':''))+': '+l.join(', ')+'.':'';
 }
 function every(s){var m=Math.round(s/60); return m<100?m+' minutes':(m/60).toFixed(m%60<4||m%60>56?0:1)+' hours'}
 // The hour of the day in which most of the wake-ups were, when it was one; else -1.
@@ -56,30 +62,51 @@ function mainHour(x){
   return sum>1&&h[best]+Math.max(h[(best+1)%24],h[(best+23)%24])>=(sum<4?1:.75)*sum?best:-1;   // it may come just before or after the full hour
 }
 function clock(h){return ('0'+h).slice(-2)+':00'}
-// x = an entry of Top causes, or as much of one as is known: {type, name, remotes, every_s, hours, count, apps, cmd}; for a
-// single wake-up, cmds = the command lines seen then. progs = names of the programs seen. Returns {what: [sentences], todo: [sentences]}.
+// When a task of an app is set to run, see internal/appconf; '' = not known.
+function setText(t){
+  var n=t.every, u=n%1440?n%60?'minute':(n/=60,'hour'):(n/=1440,'day');
+  return t.at?(t.days===7?'weekly':'daily')+(t.to?' between '+t.at+' and '+t.to:' at '+t.at):t.every?'every '+(n===1?u:n+' '+u+'s'):/^DiskIndex/.test(t.name)?'never by itself':'';
+}
+// The tasks of the app that can use its media: [{name: as the app calls it, set: when, sched, at, to}].
+function tasksOf(app,l){
+  var seen={};
+  return (l||[]).filter(function(t){return own(app.tasks||{},t.name)&&!seen[t.name]&&(seen[t.name]=1)}).map(function(t){return {name:app.tasks[t.name],set:setText(t),sched:t.sched,at:t.at,to:t.to}});
+}
+// x = an entry of Top causes, or as much of one as is known: {type, name, count, apps, cmd}; for a single wake-up, cmds = the
+// command lines seen then. For those who allow reading the schedules: tasks = those of the app, runs = those at work at that
+// moment, clock = its time of day; ask = not allowed. progs = names of the programs seen. Only what the title does not say
+// already. Returns {what: [sentences], todo: [sentences]}.
 function explain(x,progs){
-  var what=[], todo=[], t=x.type, n=x.name||'', ev=x.every_s, hr=mainHour(x), apps=x.apps||{}, on=T.names(apps), share=t==='program'&&/^(smbd|nfsd)$/.test(n), mover=[x.cmd,x.by].concat(x.cmds||[]).some(function(c){return /(^|\s)\/usr\/local\/s?bin\/mover?(\s|$)/.test(c||'')})   // Unraid's own, not a script of that name
+  var what=[], todo=[], t=x.type, n=x.name||'', apps=x.apps||{}, on=T.names(apps), share=t==='program'&&/^(smbd|nfsd)$/.test(n), mover=[x.cmd,x.by].concat(x.cmds||[]).some(function(c){return /(^|\s)\/usr\/local\/s?bin\/mover?(\s|$)/.test(c||'')})   // Unraid's own, not a script of that name
     &&t!=='container';
-  var names=(progs||[]).concat(t==='ssh'||t==='cron'||t==='at'||t==='web'||t==='terminal'||t==='program'?n.split(', '):[],x.cmds?[]:[base(x.cmd)]);   // of a single wake-up, not what it did last
+  var basic=n==='basic commands', keyed=/^(ssh|cron|at|web|terminal|program)$/.test(t)&&!basic?n.split(', '):[], other=(progs||[]).concat(x.cmds?[]:[base(x.cmd)]).filter(function(p){return keyed.indexOf(p)<0});
   var cmds=(x.cmds||[x.cmd]).filter(Boolean), app=appOf(t,n,cmds), is=app&&doing(app,cmds,progs||[]);
   what.push(...({vm:['Which program inside the virtual machine used the disk cannot be seen.'],
-    script:['A script ran on this server.'],cron:['The server starts it at set times.'],at:['It was set to run once at a certain time.'],ssh:['Someone, or a program, on another computer ran commands on this server (ssh).'],
-    web:['The web interface of Unraid did this, usually because one of its pages was open.'],system:['Unraid did its own work on the disk, or saved data for a program that was not seen.'],unknown:[x.noio?'The disk started although nothing was read or written. What started it could not be seen.':'It could not be seen which program this was.']}[t]||[]));
+    web:keyed.concat(other).indexOf('emhttpd')>=0?['The web interface of Unraid did this.']:['The web interface of Unraid did this, usually because one of its pages was open.'],system:['Unraid did its own work on the disk, or saved data for a program that was not seen.'],unknown:[x.noio&&x.cmds?'The disk started although nothing was read or written. What started it could not be seen.':'It could not be seen which program this was.']}[t]||[]));
   if(share) what.push('A computer on your network opened a folder or a file on this server.');
   if(app) what=(is.known.length?is.known.slice(0,3):is.unclear.slice(0,1)).map(function(i){return i.say}), what.length&&!x.cmds&&what.unshift('Last seen:');   // Top causes: one entry stands for many uses
+  // One entry of Top causes stands for many uses: what was seen last is only an example.
+  if(basic&&!x.cmds) what.push('Small commands such as rm, mkdir, mv and cp are counted together here. The script or program behind them is not known.');
   if(app&&!what.length) what.push('This is '+app.app+'. The record does not show what it was doing.');
-  if(!app&&t!=='vm'&&t!=='system'&&!share&&does(names)) what.push(does(names));
-  if(t==='plugin'&&own(PLUGINS,n)) what=[PLUGINS[n]];
+  if(!app&&t!=='vm'&&t!=='system'&&!share) (x.cmds?[does(keyed.concat(other))]:[does(keyed),does(other,basic?'Only the last one':'Last seen')]).forEach(function(s){if(s) what.push(s)});
+  if((t==='plugin'||t==='script')&&own(PLUGINS,n)) what=[PLUGINS[n]];
   if(x.cmds&&x.noio&&t!=='unknown') return {what:['This is a guess: it ran just before the disk started, but was not seen using it.'],todo:[]};
+  if(app){
+    var now=tasksOf(app,x.runs), set=tasksOf(app,x.tasks), its=function(l){return l.map(function(k){return '"'+k.name+'"'+(k.set?' ('+k.set+')':'')}).join(', ')};
+    if(x.cmds){
+      var win=x.clock&&set.filter(function(k){return k.to&&(k.at<=k.to?k.at<=x.clock&&x.clock<k.to:x.clock>=k.at||x.clock<k.to)});
+      var run=now.length?'At that time '+app.app+' was running '+(now.length>1?'these tasks: ':now[0].sched?'by its schedule: ':'its task ')+its(now)+'.':win&&win.length?'This was within the time set in '+app.app+' for '+its(win)+'.':'';
+      if(run&&!is.known.some(function(i){return i.play})) what=(is.known.length?what:now.length?[]:what).concat(run);
+    }else if((set=set.filter(function(k){return k.set})).length) what.push('Set in '+app.app+': '+its(set)+'.');
+    else if(x.ask&&app.tasks&&is.unclear.length) what.push('If you allow it in the settings below, Spinup Tracer also reads when '+app.app+' does its scheduled work.');
+  }
+  if(!x.cmds&&x.noio&&t!=='unknown') what.push('Its latest wake-up is a guess: it ran just before the disk started, but was not seen using it.');
   if(!what.length&&x.write!=null) what.push(x.write?'It wrote to the disk.':'It read from the disk.');
   // Advice only where it is known what it was and which setting changes it. A guess helps nobody.
   if(on.length&&(t==='container'||t==='image'||t==='vm')){
     todo.push((t==='vm'?'Files of virtual machines':'Files of containers')+' are on '+on.join(', ')+' (share '+apps[on[0]]+'). '+(t==='vm'?'A running system hardly ever leaves its disk alone, so this disk can hardly sleep while it runs. Shut the virtual machine down when you do not need it, or move that share to an SSD pool if there is room. On the Shares tab, choose the pool as its primary storage, the array as secondary storage and a mover action from the array to the pool. Then stop the VM manager in Settings and start the mover on the Main tab.':'Many containers use their files all the time, so this disk can hardly sleep. Move that share to an SSD pool if there is room. On the Shares tab, choose the pool as its primary storage, the array as secondary storage and a mover action from the array to the pool. Then stop Docker in Settings and start the mover on the Main tab.'));
   }else if(app){
-    var set=is.known.map(function(i){return i.todo}).filter(Boolean).slice(0,2);
-    if(set.length&&hr>=0&&!ev&&set.some(function(s){return /default/.test(s)})) todo.push('It was mostly at about '+clock(hr)+'; the times below are the defaults, yours can be different.');
-    set.forEach(function(s){todo.push(app.app+': '+s)});
+    is.known.map(function(i){return i.reads&&x.write?'':i.todo}).filter(Boolean).slice(0,2).forEach(function(s){todo.push(app.app+': '+s)});
   }else if(mover) todo.push('This is normal. How often it runs is set in Settings > Scheduler.');
   return {what:what,todo:todo,app:app&&app.app};
 }

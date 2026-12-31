@@ -117,7 +117,11 @@ function segLines(g,tz,from,to){
   return [(LABEL[g.state]||g.state)+' \u00b7 '+(early?'more than ':'')+span(g.t1-g.t0),
     early||now?(early?'since before ':'since ')+a.date+' '+a.time+(now?'':', until '+rangeText(g.t0,g.t1,tz).split(' \u2192 ')[1]):rangeText(g.t0,g.t1,tz)];
 }
-function tickLines(w,tz){var p=parts(w.t,tz);return ['Wake-up',p.date+' '+p.time].concat(w.summary?[clip(w.summary,160)]:[])}
+// The page in Advanced: with the technical sentences.
+function technical(){var d=document; return !!(d.getElementById&&d.getElementById('dw-mode'))&&!d.documentElement.classList.contains('dw-simple')}
+// Who it was, or in Advanced the sentence about it; the API for other dashboards gives neither.
+function wakeText(w){return technical()?w.summary||'':w.who||(w.summary?'Cause unknown':'')}
+function tickLines(w,tz){var p=parts(w.t,tz), s=wakeText(w);return ['Wake-up',p.date+' '+p.time].concat(s?[clip(s,160)]:[])}
 
 // How busy the disk was at time t: 0..100, or -1 when that is not known.
 function busyAt(b,t){var v=b&&t>=b.from?b.pct[Math.floor((t-b.from)/b.step)]:-1;return v==null?-1:v}
@@ -247,7 +251,7 @@ function hitLines(h,tz,t,busy,from,to){
 // What is known about a program, below its name. The same lines in the timeline and in Top causes.
 function about(x,bare){   // bare: without the plain words
   var note=function(k,v){return v?'<div class="stl-note">'+k+esc(v)+'</div>':''}, r=x.remotes||[];
-  return (!bare&&window.SpinupWords?window.SpinupWords.plainHtml(x):'')+note('',x.cmd)+note('ran: ',x.runs)+note('started by: ',x.by)
+  return (!bare&&window.SpinupWords?window.SpinupWords.plainHtml(x):'')+note('last command: ',x.cmd)+note('ran: ',x.runs)+note('started by: ',x.by)
     +note('from: ',r.map(function(f){return f.replace(/^ssh (?:from )?/,'').replace(' from ',' at ')}).join(', '))+note('last file: ',x.file);
 }
 
@@ -286,13 +290,13 @@ function panelHtml(u,o,from,to,tz){
   var today=parts(to,tz).date, at=function(x){return parts(x,tz).date===today?fmt(x,tz,true):fmt(x,tz).slice(0,-3)};
   var lines=hitLines({kind:'seg',g:o.g},tz,t,o.busy,from,to), awake=o.g.state==='awake', l=awake&&u&&!u.failed&&!u.never?heldAt(u,t):[];
   var h='<button type="button" class="stl-x" title="Close (Esc)" aria-label="Close">\u2715</button><b>'+esc(o.disk+' at '+at(t))+'</b><div>'+esc(lines[0]+', '+lines[1])+(awake?'<br>'+esc(lines[2].replace(/^At [^:]*:\d\d(: )?/,'').replace(/^./,function(c){return c.toUpperCase()})):'')+'</div>';
-  if(o.wake) h+='<div><b style="display:inline">Wake-up</b> at '+esc(at(o.wake.t))+(o.wake.summary?': '+esc(o.wake.summary):'')+'</div>';
+  if(o.wake) h+='<div><b style="display:inline">Wake-up</b> at '+esc(at(o.wake.t))+(wakeText(o.wake)?': '+esc(wakeText(o.wake)):'')+'</div>';
   if(!awake) return h;
   if(!l.length) return h+'<div>'+esc(holdLine(u,t))+'</div>';
   h+='<div>Kept awake by '+count(l.length,'program')+' <span class="stl-note">(strong line: it used the disk, faint line: the '+Math.round((t<u.hold_since?u.hold_was:u.hold)/60)+' min after that until the disk may sleep)</span></div>';
   return h+l.map(function(x){
     return '<div class="stl-who"><span>'+esc(x.who)+'</span><span class="stl-when">'+esc(at(x.s[0])+(x.s[1]-x.s[0]<60?'':' \u2192 '+at(x.s[1])))+'</span></div>'+
-      about(x)+'<div class="stl-track orange-text">'+
+      (technical()?about(x):window.SpinupWords?window.SpinupWords.plainHtml(x):'')+'<div class="stl-track orange-text">'+
       x.spans.filter(function(s){return s[1]+holdOf(u,s)>from&&s[0]<to}).map(function(s){
         return '<i style="opacity:.45;'+pos(s[0],s[1]+holdOf(u,s))+'"></i>'+(s[1]>=from?'<i style="'+pos(s[0],s[1])+'"></i>':'');
       }).join('')+'<i class="stl-at" style="left:'+((t-from)/span*100).toFixed(3)+'%"></i></div>';

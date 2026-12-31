@@ -147,7 +147,12 @@ func workerMain() {
 	res.UseOps(hc)
 	res.SetMounts(mounts)
 	res.SetDirs(dirs)
+	apps := hc.Apps
+	if os.Getenv("ST_APPS") == "" {
+		apps = nil
+	}
 	mon := monitor.New(monitor.Options{
+		Apps:          apps,
 		DataDir:       os.Getenv("ST_DATA"),
 		DirtyLookback: time.Duration(lookback) * time.Second,
 		Remote:        attrib.NewSmbStatus(hc.SmbStatus).Remote,

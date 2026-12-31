@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"spinuptracer/internal/appconf"
 	"spinuptracer/internal/attrib"
 	"spinuptracer/internal/helper"
 	"spinuptracer/internal/monitor"
@@ -52,12 +53,19 @@ func helperMain() int {
 	}
 	store := monitor.DirStore(dir)
 	noDir := errors.New("no data directory")
-	ops := attrib.NewProcResolver("/proc", dockerSock).LocalOps()
+	res := attrib.NewProcResolver("/proc", dockerSock)
+	ops := res.LocalOps()
 	work := &helper.Work{
 		OpenFile: ops.OpenFile, Inodes: ops.Inodes, ReadDir: ops.ReadDir, SSHAddr: ops.SSHAddr, DockerNames: ops.DockerNames,
 		SmbStatus: func() (string, error) { b, err := attrib.RunSmbStatus(); return string(b), err },
 		ProcIO:    func() [][3]int64 { return monitor.ReadProcIO("/proc") },
 		Cron:      func() []string { return monitor.ReadCron(monitor.CronFiles) },
+		Apps: func() (map[string][]appconf.Task, error) {
+			if os.Getenv("ST_APPS") == "" {
+				return nil, errors.New("not allowed in the settings")
+			}
+			return appconf.Read(res.Containers(), monitor.SSDPools("/var/local/emhttp/disks.ini")), nil
+		},
 		Load: func() ([]byte, error) {
 			if dir == "" {
 				return nil, noDir

@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"spinuptracer/internal/appconf"
 )
 
 func work() *Work {
@@ -28,6 +30,7 @@ func work() *Work {
 		SmbStatus:   func() (string, error) { return "", errors.New("no smbstatus") },
 		ProcIO:      func() [][3]int64 { return [][3]int64{{1, 2, 1 << 60}} },
 		Cron:        func() []string { return []string{"x"} },
+		Apps:        func() (map[string][]appconf.Task, error) { return map[string][]appconf.Task{"a": {{Name: "x"}}}, nil },
 		Load:        func() ([]byte, error) { return []byte(strings.Repeat("s", 5<<20)), nil },
 		Save:        func(b []byte) error { return nil },
 		Corrupt:     func() error { return nil },

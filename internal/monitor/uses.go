@@ -315,6 +315,9 @@ func (m *Monitor) useAccess(a *attrib.Access) {
 		key = "unknown:"
 	case a.Via != "kernel":
 		key, from = u.keyOf(&a.Proc), cmp.Or(a.Proc.Remote, commAddr(a.Proc.Comm))
+		if a.Proc.Container != "" {
+			m.apps.due = 2
+		}
 		if !a.Disk { // the write reaches the disk later, by a kernel thread
 			if a.T >= u.dirt[a.Dev].t { // a user share request is known only when it is answered
 				u.dirt[a.Dev] = dirtier{key, from, a.T}

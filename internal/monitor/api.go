@@ -11,6 +11,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"spinuptracer/internal/appconf"
 )
 
 type diskState struct {
@@ -237,13 +239,20 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, string, []byte) {
 			return fail(400, "unknown disk %q", disk)
 		}
 		wl, causes := []Wake{}, map[int]string{} // causes: id -> "container:media-server"
+		runs := map[int][]appconf.Task{}         // what the app of that container was doing by itself
 		m.mu.Lock()
 		for i := len(m.wakes) - 1; i >= 0 && len(wl) < limit; i-- {
 			if x := &m.wakes[i]; (disk == "" || x.Disk == disk) && x.T >= since {
 				wl = append(wl, *x)
 				causes[x.ID] = x.groupLocked()
+				if c, ok := strings.CutPrefix(causes[x.ID], "container:"); ok {
+					if r := m.runsAtLocked(c, x.T); r != nil {
+						runs[x.ID] = r
+					}
+				}
 			}
 		}
+		tasks := m.apps.now // replaced as a whole, never changed
 		m.mu.Unlock()
 		if text {
 			return 200, textType, []byte(m.textWakes(wl, verbose))
@@ -252,7 +261,7 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, string, []byte) {
 		for i, w := range wl {
 			shown[i] = wakeShown{w}
 		}
-		return reply(200, map[string]any{"wakes": shown, "causes": causes})
+		return reply(200, map[string]any{"wakes": shown, "causes": causes, "runs": runs, "apps": tasks})
 	case strings.HasPrefix(p, "/api/wakes/"):
 		id, err := strconv.Atoi(strings.TrimPrefix(p, "/api/wakes/"))
 		if err != nil || id < 1 {

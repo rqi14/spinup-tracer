@@ -28,7 +28,9 @@ apply "the API on" new 'SERVICE="enable"' 'API="enable"' 'API_KEY="0123456789abc
 apply "the API as it was" same 'SERVICE="enable"' 'API="enable"' 'API_KEY="0123456789abcdef"' 'DASHBOARD="disable"'
 apply "another key" new 'SERVICE="enable"' 'API="enable"' 'API_KEY="0123456789abcdeF"'
 apply "another port" new 'SERVICE="enable"' 'API="enable"' 'API_KEY="0123456789abcdeF"' 'API_PORT="9000"'
-apply "the API off" new 'SERVICE="enable"'
+apply "reading the apps on" new 'SERVICE="enable"' 'READ_APPS="enable"'
+apply "reading the apps as it was" same 'SERVICE="enable"' 'READ_APPS="enable"' 'DASHBOARD="disable"'
+apply "reading the apps off" new 'SERVICE="enable"'
 apply "switched off" none 'SERVICE="disable"'
 apply "stays off" none 'SERVICE="disable"' 'DASHBOARD="enable"'
 

@@ -17,7 +17,9 @@ Both show the same records. Nothing is recorded differently.
 
 Click an entry in **Top causes** or **Recent wake-ups** to open it. In **Simple** it begins with plain words: what the program does, for example "Program: tar (packs files into one archive, or unpacks them)". If it is known what the program was doing and which setting changes that, **What you can do** names the setting. Otherwise there is no advice, because a guess would only mislead. The exact commands, and what started them, are under **Technical details**. In **Advanced** it is the other way round: these are shown at once, and the explanation is folded under **In plain words**. You do not need those to find the cause, but they help if you ask somebody.
 
-**Common applications** get an answer of their own: Plex, Jellyfin, Emby, Sonarr, Radarr, Lidarr, Bazarr, Prowlarr, Immich, Nextcloud, qBittorrent, Transmission, Deluge, SABnzbd, NZBGet, Syncthing, Tdarr, Unmanic, Duplicati, Frigate, Navidrome, Audiobookshelf, Komga, Kavita, PhotoPrism, Paperless-ngx, Scrutiny, Home Assistant and Netdata. For these the page tells apart, as far as the recorded command shows it, whether somebody was watching or the application was scanning, making preview pictures or checking files. Where a setting changes just that, it names the setting and what you lose by it. If the record does not show which it was, it says so and gives no advice. The applications themselves are not asked.
+**Common applications** get an answer of their own: Plex, Jellyfin, Emby, Sonarr, Radarr, Lidarr, Bazarr, Prowlarr, Immich, Nextcloud, qBittorrent, Transmission, Deluge, SABnzbd, NZBGet, Syncthing, Tdarr, Unmanic, Duplicati, Frigate, Navidrome, Audiobookshelf, Komga, Kavita, PhotoPrism, Paperless-ngx, Scrutiny, Home Assistant, Netdata, LazyLibrarian, Calibre-Web, File Browser, Resilio Sync, Tvheadend, JDownloader, Medusa, MeTube, HandBrake, Stash and Readarr. For these the page tells apart, as far as the recorded command shows it, whether somebody was watching or the application was scanning, making preview pictures or checking files. Where a setting changes just that, it names the setting and what you lose by it. If the record does not show which it was, it says so and gives no advice. Some do everything in one process, for example qBittorrent, Syncthing and Komga: there the record cannot show more.
+
+**When an application does its scheduled work** is not shown at first, because Spinup Tracer does not look into other programs. If you set **Read the schedules of your apps** to Yes in the settings, it reads them for Plex, Jellyfin, Sonarr, Radarr, Lidarr and Bazarr. The page then says what is set, for example "Scan Media Library (daily at 03:15)", and for a wake-up which task was running at that moment. No key or password is needed. See [Settings](#settings).
 
 Two examples, both made up:
 
@@ -101,11 +103,9 @@ What kept your disks awake in the last 24 hours, 3, 7 or 30 days, the most hours
 - **small columns** for the hours of the day at which it woke disks
 - **"used about every 20 minutes"** if it comes back at a regular interval. After a restart of the plugin it takes a few visits until this shows again.
 
-The hours are the time a disk stayed awake because of it, not the time it was reading or writing. Each use counts with the spin-down delay after it. Two programs can keep a disk awake at the same time, so an opened entry also says for how much of the time no other program used the disk. A disk that you set to never spin down is not counted.
+The hours are the time a disk stayed awake because of it, not the time it was reading or writing. Each use counts with the spin-down delay after it. Two programs can keep a disk awake at the same time, so an opened entry also says how much more the disks could have slept without it, if that is a noticeable part. A disk that you set to never spin down is not counted.
 
 "≥" means that part of the time is from before the plugin recorded this, so it is a minimum.
-
-**Hide this cause**, in an opened entry, hides that program in Top causes and Recent wake-ups, in this browser only. A link shows it again. Nothing is deleted.
 
 **Ask an AI what to change** puts the records and a question into one text to paste into any AI chat. Look through the text first: it contains commands, file names, user names and addresses from your network, and not every password is recognized.
 
@@ -150,10 +150,12 @@ If a list is empty, it says since when the plugin has been recording and that no
 |---|---|
 | Enable | Turns the recording on or off. |
 | Data directory | Where the history is kept. The page shows where it is now. Leave it empty to use `appdata/spinuptracer` on the SSD pool of your `appdata` share, or on the first SSD pool if that share is on the array. |
+| Read the schedules of your apps | No at first. With Yes, the page can say when Plex, Jellyfin, Sonarr, Radarr, Lidarr and Bazarr do their scheduled work. |
 
 - Folders under `/mnt/user` and on array disks are refused, so that the plugin never wakes those disks.
 - If there is no SSD pool, or your `appdata` share is on a hard disk pool, the history is kept in memory only. **It is then lost when the plugin restarts**: at an update, when the array stops, and when you change the data directory or the settings of the API.
 - If you choose a folder on a hard disk pool yourself, starting and stopping the plugin can wake that pool.
+- The schedules are read from the settings of these apps in their appdata folders, only if the folder is on an SSD pool, and only shortly after a container has used a disk. Only the names and times of the tasks are kept. Nothing is changed. For Plex and Bazarr only what is set can be read, not when a task really ran.
 - Only root can read the history file. It can contain commands with private data. Known kinds of passwords are replaced by `***`, others are not.
 
 **Dashboard tile**

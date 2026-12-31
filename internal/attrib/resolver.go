@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"spinuptracer/internal/appconf"
 )
 
 const (
@@ -316,6 +318,20 @@ func trunc(s string, n int) string {
 	return s
 }
 
+// How Plex uses its converter shows only far behind in the command: for a player, or to look for intros.
+var plexUse = regexp.MustCompile(`-f (ssegment|dash)\b|-segment_list\b|-manifest_name\b|/Transcode/Detection/`)
+
+// shortCmd is the command line as it is recorded.
+func shortCmd(cmd string) string {
+	s := trunc(cmd, 200)
+	if len(cmd) > len(s) && strings.Contains(s, "Plex Transcoder") {
+		if m := plexUse.FindString(cmd); m != "" && !plexUse.MatchString(s) {
+			s += " … " + m
+		}
+	}
+	return s
+}
+
 // The same few programs are looked up over and over, and masking is the expensive part.
 var (
 	cmdMu    sync.Mutex
@@ -355,7 +371,7 @@ func cmdString(raw []byte) string {
 		return trunc(strings.ToValidUTF8(strings.Join(words[:n], " "), "")+" …", 400)
 	}
 	t0 := time.Now()
-	s = trunc(strings.ToValidUTF8(strings.TrimSpace(maskArgs(strings.TrimRight(string(raw), "\x00"))), ""), 400)
+	s = trunc(strings.ToValidUTF8(strings.TrimSpace(maskArgs(strings.TrimRight(string(raw), "\x00"))), ""), 600)
 	cmdMu.Lock()
 	maskTime += time.Since(t0)
 	if len(cmdCache) >= 256 {
@@ -404,7 +420,7 @@ func (r *ProcResolver) read(tid int, comm string) Proc {
 			return r.readGone(tid, "")
 		}
 	}
-	p := Proc{PID: tid, Comm: comm, Cmd: trunc(cmd, 200), Kernel: cmd == ""}
+	p := Proc{PID: tid, Comm: comm, Cmd: shortCmd(cmd), Kernel: cmd == ""}
 	if ok { // empty cmdline alone also matches zombies and exiting tasks
 		p.Kernel = fl&pfKthread != 0
 	}
@@ -446,7 +462,7 @@ func (r *ProcResolver) readGone(tid int, comm string) Proc {
 	if !ok {
 		return p
 	}
-	p.Cmd, p.Container = trunc(n.cmd(), 200), n.cont
+	p.Cmd, p.Container = shortCmd(n.cmd()), n.cont
 	if comm == unknownComm || comm == "" {
 		p.Comm = n.comm // stale (the parent's name until exec), so exe wins below
 		if n.exe != "" {
@@ -771,21 +787,8 @@ func (r *ProcResolver) dockerName(id string) string {
 
 // fetchNames asks for all containers: a new one counts as "created", not as running, when its first process shows up.
 func (r *ProcResolver) fetchNames() map[string]string {
-	c, err := net.DialTimeout("unix", r.sock, 2*time.Second)
-	if err != nil {
-		return nil
-	}
-	defer c.Close()
-	c.SetDeadline(time.Now().Add(2 * time.Second))
-	io.WriteString(c, "GET /containers/json?all=1 HTTP/1.0\r\n\r\n")
-	raw, _ := io.ReadAll(c)
-	_, body, _ := strings.Cut(string(raw), "\r\n\r\n")
-	var list []struct {
-		ID, Image string
-		Names     []string
-		Labels    map[string]string
-	}
-	if json.Unmarshal([]byte(body), &list) != nil {
+	list := r.containers()
+	if list == nil {
 		return nil
 	}
 	m := make(map[string]string, len(list))
@@ -795,6 +798,44 @@ func (r *ProcResolver) fetchNames() map[string]string {
 		}
 	}
 	return m
+}
+
+type container struct {
+	ID, Image string
+	Names     []string
+	Labels    map[string]string
+	Mounts    []struct{ Source, Destination string }
+}
+
+// Containers lists them for appconf.
+func (r *ProcResolver) Containers() (out []appconf.Container) {
+	for _, c := range r.containers() {
+		if len(c.Names) == 0 {
+			continue
+		}
+		x := appconf.Container{Name: containerName(strings.TrimPrefix(c.Names[0], "/"), c.Image, c.Labels), Image: c.Image}
+		for _, m := range c.Mounts {
+			x.Mounts = append(x.Mounts, [2]string{m.Source, m.Destination})
+		}
+		out = append(out, x)
+	}
+	return out
+}
+
+func (r *ProcResolver) containers() (list []container) {
+	c, err := net.DialTimeout("unix", r.sock, 2*time.Second)
+	if err != nil {
+		return nil
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(2 * time.Second))
+	io.WriteString(c, "GET /containers/json?all=1 HTTP/1.0\r\n\r\n")
+	raw, _ := io.ReadAll(c)
+	_, body, _ := strings.Cut(string(raw), "\r\n\r\n")
+	if json.Unmarshal([]byte(body), &list) != nil {
+		return nil
+	}
+	return list
 }
 
 // Unnamed begins the name of a container that docker had to name itself. It is called by its image: the random name is

@@ -23,6 +23,9 @@ api_port() { [ "$(cfgval API)" = enable ] && cfgval API_PORT; }
 # 1 = names files and writers on ZFS; empty = off. Experimental: only in the settings file, not on the page.
 zfs_on() { [ "$(cfgval ZFS)" = enable ] && echo 1; }
 
+# 1 = may read the schedules of common apps from appdata; empty = off.
+apps_on() { [ "$(cfgval READ_APPS)" = enable ] && echo 1; }
+
 # Print the daemon pid: from the pid file, or without a usable one from the process list. Taken for stopped, a running
 # daemon would lose its tracing to cleanup, or get a second one next to it. --ns: not one in a container.
 running_pid() {
@@ -63,7 +66,8 @@ do_start() {
 	ST_API_PORT=$(api_port)
 	ST_API_KEY=$([ -n "$ST_API_PORT" ] && cfgval API_KEY)
 	ST_ZFS=$(zfs_on)
-	export ST_API_PORT ST_API_KEY ST_ZFS
+	ST_APPS=$(apps_on)
+	export ST_API_PORT ST_API_KEY ST_ZFS ST_APPS
 	[ -s "$LOG" ] && mv -f "$LOG" "$LOG.1"
 	# Detached: own session, stdin/stdout/stderr off the caller. The output goes straight to a file, never to a
 	# pipe: when the reader of a pipe goes away, the next line written kills the daemon (SIGPIPE).
@@ -114,8 +118,8 @@ applied() {
 	pid=$(running_pid) && [ "$(cfgval SERVICE)" = "enable" ] || return
 	port=$(api_port)
 	[ -n "$port" ] && key=$(cfgval API_KEY)
-	[ "$(tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | grep -E '^ST_(DATA|API_PORT|API_KEY|ZFS)=' | sort)" = \
-		"$(printf '%s\n' "ST_API_KEY=$key" "ST_API_PORT=$port" "ST_DATA=$(cfgval DATA_DIR)" "ST_ZFS=$(zfs_on)")" ]
+	[ "$(tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | grep -E '^ST_(DATA|API_PORT|API_KEY|APPS|ZFS)=' | sort)" = \
+		"$(printf '%s\n' "ST_API_KEY=$key" "ST_API_PORT=$port" "ST_APPS=$(apps_on)" "ST_DATA=$(cfgval DATA_DIR)" "ST_ZFS=$(zfs_on)")" ]
 }
 
 # One start or stop at a time: two overlapping starts would leave two daemons on one socket.

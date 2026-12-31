@@ -22,6 +22,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"spinuptracer/internal/appconf"
 	"spinuptracer/internal/attrib"
 	"spinuptracer/internal/trace"
 )
@@ -74,6 +75,7 @@ type Options struct {
 	ProcIO    func() [][3]int64 // pid, bytes read, bytes written
 	CronLines func() []string
 	Store     Store
+	Apps      func() (map[string][]appconf.Task, error) // nil = not allowed
 }
 
 // Counters are the cumulative md read/write counts of one array disk.
@@ -234,6 +236,7 @@ type Monitor struct {
 	usage       usageRing
 	pool        poolIO
 	uses        useBook
+	apps        appBook
 
 	adviceMu   sync.Mutex // guards the next two
 	advice     AdviceList
@@ -1030,6 +1033,7 @@ type stateFile struct {
 	Uses     map[string]map[string][]span `json:"uses,omitempty"`
 	UsesFrom float64                      `json:"uses_from,omitempty"`
 	About    map[string]*about            `json:"about,omitempty"`
+	AppRuns  map[string][]appconf.Task    `json:"app_runs,omitempty"`
 
 	WakeSeq  int     `json:"wake_seq"`
 	LastSeen float64 `json:"last_seen"`
@@ -1073,6 +1077,9 @@ func (s *stateFile) sane() {
 				by[k] = v
 			}
 		}
+	}
+	for k, r := range s.AppRuns {
+		s.AppRuns[k] = slices.DeleteFunc(r, func(t appconf.Task) bool { return !ok(t.Start, t.End) })
 	}
 	for k, b := range s.About {
 		if b == nil {
@@ -1158,6 +1165,9 @@ func (m *Monitor) load() {
 			m.uses.spans[n] = by
 		}
 	}
+	if m.o.Apps != nil { // not kept when it is switched off
+		m.apps.runs = s.AppRuns
+	}
 	if s.About != nil {
 		for k, b := range s.About {
 			if name, ok := strings.CutPrefix(k, "vm:"); ok && vmKey(name) != name {
@@ -1240,7 +1250,7 @@ func (m *Monitor) Save() error {
 	m.lastSave, m.dirty = now, false
 	m.pruneUsesLocked(now)
 	b, err := json.Marshal(stateFile{Transitions: m.transitions, Wakes: m.wakes, Notes: m.notes, Busy: m.busyLocked(now), Moved: m.moved, Delays: m.delays,
-		Uses: m.uses.spans, UsesFrom: m.uses.from, About: m.uses.about, WakeSeq: m.wakeSeq, LastSeen: now, MaskV: attrib.MaskVersion})
+		Uses: m.uses.spans, UsesFrom: m.uses.from, About: m.uses.about, AppRuns: m.apps.runs, WakeSeq: m.wakeSeq, LastSeen: now, MaskV: attrib.MaskVersion})
 	m.mu.Unlock()
 	if err != nil {
 		return err
@@ -1330,6 +1340,7 @@ func (m *Monitor) Tick() {
 	m.sampleUsage()
 	m.samplePool()
 	m.sampleMoved()
+	m.readApps()
 	m.mu.Lock()
 	m.readDelaysLocked(m.clock())
 	due := err == nil && m.dirty && m.o.DataDir != "" && m.dataDirErr == nil && m.clock()-m.lastSave >= saveEvery && !m.dataDirAsleepLocked()
