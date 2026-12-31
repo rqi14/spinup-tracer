@@ -374,7 +374,7 @@ For when you are about to use the disks a lot yourself, such as checking or movi
 </dl>
 </details>
 
-<?php foreach (['timeline', 'words', 'tile'] as $st_js): ?>
+<?php foreach (['timeline', 'apps', 'words', 'tile'] as $st_js): ?>
 <script><?php readfile("/usr/local/emhttp/plugins/spinuptracer/include/$st_js.js"); ?></script>
 <?php endforeach; ?>
 <script>
@@ -535,7 +535,8 @@ function clientHtml(c,wid){
 function causeOfWake(x){
   var a=x.attribution||{}, k=(lastWakes.causes||{})[x.id]||'', i=k.indexOf(':'), cl=(a.clients||[]).concat(a.dirtiers||[]);
   var c=(lastCauses.culprits||[]).find(function(c){return causeKey(c)===k})||{type:k.slice(0,i),name:k.slice(i+1),remotes:cl.map(function(c){return c.remote}).filter(Boolean).slice(0,1),cmd:(cl[0]||{}).cmd};
-  return Object.assign({},c,{noio:!cl.length});
+  var ctr=c.type==='container'?c.name:'';   // of this wake-up, not what the program did last
+  return Object.assign({},c,{noio:!cl.length,cmds:cl.filter(function(p){return !p.kernel&&(p.container||'')===ctr}).map(function(p){return p.cmd})});
 }
 function programs(a){return (a.clients||[]).concat(a.dirtiers||[]).filter(function(c){return !c.kernel}).map(function(c){return c.proc||''})}
 function who(x){

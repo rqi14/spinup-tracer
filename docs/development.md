@@ -18,6 +18,7 @@ SKIP_GO=1 ./build.sh            # without the program, only to test the packagin
 go test ./...
 php plugin/test_api.php         # which requests the page may send, and their parameters
 php plugin/test_e2e.php         # passing requests on to the program, and what happens when it does not answer
+node plugin/test_words.js         # the plain words for causes, and the common apps
 bash plugin/test_wait.sh        # the command "spinuptracer wait"
 bash plugin/test_rc.sh          # which settings restart the program (Linux)
 bash plugin/test_plg.sh         # an update that fails, a program that does not stop (Linux)
