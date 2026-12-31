@@ -16,6 +16,10 @@ func TestSummaryChainCapAndSSHSession(t *testing.T) {
 	if got := summarize(at, false); got != want {
 		t.Errorf("got\n%q\nwant\n%q", got, want)
 	}
+	step := []string{"bash -c mkdir -p '/mnt/disk1/x'; chown a:b '/mnt/disk1/x'; cat > '/mnt/di", "sshd-session: root@notty", "sshd: /usr/sbin/sshd"}
+	if got := describe("cat", "cat", "", "ssh root from 192.0.2.9", step, 0); got != "cat, run over ssh by root from 192.0.2.9 in one command with mkdir and chown" {
+		t.Error(got)
+	}
 	if got := chain(parents[:4]); strings.Contains(got, "more") {
 		t.Errorf("exactly 4 parents need no suffix: %q", got)
 	}
@@ -44,7 +48,7 @@ func TestSSHRemoteSurvivesFinalizeAndFullChainIsKept(t *testing.T) {
 	if len(at.Trigger.Proc.Parents) != 8 || len(at.Clients[0].Parents) != 8 {
 		t.Errorf("parents = %d / %d", len(at.Trigger.Proc.Parents), len(at.Clients[0].Parents))
 	}
-	if !strings.Contains(at.Summary, "cat, run over ssh by root from 192.0.2.9, ") {
+	if !strings.Contains(at.Summary, "cat, run over ssh by root from 192.0.2.9") {
 		t.Errorf("summary = %q", at.Summary)
 	}
 	// Verbose text prints every ancestor, unclipped.

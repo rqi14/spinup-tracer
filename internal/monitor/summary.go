@@ -148,7 +148,13 @@ func describe(comm, cmd, container, remote string, parents []string, pid int) st
 	case remote == "":
 		name += " (host)"
 	}
+	var steps []string // of the same command, besides this program
 	if ssh {
+		for _, s := range strings.Split(jobName(cmd, parents), ", ") {
+			if s != "" && s != comm {
+				steps = append(steps, s)
+			}
+		}
 		parents = beforeLogin(parents)
 	} else {
 		name += by(remote)
@@ -161,6 +167,9 @@ func describe(comm, cmd, container, remote string, parents []string, pid int) st
 			login = "by " + login
 		}
 		name += ", run over ssh " + login
+		if len(steps) > 0 {
+			name += " in one command with " + strings.Join(steps, " and ")
+		}
 	}
 	return name
 }
