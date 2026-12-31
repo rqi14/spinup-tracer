@@ -20,7 +20,7 @@ func TestUsedButNotSeen(t *testing.T) {
 			t.Errorf("used %v: %+v", used, at.Execs)
 		}
 	}
-	for tracing, want := range map[bool]string{true: "parity check", false: "tracing was not working"} {
+	for tracing, want := range map[bool]string{true: "no program was seen", false: "tracing was not working"} {
 		m.SetTraceStatus(tracing, 0, tracing)
 		m.wakes = []Wake{{ID: 1, T: 1000, Observed: 1000, Disk: "disk2", HadIO: true, Pending: true}}
 		m.pend[1] = 1020

@@ -488,6 +488,8 @@ func (h *history) remedy(key string, e *idleOf) (how, lose string) {
 		return "Let " + it + " include fewer folders.", "Those folders are read from the disk when somebody opens them."
 	case h.often(key):
 		return "A schedule of the server starts " + it + " " + h.when(key) + ". If nothing depends on that, such as alerts or fan control, set it to once a day where it is set (your own scripts: Settings, User Scripts).", once
+	case h.pool && h.appShare(key) != "": // never towards the array
+		return moveHow(h.appShare(key)), moveLose
 	case h.pool && e.parity > 0 && 2*e.parity >= e.other:
 		scan := ""
 		if e.other > 0 {
@@ -522,6 +524,23 @@ func (h *history) when(key string) string {
 	}
 	return said
 }
+
+// appShare is the share with files of containers or VMs that a program was seen using on an array disk lately.
+func (h *history) appShare(key string) string {
+	for _, d := range h.disks {
+		if a, ok := d.apps[key]; ok && d.typ == "Data" && h.now-float64(a.Last) < 3*86400 {
+			return a.Share
+		}
+	}
+	return ""
+}
+
+// moveHow says how to move shares with files of containers and VMs to a pool.
+func moveHow(shares string) string {
+	return "Only if the whole share fits on the pool: compare its size on the Shares page with the free space of the pool. Make a backup first. Containers and VMs with a path that names a disk, such as disk1, need the user share there instead: change that first. Shares, " + shares + ": Primary storage = your SSD pool, Secondary storage = Array, Mover action = Array to pool. In Settings, turn off Docker and the VM Manager (stopping the containers is not enough). On the Main page, press the Move button. Wait until it has finished, which can take hours, then turn them on again. Files that exist in both places are not moved."
+}
+
+const moveLose = "It takes room on the pool, and parity does not protect files there, so keep a backup."
 
 // files: containers and VMs that keep an array disk awake day and night, with their own files on it. They are looked at
 // as one program, as only moving all of the files lets the disk sleep.
@@ -579,8 +598,8 @@ func (h *history) files() []Advice {
 	return []Advice{{ID: "files", Kind: "files", Days: days, score: sum.hours, keys: keys, disks: disks,
 		Text: fmt.Sprintf("%s%s files of the%s%s on %s. %s kept %s awake for about %s%s in the last %s, while less than %s were read or written.",
 			some(labels(keys)), who, share, list(shares), list(disks), they, list(disks), count(sum.kept, "hour"), added, count(days, "day"), amount(sum.kb)),
-		How:  "Only if the whole share fits on the pool: compare its size on the Shares page with the free space of the pool. Make a backup first. Containers and VMs with a path that names a disk, such as disk1, need the user share there instead: change that first. Shares, " + list(shares) + ": Primary storage = your SSD pool, Secondary storage = Array, Mover action = Array to pool. In Settings, turn off Docker and the VM Manager (stopping the containers is not enough). On the Main page, press the Move button. Wait until it has finished, which can take hours, then turn them on again. Files that exist in both places are not moved.",
-		Lose: "It takes room on the pool, and parity does not protect files there, so keep a backup."}}
+		How:  moveHow(list(shares)),
+		Lose: moveLose}}
 }
 
 // never: array disks with a setting of their own not to spin down, while others do.

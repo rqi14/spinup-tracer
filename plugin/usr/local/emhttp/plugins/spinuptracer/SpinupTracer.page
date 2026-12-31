@@ -242,10 +242,7 @@ On this Unraid version, programs that use a disk through a user share cannot be 
 <details class="dw-sec" id="dw-sec-advice" open><summary><h3>Suggestions <span class="dw-mut">experimental; from the last 14 days</span></h3></summary>
 <div id="dw-advice"></div>
 <p><input type="button" value="Ask an AI what to change" id="dw-ai-open" aria-expanded="false" aria-controls="dw-ai" onclick="dwAi(this)">
-</p>
-<p class="dw-mut">Shows a text to paste into any AI chat. Nothing is sent from here.</p>
-<p><input type="button" value="Copy instructions for an AI agent" onclick="dwCopy(this,'dw-ai-agent')"></p>
-<p class="dw-mut">For an agent that can log in to this server: it reads the records itself and makes the changes you agree to.</p>
+<input type="button" value="Copy instructions for an AI agent" onclick="dwCopy(this,'dw-ai-agent')"></p>
 <pre id="dw-ai-agent" class="dw-rep" hidden>Run &quot;spinuptracer help&quot; on my Unraid server, then &quot;spinuptracer culprits&quot; and &quot;spinuptracer advice&quot;.
 Tell me what wakes my disks and what keeps them awake, what to change, and what I would lose.
 Make a change only after I agree to it, and check a few days later whether it helped.
@@ -301,7 +298,7 @@ Where the history is stored. Empty = in appdata/spinuptracer on the SSD pool tha
 </select></dd>
 </dl>
 <blockquote class="inline_help">
-Shows when Plex, Jellyfin, Sonarr, Radarr, Lidarr and Bazarr do their scheduled work. Reads their settings and task history from appdata on an SSD pool, keeps only the names and times of tasks, and changes nothing. No key or password is needed.
+Shows when Plex, Jellyfin, Sonarr, Radarr, Lidarr and Bazarr do their scheduled work. Reads their settings and task history from appdata on an SSD pool, keeps only the names and times of tasks, and changes nothing. No key or password is needed. Plex and Jellyfin only write down times that you changed: their default times cannot be shown.
 </blockquote>
 <p><b>Dashboard tile</b></p>
 <dl>
@@ -409,9 +406,11 @@ var KIND={
   'user-share':'The program went through a user share (/mnt/user/...).',
   'direct':'The program used the disk itself (/mnt/disk1/...), not a user share.',
   'write-back':'The program wrote something earlier, and the system saved data to the disk later, which woke it. Probably the same data, but that is not certain.',
+  'array':'The array reads its disks itself for this. No program does it.',
   'kernel':'Only the system itself used the disk, for example for file system housekeeping. No program was seen.',
   'no-io':'The disk woke up without a read or write being seen. The named program started just before, so it is a guess.',
   'no-io/unknown':'The disk woke up without a read or write being seen, and no program stood out.',
+  'unseen':'The disk was read or written, but the program was not seen.',
   'unattributed':'Nothing is known about the cause: tracing was off or paused, or the record is from before tracing.'};
 
 function kindTag(k,title){if(k==='fuse') k='user-share'; title=title||KIND[k]; return k?'<span class="dw-tag dw-adv"'+(title?' style="cursor:help" title="'+E(title)+'"':'')+'>'+E(k)+'</span>':''}
@@ -432,7 +431,7 @@ function rowClicks(id,attr,act){
   function go(b,keys){
     var k=b.getAttribute(attr); act(k);
     if(!keys) return;   // focus would draw a frame around the arrow
-    var nb=[].find.call(box.querySelectorAll('button['+attr+']:not(.dw-link)'),function(x){return x.getAttribute(attr)===k}); if(nb) nb.focus();   // keep keyboard focus on the arrow
+    var same=[].filter.call(box.querySelectorAll('button['+attr+']'),function(x){return x.getAttribute(attr)===k}), nb=same.find(function(x){return !x.classList.contains('dw-link')})||same[0]; if(nb) nb.focus();   // keep keyboard focus on the arrow
   }
   box.addEventListener('mousedown',function(ev){if(ev.detail<2) had=!getSelection().isCollapsed});
   box.addEventListener('click',function(ev){
@@ -455,7 +454,7 @@ document.getElementById('dw-mode').addEventListener('click',function(ev){
   var b=ev.target.closest('button'); if(!b) return;
   adv=b.getAttribute('data-mode')==='advanced'; root.classList.toggle('dw-simple',!adv); techs={};
   try{localStorage.setItem('spinuptracer.mode',adv?'advanced':'simple')}catch(e){}
-  mode(); wShow(); uiSave(); renderCauses(); load(); ioRestart();
+  mode(); wShow(); uiSave(); renderCauses(); renderWakes(lastWakes); load(); ioRestart();
 });
 document.querySelector('#dw-top nav').addEventListener('click',function(ev){   // a folded section opens
   var a=ev.target.closest('a'), x=a&&document.querySelector(a.getAttribute('href')); if(!x) return;
@@ -572,9 +571,9 @@ function who(x){
   if(x.paused||!x.attribution) return mut(E(x.shown.summary));
   var a=x.attribution||{}, cl=a.clients||[], h='';
   // Simple: the name and plain words. Advanced: the technical sentence and the details of each process.
-  var nm=x.shown.who||(noCause(x)?'Cause unknown':''), cs=causeOfWake(x), plain=x.pending?'':W.html(cs,programs(a,cs,x.shown)), short=!adv&&nm&&!x.pending;   // the technical sentence is then among the details
+  var nm=x.shown.who||(noCause(x)?bareText(x):''), cs=causeOfWake(x), plain=x.pending?'':W.html(cs,programs(a,cs,x.shown)), short=!adv&&nm&&!x.pending;   // the technical sentence is then among the details
   if(/^parity/.test(x.disk)&&(x.shown.files||[]).some(function(f){return f.text.indexOf('/mnt/')===0})) plain+='<div class="dw-plain">Parity wakes with every write to the array.</div>';
-  var none=!plain, head=(x.shown.summary?adv||!nm?'<b>'+E(x.shown.summary)+'</b>':'<b>'+E(nm)+'</b>'+(short?'':'<br>'+E(x.shown.summary)):'')+(plainly('p'+wid,plain)||(x.shown.summary?'<br>':'')), said=short?E(x.shown.summary)+'<br>':'';
+  var none=!plain, head=(x.shown.summary?adv||!nm?E(x.shown.summary):E(nm)+(short?'':'<br>'+E(x.shown.summary)):'')+(plainly('p'+wid,plain)||(x.shown.summary?'<br>':'')), said=short?E(x.shown.summary)+'<br>':'';
   if(cl.length){
     var list=function(l){return l.slice(0,3).map(function(c){return clientHtml(c,wid)}).join('<br>')+(l.length>3?'<br>'+mut('+'+(l.length-3)+' more'):'')};
     // What belongs to the cause, what else used the disk, and the system that saves for them.
@@ -617,7 +616,7 @@ function progs(x){return (x.programs||[]).length?' '+mut(E(x.programs.join(', ')
 function noCause(x){return !x.shown.who&&x.attribution&&!x.paused&&!x.pending}
 function bare(x){return !x.pending&&(x.paused||!x.attribution)}   // nothing more is known: nothing to open
 function bareText(x){return T.noCause(x.shown.summary)}
-function brief(x){return !adv&&bare(x)?mut(bareText(x)):!adv&&noCause(x)?mut('Cause unknown'):!adv&&x.shown.who?E(x.shown.who):x.attribution&&!x.paused?E(x.shown.summary):mut(E(x.shown.summary))}
+function brief(x){return !adv&&bare(x)?mut(bareText(x)):!adv&&noCause(x)?mut(bareText(x)):!adv&&x.shown.who?E(x.shown.who):x.attribution&&!x.paused?E(x.shown.summary):mut(E(x.shown.summary))}
 function wakeRow(x){
   var a=x.attribution||{}, shut=!adv&&bare(x), open=!shut&&(allRows()||expanded[x.id]===true), f=open?[]:x.shown.files||[], more=f.length-1, name=more<0?'':f[0].text, none=x.legacy||x.paused||x.pending?'':mut('not recorded');
   var rw=x.reads==null||!x.had_io&&!x.reads&&!x.writes?'-':E(x.reads)+' / '+E(x.writes);
@@ -714,6 +713,7 @@ function causesHtml(c){
     return '<tr><td class="dw-n">'+(x.estimated?'&asymp; ':'')+hours(x.awake_h)+'<span class="dw-len" style="width:'+(6*x.awake_h/most).toFixed(2)+'em"></span><td class="dw-path"><button type="button" class="dw-more" data-cause="'+E(k)+'" aria-expanded="'+open+'" aria-label="Details of '+E(x.who)+'">'+arrowOf(open)+'</button>'+E(x.who)+(adv||same(x)?progs(x):'')+(x.every_s?' '+mut('(used about every '+W.every(x.every_s)+')'):'')
       +'<td class="dw-n">'+E(x.count)+(guess?'<br><span class="dw-mut" title="The disk woke up without a read or write being seen. This ran just before.">'+(guess===x.count?x.count===1?'a guess':'guesses':guess+' guessed')+'</span>':'')+'<td>'+disks+'<td'+(x.count&&mh?' class="dw-when"':'')+'>'+when+'<td>'+(x.count?F(x.last):'')+(open?'<tr class="dw-opened"><td><td colspan=5>'+causeDetail(x):'');
   }).join('');
+  if(c.more) rows+='<tr><td colspan=6>'+mut('and '+T.count(c.more,'more cause')+(c.more_wakes?' with '+T.count(c.more_wakes,'wake-up'):''));
   return '<tr><th title="How long disks were awake because of it, all disks added up. This includes the spin-down delay after each use; it is not the time spent reading and writing.">Kept awake<th>Who<th>Wake-ups<th title="Awake time per disk, the longest first">Disks<th title="At which hours of the day it woke disks">Wakes at 00:00\u201324:00<th>Last wake-up</tr>'
     +(rows||'<tr><td colspan=6>'+mut('Nothing recorded since '+F(Math.max(c.recorded_from||0,Date.now()/1000-c.days*86400))+'.'));
 }
@@ -721,11 +721,12 @@ function causesHtml(c){
 var hidden=[]; try{hidden=JSON.parse(localStorage.getItem('spinuptracer.hidden'))||[]}catch(e){}
 hidden=hidden.map(function(x){return String(x).replace(/^(delay:[^:]+):\d+$/,'$1')});   // earlier versions added the minutes
 function saveHidden(){try{localStorage.setItem('spinuptracer.hidden',JSON.stringify(hidden))}catch(e){}}
-var advice=null;
+var advice=null, adviceFailed=false;
 // Folded away it is not asked for, and so not worked out.
 function loadAdvice(){
   if(advice||!document.getElementById('dw-sec-advice').open) return;
-  call('/api/advice').then(renderAdvice,function(e){document.getElementById('dw-advice').innerHTML='<p>'+mut('Not available: '+E(e.message||e))+'</p>'});
+  adviceFailed=false;
+  call('/api/advice').then(renderAdvice,function(e){adviceFailed=true; document.getElementById('dw-advice').innerHTML='<p>'+mut('Not available: '+E(e.message||e))+'</p>'});
 }
 document.getElementById('dw-sec-advice').addEventListener('toggle',loadAdvice);
 function renderAdvice(a){
@@ -894,6 +895,7 @@ function render(s,w,t,c,tl){
   renderCauses(c);
   if(w&&!picking('dw-wakes')) renderWakes(w);   // null: for another filter
   heat(t.stats||{},tl);
+  if(adviceFailed) loadAdvice();
 }
 // ---- when disks are awake: the days from the stats, the hours from the timeline of 7 days, asked for every 5 minutes
 var week=null, weekAt=0, heatAll=false, lastStats={};

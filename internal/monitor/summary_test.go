@@ -324,7 +324,7 @@ func TestSummarizeKernelOnlyAndListedPath(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 	scan := &Attribution{Trigger: &attrib.Access{Via: "direct", Meta: true, Path: "/mnt/disk3/media", Proc: attrib.Proc{Comm: "find"}}}
-	if got, want := summarize(scan, ""), "find (host) read the folder /mnt/disk3/media directly on the disk"; got != want {
+	if got, want := summarize(scan, ""), "find (host) accessed something in /mnt/disk3/media directly on the disk"; got != want {
 		t.Errorf("got %q", got)
 	}
 	named := &Attribution{Trigger: &attrib.Access{Via: "direct", Meta: true, Name: "a.db", Path: "/mnt/disk3/media", Proc: attrib.Proc{Comm: "find"}}}

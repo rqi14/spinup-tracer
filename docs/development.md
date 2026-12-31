@@ -34,6 +34,7 @@ internal/trace/        reading the kernel's events, self-test
 internal/attrib/       which program, container and file is behind an event
 internal/helper/       the small process that keeps root, and what it may be asked
 internal/monitor/      disks, wake-ups, statistics, suggestions, history, API
+internal/appconf/      the schedules of apps such as Sonarr, if the user allows it
 internal/httpd/        the small web server for the socket and the optional port
 plugin/                plugin file, page, dashboard tile, widget, command, start and stop scripts, tests
 docs/                  the user documentation, pictures, the Grafana dashboard

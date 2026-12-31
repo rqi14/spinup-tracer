@@ -21,7 +21,7 @@ is('a plugin',{type:'plugin',name:'some.plugin',cmd:'/bin/bash /x'},[],'!bash');
 is('a plugin with one job',{type:'plugin',name:'ca.mover.tuning',cmds:['rsync -a x y']},['rsync'],'It starts the mover','!rsync');
 is('a guess',{type:'container',name:'jellyfin',noio:true,cmds:['/usr/lib/jellyfin-ffmpeg/ffmpeg -i x']},['ffmpeg'],'This is a guess','!Jellyfin was');
 is('nothing known but that it wrote',{type:'container',name:'thing',cmds:['python x.py'],write:true},['python'],'!python');
-is('nothing was read',{type:'unknown',name:'',noio:true,cmds:[]},[],'although nothing was read','!Scrutiny');
+is('nothing was read',{type:'unknown',name:'',noio:true,cmds:[]},[],'no reading or writing was seen','!Scrutiny');
 if(W.html({type:'program',name:'zzz'},['zzz'])!==''){bad++; console.log('FAIL nothing known, nothing said')}
 is('Plex plays',c('Plex-Media-Server','/usr/lib/plexmediaserver/Plex Transcoder -codec:0 h264 -segment_list x'),['Plex Transcoder'],'while someone was playing','!Settings >');
 is('Plex scans',c('plex','/usr/lib/plexmediaserver/Plex Media Scanner --scan --refresh --section 1',{hours:at(4)}),[],'looking through your library folders','!Settings >');
@@ -50,7 +50,7 @@ is('one list for a wake-up',{type:'ssh',name:'mkdir, chown',cmds:['cat x']},['ca
 is('Unknown, in Top causes',{type:'unknown',name:'',noio:true},[],'!although','!used disks');
 is('a guess in Top causes',c('thing','tar x',{noio:true}),['tar'],'Its latest wake-up is a guess');
 is('a helper of an app',c('exportarr-for-sonarr','x'),[],'!This is Sonarr');
-is('Emby itself, with its arguments',c('emby','/app/emby/bin/EmbyServer -ffprobe /app/emby/bin/ffprobe -restartexitcode 3'),[],'or for a library scan','!new or changed');
+is('Emby itself, with its arguments',c('emby','/app/emby/bin/EmbyServer -ffprobe /app/emby/bin/ffprobe -restartexitcode 3'),[],'scanning the library','!new or changed');
 is('Jellyfin itself, with its arguments',c('jellyfin','/usr/bin/jellyfin --ffmpeg=/usr/lib/jellyfin-ffmpeg/ffmpeg'),[],'Jellyfin was reading for someone');
 is('SABnzbd that only wrote',c('sabnzbd','',{cmds:['7zz x y'],write:true}),[],'unpacking','!Temporary Download');
 const job={name:'RefreshLibrary',at:'03:15',days:1,start:1,end:2}, own='/jellyfin/jellyfin';

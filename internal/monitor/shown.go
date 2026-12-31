@@ -51,7 +51,7 @@ func ownOf(at *Attribution, key string) []int {
 		return own
 	}
 	for i, c := range slices.Concat(at.Clients, at.Dirtiers) {
-		if !c.Kernel && procKey(c.Proc, c.Container, c.Cmd, c.Parents) == key {
+		if c.program() && procKey(c.Proc, c.Container, c.Cmd, c.Parents) == key {
 			own = append(own, i)
 		}
 	}

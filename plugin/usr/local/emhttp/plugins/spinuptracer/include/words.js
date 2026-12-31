@@ -24,6 +24,9 @@ var PLUGINS={'ca.mover.tuning':'It starts the mover, which moves files between t
  unbalanced:'It moves or copies files between your disks. Somebody starts this by hand.','ca.update.applications':'It looks for updates of your containers or plugins and installs them, at the times you set.',
  share_size:'Unraid adds up how much a share uses on each disk, after a click on Compute on the Shares tab.',disk_size:'Unraid adds up how much each share uses on a disk, after a click on Compute.',
  'recycle.bin':'It adds up the size of the deleted files, or removes old ones.','dynamix.docker.manager':'The Docker page of Unraid: it looks for updates of your containers, or changes them.'};
+// What the array does by itself.
+var ARRAY={'Parity check':'Unraid is comparing all disks of the array with the parity, from beginning to end. This keeps them awake until it has finished.','Read check':'Unraid is reading all data disks from beginning to end. This keeps them awake until it has finished.',
+ 'Parity sync':'Unraid is reading all data disks to work out the parity. This keeps them awake until it has finished.','Disk rebuild':'Unraid is working out the contents of a replaced disk from all the others. This keeps them awake until it has finished.'};
 function re(s){return RX[s]||(RX[s]=new RegExp(s,'i'))}
 // The program of a command line, without its arguments: a backup of /appdata/sonarr is not Sonarr. For Python and the like, what it runs.
 function program(cmd){
@@ -37,7 +40,7 @@ function appOf(type,name,cmds){
   // A database beside an app is not the app, though named after it.
   if(box&&/postgres|maria|mysql|redis|valkey|mongo|(^|[-_])db([-_]|$)/i.test(name)||cmds.length&&cmds.every(function(c){return /^\S*(postgres|mariadbd|mysqld|redis-server|valkey-server)\b/.test(c)})) return null;
   if(box&&/(^|[^a-z])(for|to|mcp|simple|huntarr)[-_. ]/i.test(name)) return null;   // a helper for the app
-  return APPS.find(function(a){return box&&re(a.ctr).test(name)||cmds.map(program).concat(box?[]:name).some(function(c){return re(a.prog).test(c)})})||null;
+  return box&&APPS.find(function(a){return re(a.ctr).test(name)})||APPS.find(function(a){return cmds.map(program).concat(box?[]:name).some(function(c){return re(a.prog).test(c)})})||null;
 }
 // What the app was doing. A bare "ffmpeg" says too little: it takes the command line. {known: [...], unclear: [...]}
 function doing(app,cmds,progs){
@@ -90,12 +93,13 @@ function explain(x,progs){
   var cmds=(x.cmds||[x.cmd]).filter(Boolean), app=appOf(t,n,cmds), is=app&&doing(app,cmds,progs||[]);
   what.push(...({vm:['Which program inside the virtual machine used the disk cannot be seen.'],
     web:keyed.concat(other).indexOf('emhttpd')>=0?[]:['Usually because one of its pages was open.'],system:['Unraid did its own work on the disk, or saved data for a program that was not seen.'],
-    unknown:x.noio&&x.cmds?['The disk started although nothing was read or written.']:[]}[t]||[]));
+    array:own(ARRAY,n)?[ARRAY[n]]:[],
+    unknown:x.noio&&x.cmds?['The disk started, but no reading or writing was seen.']:[]}[t]||[]));
   if(app) what=(is.known.length?is.known.slice(0,3):is.unclear.slice(0,1)).map(function(i){return i.say}), what.length&&!x.cmds&&(what[0]='Last seen: '+what[0].replace(/^In the/,'in the'));   // Top causes: one entry stands for many uses
   // One entry of Top causes stands for many uses: what was seen last is only an example.
-  if(basic&&!x.cmds) what.push('Many small commands, such as rm, mkdir, mv and cp, counted together. What started them is not known.');
+  if(basic&&!x.cmds) what.push('Many small commands, such as rm, mkdir, mv and cp, counted together.'+(t==='program'?' What started them is not known.':''));
   if(app&&!what.length) what.push('This is '+app.app+'. What it was doing is not known.');
-  if(!app&&!share&&!(basic&&!x.cmds)&&!/^(vm|system|unknown)$/.test(t)&&does(keyed.concat(other))) what.push(does(keyed.concat(other),x.cmds?'':'Programs seen'));
+  if(!app&&!share&&!(basic&&!x.cmds)&&!/^(vm|system|unknown|array)$/.test(t)&&does(keyed.concat(other))) what.push(does(keyed.concat(other),x.cmds?'':'Programs seen'));
   if((t==='plugin'||t==='script')&&own(PLUGINS,n)) what=[PLUGINS[n]];
   if(x.cmds&&x.noio&&t!=='unknown') return {what:['This is a guess: it ran just before the disk started, but was not seen using it.'],todo:[]};
   if(app){
@@ -117,11 +121,12 @@ function explain(x,progs){
   if(on.length&&(t==='container'||t==='image'||t==='vm')){
     var vm=t==='vm', many=on.length>1;
     todo.push('It used files of '+(vm?'virtual machines':'containers')+' on '+on.map(function(k){return k+' (share '+apps[k]+')'}).join(', ')+'. '+(vm?'A running system hardly ever leaves its disk alone. Shut the virtual machine down when you do not need it, or move '+(many?'these shares':'that share')+' to an SSD pool':'That can keep '+(many?'these disks':'this disk')+' awake. Move '+(many?'these shares':'that share')+' to an SSD pool')
-      +' if there is room. Make a backup first: parity does not protect files on a pool. On the Shares tab, choose the pool as primary storage, the array as secondary storage and a mover action from the array to the pool. Turn off Docker and the VM manager in Settings, start the mover on the Main tab, and turn them on again when it has finished. Containers and VMs with a path that names a disk, such as /mnt/disk1, need /mnt/user there instead.');
+      +' if there is room. Make a backup first: parity does not protect files on a pool. On the Shares tab, choose the pool as primary storage, the array as secondary storage and a mover action from the array to the pool. Containers and VMs with a path that names a disk, such as /mnt/disk1, need /mnt/user there instead: change that first. Then turn off Docker and the VM manager in Settings, start the mover on the Main tab, and turn them on again when it has finished.');
   }
   if(app){
     is.known.map(function(i){return i.reads&&x.write?'':i.todo}).filter(Boolean).slice(0,2).forEach(function(s){todo.push(app.app+': '+s)});
-  }else if(mover) todo.push('How often it runs is set in Settings > Scheduler.');
+  }else if(n==='Parity check'&&t==='array') todo.push('How often it runs is set in Settings > Scheduler > Parity Check.');
+  else if(mover) todo.push('How often it runs is set in Settings > Scheduler.');
   return {what:what,todo:todo,app:app&&app.app};
 }
 function html(x,progs){

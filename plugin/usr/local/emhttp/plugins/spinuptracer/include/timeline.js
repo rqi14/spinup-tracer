@@ -123,7 +123,7 @@ function technical(){var d=document; return !!(d.getElementById&&d.getElementByI
 function wakeText(w){return technical()?w.summary||'':w.who||(w.summary?noCause(w.summary):'')}
 // In plain words, why there is no cause; from the sentences of summaryOf() in culprits.go.
 function noCause(s){
-  return /^just woke up/.test(s)?'Just woke up, the cause follows in a moment':'Cause unknown'+(/^tracing was paused/.test(s)?' (recording was paused)':/^imported/.test(s)?' (older record)':/^not captured/.test(s)?' (not recorded)':'');
+  return /^just woke up/.test(s)?'Just woke up, the cause follows in a moment':'Cause unknown'+(/^tracing was paused/.test(s)?' (recording was paused)':/^imported/.test(s)?' (older record)':/^not captured/.test(s)?' (not recorded)':/tracing was not working/.test(s)?' (recording did not work)':/^(the disk|a program) (was )?used/.test(s)?' (the disk was used, but the program was not seen)':/^(no I\/O seen|nothing identified)/.test(s)?' (nothing was read or written)':'');
 }
 function tickLines(w,tz){var p=parts(w.t,tz), s=wakeText(w);return ['Wake-up',p.date+' '+p.time].concat(s?[clip(s,160)]:[])}
 
@@ -317,7 +317,7 @@ var last=null;   // where the pop-up is: {root, clientX, clientY, target}; to fi
 function hideTip(){last=null; if(tip) tip.hidden=true}
 function showTip(lines,cx,cy){
   var t=tipEl(); t.textContent=''; t.hidden=false;
-  lines.forEach(function(s,i){var e=document.createElement(i?'div':'b');e.textContent=s;t.appendChild(e)});
+  lines.forEach(function(s,i){if(!s) return; var e=document.createElement(i?'div':'b');e.textContent=s;t.appendChild(e)});
   var w=document.documentElement.clientWidth, h=window.innerHeight;   // without the scroll bar
   t.style.left=Math.max(4,Math.min(cx+12,w-t.offsetWidth-4))+'px';
   t.style.top=(cy-t.offsetHeight-16<4?Math.min(h-t.offsetHeight-4,cy+20):cy-t.offsetHeight-16)+'px';   // above the pointer: below it are the other disks
@@ -326,11 +326,11 @@ function showTip(lines,cx,cy){
 function tips(root){
   var at=null, show=function(ev){
     var e=ev.target.closest&&ev.target.closest('[data-tip]');
-    if(e) showTip([e.getAttribute('data-tip')],ev.clientX,ev.clientY); else if(at) hideTip();
+    if(e) showTip(['',e.getAttribute('data-tip')],ev.clientX,ev.clientY); else if(at) hideTip();
     at=e;
   };
   root.addEventListener('pointermove',show); root.addEventListener('pointerdown',show);
-  root.addEventListener('pointerleave',function(){if(at) hideTip(); at=null});
+  root.addEventListener('pointerleave',function(ev){if(ev.pointerType==='touch') return; if(at) hideTip(); at=null});
 }
 function cursorEl(bar){
   var c=bar.querySelector('.stl-cursor');
@@ -459,7 +459,7 @@ function attach(root,tl,tz,opts){
   var old={}, was=root._stl, at=last&&last.root===root?last:null, range=tl.to-tl.from;
   if(was&&Math.abs(was.tl.to-was.tl.from-range)<60) Object.keys(was.users).forEach(function(d){var r=was.users[d].r; if(r&&!r.failed) old[d]=r});
   root._stl={tl:tl,tz:tz,opts:opts||{},users:{},old:old};
-  hideTip();
+  if(at) hideTip();   // not a pop-up of something else
   root.querySelectorAll&&root.querySelectorAll('.stl-bar').forEach(function(b){
     b.classList.add('stl-live');
     if(!root._stl.opts.holders) return;
@@ -481,7 +481,7 @@ function attach(root,tl,tz,opts){
   root.addEventListener('keydown',function(ev){onKey(root,ev)});
   root.addEventListener('focusin',function(ev){root._stlKey=ev.target.getAttribute('data-disk')});
   root.addEventListener('focusout',function(ev){setTimeout(function(){if(ev.target.isConnected&&!root.contains(document.activeElement)) root._stlKey=null},0)});
-  document.addEventListener('click',function(ev){if(!(ev.target.closest&&ev.target.closest('.stl-bar'))) hideTip()});
+  document.addEventListener('click',function(ev){if(!(ev.target.closest&&ev.target.closest('.stl-bar,[data-tip]'))) hideTip()});
   window.addEventListener('scroll',hideTip,{passive:true,capture:true});
   document.addEventListener('keydown',function(ev){if(ev.key==='Escape'){hideTip();closePanel(root)}});
   if(typeof window.addEventListener==='function') window.addEventListener('blur',hideTip);

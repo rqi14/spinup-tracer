@@ -67,12 +67,13 @@ func (u *devUse) repeated(a *attrib.Access) bool {
 
 // about tells the user which program a short name stands for.
 type about struct {
-	Cmd  string             `json:"cmd"`                // command line of the process seen last; of the script, if it belongs to one
-	Runs string             `json:"runs,omitempty"`     // what that script ran
-	By   string             `json:"by,omitempty"`       // what started it
-	File map[string]string  `json:"file,omitempty"`     // disk -> file used last
-	App  map[string]appUse  `json:"app,omitempty"`      // disk -> files of Docker or VMs used there
-	From map[string][]visit `json:"machines,omitempty"` // disk -> where it came from, the latest first
+	Cmd   string             `json:"cmd"`                // command line of the process seen last; of the script, if it belongs to one
+	Runs  string             `json:"runs,omitempty"`     // what that script ran
+	By    string             `json:"by,omitempty"`       // what started it
+	Title string             `json:"title,omitempty"`    // of a VM, see vmKey
+	File  map[string]string  `json:"file,omitempty"`     // disk -> file used last
+	App   map[string]appUse  `json:"app,omitempty"`      // disk -> files of Docker or VMs used there
+	From  map[string][]visit `json:"machines,omitempty"` // disk -> where it came from, the latest first
 
 	rhythm map[string]*rhythm // disk -> when it came
 }
@@ -162,8 +163,10 @@ type useBook struct {
 // group is what a user can act on: the container, VM or script, or else the program.
 func (c cause) group() (typ, name string) {
 	switch {
-	case c.kind == "unattributed" || c.kind == "no-io/unknown":
+	case c.kind == "unattributed" || c.kind == "no-io/unknown" || c.kind == "unseen":
 		return "unknown", ""
+	case c.kind == arrayType:
+		return arrayType, c.name
 	case strings.HasPrefix(c.container, "vm:"):
 		return "vm", vmKey(c.container[3:])
 	case strings.HasPrefix(c.container, attrib.Unnamed):
@@ -724,11 +727,13 @@ func (m *Monitor) Holders(disk string, hours int) Holders {
 }
 
 type CauseList struct {
-	Culprits []Culprit          `json:"culprits"`
-	Never    []string           `json:"never,omitempty"` // disks set to never spin down: the setting keeps them awake, no program
-	Days     int                `json:"days"`
-	AwakeH   map[string]float64 `json:"awake_h"`       // per disk: hours awake in these days
-	From     float64            `json:"recorded_from"` // before this, a wake-up counts as one spin-down delay
+	Culprits  []Culprit          `json:"culprits"`
+	Never     []string           `json:"never,omitempty"` // disks set to never spin down: the setting keeps them awake, no program
+	More      int                `json:"more,omitempty"`  // causes left out, and their wake-ups
+	MoreWakes int                `json:"more_wakes,omitempty"`
+	Days      int                `json:"days"`
+	AwakeH    map[string]float64 `json:"awake_h"`       // per disk: hours awake in these days
+	From      float64            `json:"recorded_from"` // before this, a wake-up counts as one spin-down delay
 }
 
 // Causes ranks what woke the disks and kept them awake: one entry per container, VM, script or program, most hours first.
@@ -820,11 +825,17 @@ func (m *Monitor) Causes(days int, disk string, limit int, expected bool) CauseL
 		p.Programs = nil
 		g.Parts = append(g.Parts, p)
 	}
-	for _, w := range wakes { // a wake-up from before the recording holds the disk for at least one delay
-		if s := spans[w.Disk]; s != nil && w.T >= from && w.T < res.From && (expected || !w.Expected) {
-			k := groupKey(causeOf(w).group())
+	for _, w := range wakes { // a wake-up from before the recording, or without a use that was seen, holds the disk for at least one delay
+		if s := spans[w.Disk]; s != nil && w.T >= from && (expected || !w.Expected) {
+			c := causeOf(w)
+			if w.T >= res.From && !strings.HasPrefix(c.kind, "no-io") && c.kind != "unseen" {
+				continue
+			}
+			k := groupKey(c.group())
 			s[k] = append(s[k], span{int64(w.T), int64(w.T)})
-			get(k).Estimated = true
+			if w.T < res.From {
+				get(k).Estimated = true
+			}
 		}
 	}
 	for n, s := range spans {
@@ -872,6 +883,10 @@ func (m *Monitor) Causes(days int, disk string, limit int, expected bool) CauseL
 		return a.Who < b.Who
 	})
 	if len(out) > limit {
+		for _, c := range out[limit:] {
+			res.MoreWakes += c.Count
+		}
+		res.More = len(out) - limit
 		out = out[:limit]
 	}
 	res.Culprits = out

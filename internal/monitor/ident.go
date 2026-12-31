@@ -157,6 +157,8 @@ func groupLabel(key string) string {
 		return "Cause unknown"
 	case "system":
 		return "The system itself"
+	case arrayType:
+		return name
 	case "container":
 		return "Container " + name
 	case "image": // docker gave the container a random name, another one each time
@@ -218,12 +220,12 @@ func addNames(l []string, names ...string) []string {
 }
 
 // The name of a VM comes from the command line of qemu, or from its cgroup, where libvirt leaves out spaces and more. Its
-// other processes, and records of earlier versions, only have the latter. So the key is letters and digits only.
+// other processes, and records of earlier versions, only have the latter. So the key is without spaces and punctuation.
 var vmTitles sync.Map
 
 func vmKey(name string) string {
 	key := strings.Map(func(r rune) rune {
-		if r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' {
+		if r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= 0x80 {
 			return r
 		}
 		return -1

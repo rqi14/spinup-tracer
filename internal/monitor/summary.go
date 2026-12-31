@@ -59,18 +59,11 @@ func atLeast(l []Client) string {
 // others counts the programs besides the one that woke the disk that used it before the record was closed. The
 // kernel's own threads do not count: they only write out what programs wrote, and say nothing about the cause.
 func others(at *Attribution) int {
-	id := func(comm, container, cmd string) [2]string {
-		if strings.HasPrefix(container, "vm:") { // the threads of a VM have names of their own
-			comm = ""
-		} else if cmd != "" && cmd == at.Trigger.Proc.Cmd { // a thread of the same program
-			comm = at.Trigger.Proc.Comm
-		}
-		return [2]string{normName(comm), container}
-	}
-	seen := map[[2]string]bool{id(at.Trigger.Proc.Comm, at.Trigger.Proc.Container, ""): true}
+	p := &at.Trigger.Proc
+	seen := map[string]bool{procKey(p.Comm, p.Container, p.Cmd, p.Parents): true} // what belongs to the same script is no other one
 	for i, c := range at.Clients {
-		if i > 0 && !c.Kernel { // the first is the one that woke it
-			seen[id(c.Proc, c.Container, c.Cmd)] = true
+		if i > 0 && c.program() && c.Proc != "?" && (c.Cmd == "" || c.Cmd != p.Cmd || c.Container != p.Container) { // the first is the one that woke it
+			seen[procKey(c.Proc, c.Container, c.Cmd, c.Parents)] = true
 		}
 	}
 	return len(seen) - 1
@@ -127,7 +120,7 @@ func summarizeKernel(at *Attribution) (s, from string) {
 	own := procKey(d.Proc, d.Container, d.Cmd, d.Parents)
 	var also []string
 	for _, u := range users[1:] {
-		if name, _, _ := strings.Cut(u.Proc, "["); procKey(u.Proc, u.Container, u.Cmd, u.Parents) != own && (u.Proc != d.Proc || u.Container != d.Container) {
+		if name := progName(u.Proc, u.Cmd, u.Container); u.Proc != "?" && procKey(u.Proc, u.Container, u.Cmd, u.Parents) != own && (u.Proc != d.Proc || u.Container != d.Container) {
 			also = addNames(also, name)
 		}
 	}
@@ -166,10 +159,25 @@ func summarizeNoIO(at *Attribution) string {
 // threads name themselves; the program is in the command.
 var threadName = regexp.MustCompile(`^(\.NET |libuv-worker|ThreadPool|tokio-|[a-z]+\d+:)`)
 
+// progName names the program of a process, whose own name can be that of a thread.
+func progName(comm, cmd, container string) string {
+	if vm, ok := strings.CutPrefix(container, "vm:"); ok {
+		return `VM "` + vm + `"`
+	}
+	if prog, _, _ := strings.Cut(cmd, " "); prog != "" && threadName.MatchString(comm) {
+		return path.Base(prog)
+	}
+	name, _, _ := strings.Cut(comm, "[")
+	return name
+}
+
 // describe names a process and what started it: `cat in container "backup"`, `; started by /bin/bash /x.sh`.
 func describe(comm, cmd, container, remote string, parents []string, pid int) (who, from string) {
 	if vm, ok := strings.CutPrefix(container, "vm:"); ok { // the program is always the same, and says nothing
 		return `VM "` + vm + `"`, ""
+	}
+	if comm == "?" && container == "" { // the request was seen, not who made it
+		return "a program that was not seen", ""
 	}
 	name := comm
 	if prog, _, _ := strings.Cut(cmd, " "); prog != "" && threadName.MatchString(comm) {
@@ -301,17 +309,17 @@ func action(a *attrib.Access, c *Client) (did, total string) {
 	dirOp := a.Via == "fuse" && (a.Op == 27 || a.Op == 28 || a.Op == 44)
 	if did := changes[a.Op]; a.Via == "fuse" && did != "" {
 		switch {
-		case a.Path != "":
-			return did + " " + a.Path, ""
 		case a.Name != "":
 			return fmt.Sprintf("%s %q", did, a.Name), ""
+		case a.Path != "" && !a.Meta: // else it is only a folder that the program has open
+			return did + " " + a.Path, ""
 		}
 		if !strings.HasSuffix(did, "folder") {
 			return did + " a file or folder", ""
 		}
 		return strings.Replace(did, "the folder", "a folder", 1), ""
 	}
-	if dirOp && a.Name == "" && a.Path != "" {
+	if dirOp && a.Op != 27 && a.Name == "" && a.Path != "" { // 27 opens a folder: the path is that of another one
 		return "listed " + a.Path, ""
 	}
 	name := ""
@@ -333,7 +341,7 @@ func action(a *attrib.Access, c *Client) (did, total string) {
 		return "changed something (file not known)", ""
 	}
 	if a.Meta && a.Via == "direct" && a.Name == "" && a.Path != "" { // only the open folder is known
-		return "read the folder " + a.Path, ""
+		return "accessed something in " + a.Path, ""
 	}
 	if a.Meta {
 		if a.Name != "" {

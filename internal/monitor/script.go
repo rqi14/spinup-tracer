@@ -1,6 +1,10 @@
 package monitor
 
 import (
+	"unicode/utf8"
+
+	"spinuptracer/internal/attrib"
+
 	"path"
 	"regexp"
 	"strings"
@@ -132,6 +136,9 @@ func jobName(cmd string, parents []string) string {
 	}
 	if len(parents) == 0 {
 		return ""
+	}
+	if line != cmd && utf8.RuneCountInString(line) >= attrib.ParentLen { // cut off, perhaps in the middle of a name
+		line = line[:max(0, strings.LastIndexAny(line, " \n"))]
 	}
 	if w := strings.Fields(line); len(w) > 2 && interpreters[path.Base(w[0])] == "cs" && strings.HasPrefix(w[1], "-") && strings.HasSuffix(w[1], "c") {
 		_, line, _ = strings.Cut(line, w[1]+" ")

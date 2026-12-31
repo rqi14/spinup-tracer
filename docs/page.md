@@ -19,7 +19,7 @@ Click an entry in **Top causes** or **Recent wake-ups** to open it. In **Simple*
 
 **Common applications** get an answer of their own: Plex, Jellyfin, Emby, Sonarr, Radarr, Lidarr, Bazarr, Prowlarr, Immich, Nextcloud, qBittorrent, Transmission, Deluge, SABnzbd, NZBGet, Syncthing, Tdarr, Unmanic, Duplicati, Frigate, Navidrome, Audiobookshelf, Komga, Kavita, PhotoPrism, Paperless-ngx, Scrutiny, Home Assistant, Netdata, LazyLibrarian, Calibre-Web, File Browser, Resilio Sync, Tvheadend, JDownloader, Medusa, MeTube, HandBrake, Stash and Readarr. They are recognized by the name of the container and by their commands. For these the page tells apart, as far as the recorded command shows it, whether somebody was watching or the application was scanning, making preview pictures or checking files. Where a setting changes just that, it names the setting and what you lose by it. If the record does not show which it was, it says so and gives no advice. Some do everything in one process, for example qBittorrent, Syncthing and Komga: there the record cannot show more.
 
-**When an application does its scheduled work** is not shown at first, because Spinup Tracer does not look into other programs. If you set **Read the schedules of your apps** to Yes in the settings, it reads them for Plex, Jellyfin, Sonarr, Radarr, Lidarr and Bazarr. The page then says what is scheduled, for example "Scan Media Library" (daily at 03:15), and for a wake-up which task ran at about that time. For Plex and Bazarr only what is set can be read, not when a task really ran. Times are those of the server. No key or password is needed. See [Settings](#settings).
+**When an application does its scheduled work** is not shown at first, because Spinup Tracer does not look into other programs. If you set **Read the schedules of your apps** to Yes in the settings, it reads them for Plex, Jellyfin, Sonarr, Radarr, Lidarr and Bazarr. The page then says what is scheduled, for example "Scan Media Library" (daily at 03:15), and for a wake-up which task ran at about that time. For Plex and Bazarr only what is set can be read, not when a task really ran. Plex and Jellyfin only write down times that you changed: their default times cannot be shown. Times are those of the server. No key or password is needed. See [Settings](#settings).
 
 Two examples, both made up:
 
@@ -52,6 +52,7 @@ A name always says first what it is, then which one. Advanced also shows the pro
 | **Scheduled job** … | Something the server starts by itself at fixed times. |
 | **SSH commands from** … | Somebody, or a program, logged in to the server over the network and ran commands. The address says from which computer. If one computer has several entries, the programs behind the name tell them apart. |
 | **Network access from** … | A computer opened a shared folder of the server (SMB or NFS). |
+| **Parity check**, **Disk rebuild**, **Parity sync** | Unraid reads or writes all disks of the array from beginning to end. |
 | **Terminal commands** | Commands typed in a terminal of the server. |
 | **Unraid web interface** | Something a page of Unraid did while it was open. |
 | **Unraid user shares** | The part of Unraid behind /mnt/user. It is named when the program that asked for a file was not seen. |
@@ -123,7 +124,7 @@ What could have let the disks sleep more in the last 14 days, with the downside 
 - to let a script wait until the disks are awake anyway, with [`spinuptracer wait`](command-line.md#let-a-script-wait)
 - a longer spin-down delay, if a disk often wakes soon after it fell asleep
 
-The page shows 3 at a time. Most need 3 to 5 days of records, the last one a week. The hours are a careful estimate, at the low end. A suggestion that you followed disappears within 3 days. **Hide** removes one in this browser.
+The page shows 3 at a time. Most need 3 to 5 days of records, the last one a week. The hours are a careful estimate, at the low end. A suggestion that you followed disappears within 4 days. **Hide** removes one in this browser.
 
 "Nothing to suggest" does not mean that all is well, so look at Top causes too. Some things are never suggested: large scans, programs that come back only every few hours without a schedule on the server, and anything that a computer on your network does.
 

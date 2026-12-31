@@ -58,6 +58,8 @@ func (c cause) label() string {
 		return "unattributed"
 	case "kernel":
 		return "kernel threads (no user process seen)"
+	case "unseen":
+		return "program not seen"
 	case "no-io/unknown":
 		return "no I/O seen, program unknown"
 	}
@@ -76,7 +78,7 @@ func (c cause) short() (who string, programs []string) {
 	typ, name := c.group()
 	key := groupKey(typ, name)
 	who = whoLabel(key, c.remotes)
-	if typ == "unknown" || typ == "system" {
+	if typ == "unknown" || typ == "system" || typ == arrayType {
 		return who, nil
 	}
 	// The key lists the programs of the command. Its line is recorded up to a length, so the one that used the disk can be missing.
@@ -135,6 +137,9 @@ func causeIn(at *Attribution) cause {
 		(at.Trigger == nil && len(at.Clients) == 0 && len(at.Execs) == 0 && at.Summary == "") {
 		return cause{kind: "unattributed"}
 	}
+	if at.Array != "" {
+		return cause{kind: arrayType, name: at.Array}
+	}
 	var remotes []string
 	add := func(r string) {
 		if r == "" {
@@ -181,6 +186,9 @@ func causeIn(at *Attribution) cause {
 		if !e.Background {
 			return cause{"no-io", e.Exe, e.Container, nearest(e.Parents), nil, origin("", e.Parents), jobName("", e.Parents), e.Parents}
 		}
+	}
+	if at.Summary != "" && !strings.HasPrefix(at.Summary, "no I/O seen") && !strings.HasPrefix(at.Summary, "nothing identified") {
+		return cause{kind: "unseen"} // it was used
 	}
 	return cause{kind: "no-io/unknown"}
 }

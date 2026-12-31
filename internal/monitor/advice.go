@@ -513,7 +513,7 @@ func canWait(us []use, jobs []job, own map[string]bool, skip []string, often fun
 			}
 			a = &Advice{ID: "wait:" + j.key, Kind: "wait", Saves: saves, Days: days, score: saves, keys: []string{j.key}, disks: j.disks,
 				Text: fmt.Sprintf("%s runs at about %s and uses %s. On %d of %d days within 20 hours something else had %s. Waiting for that, there would have been about %d fewer wake-ups in the last %s.", jobLabel(j.key), clock(j.at), list(j.disks), found, runs, it, saved, count(days, "day")),
-				How:  "If it is not urgent, add this as the second line of the script, below #!/bin/bash: spinuptracer wait " + strings.Join(j.disks, " ") + " --max 20h",
+				How:  "If it is not urgent, add this to the script, below #!/bin/bash and all the lines at the top that begin with #: spinuptracer wait " + strings.Join(j.disks, " ") + " --max 20h",
 				Lose: "It can run up to 20 hours later, also when you start it by hand. If the array is stopped meanwhile it goes on waiting, so it has to check afterwards that its folders are there."}
 		}
 	}
@@ -668,6 +668,9 @@ func (m *Monitor) history() *history {
 		d := &diskHistory{name: n, typ: x.typ, known: x.delayKnown, own: x.ownDelay, delay: float64(x.delay), since: float64(m.delays[n][1]),
 			asleep: x.state == "asleep", spans: map[string][]span{}, apps: map[string]appUse{}, from: now}
 		for k, s := range m.uses.spans[n] {
+			if strings.HasPrefix(k, arrayType+":") { // nothing that a suggestion could change
+				continue
+			}
 			i := 0
 			for i < len(s) && float64(s[i][1]) < h.from {
 				i++

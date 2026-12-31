@@ -64,7 +64,11 @@ func helperMain() int {
 			if os.Getenv("ST_APPS") == "" {
 				return nil, errors.New("not allowed in the settings")
 			}
-			return appconf.Read(res.Containers(), monitor.SSDPools("/var/local/emhttp/disks.ini")), nil
+			list, err := res.Containers()
+			if err != nil {
+				return nil, err
+			}
+			return appconf.Read(list, monitor.SSDPools("/var/local/emhttp/disks.ini")), nil
 		},
 		Load: func() ([]byte, error) {
 			if dir == "" {

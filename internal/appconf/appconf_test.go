@@ -32,6 +32,8 @@ func TestRead(t *testing.T) {
 		`<?xml version="1.0"?><Preferences PlexOnlineToken="SECRET" ButlerStartHour="3" ButlerEndHour="4" ScheduledLibraryUpdatesEnabled="1" ScheduledLibraryUpdateInterval="21600"/>`)
 	put(t, pool+"/appdata/bazarr/config/config.yaml", "general:\n  use_sonarr: true\n  use_radarr: true\nauth:\n  apikey: SECRET\nsonarr:\n  apikey: SECRET\n  full_update: Daily\n  full_update_day: 6\n  full_update_hour: 3\nradarr:\n  full_update: Manually\n  full_update_hour: 4\n")
 	put(t, pool+"/appdata/sonarr/sonarr.db", "x")
+	put(t, pool+"/appdata/sonarr/sonarr.db-shm", "x")
+	put(t, pool+"/appdata/stopped/sonarr.db", "x") // not open: sqlite3 would leave files beside it
 	defer func(q func(string, string) [][]string) { query = q }(query)
 	query = func(db, sql string) [][]string {
 		if strings.Contains(sql, "from Commands") {
@@ -43,7 +45,7 @@ func TestRead(t *testing.T) {
 		return Container{Name: name, Image: image, Mounts: [][2]string{{"/mnt/user/media", "/data"}, {"/mnt/user/appdata/" + dir, "/config"}}, Zone: func() *time.Location { return time.Local }}
 	}
 	got := Read([]Container{c("jf", "lscr.io/linuxserver/jellyfin:latest", "jf"), c("p", "plexinc/pms-docker", "plex"), c("b", "linuxserver/bazarr@sha256:1", "bazarr"),
-		c("s", "hotio/sonarr:release", "sonarr"), c("db", "postgres:16", "jf"), c("gone", "jellyfin/jellyfin", "nothing")}, []string{pool})
+		c("s", "hotio/sonarr:release", "sonarr"), c("s2", "hotio/sonarr:release", "stopped"), c("db", "postgres:16", "jf"), c("gone", "jellyfin/jellyfin", "nothing")}, []string{pool})
 	b, _ := json.Marshal(got)
 	want := `{"b":[{"name":"DiskIndex.sonarr","at":"03:00","days":1},{"name":"DiskIndex.radarr"}],` +
 		`"jf":[{"name":"RefreshLibrary","at":"03:15","days":1,"start":1798658100.01,"end":1798658400,"sched":true}],` +

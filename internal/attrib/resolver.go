@@ -3,6 +3,7 @@ package attrib
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -808,8 +809,12 @@ type container struct {
 }
 
 // Containers lists them for appconf.
-func (r *ProcResolver) Containers() (out []appconf.Container) {
-	for _, c := range r.containers() {
+func (r *ProcResolver) Containers() (out []appconf.Container, err error) {
+	list := r.containers()
+	if list == nil {
+		return nil, errors.New("no answer from docker")
+	}
+	for _, c := range list {
 		if len(c.Names) == 0 {
 			continue
 		}
@@ -820,7 +825,7 @@ func (r *ProcResolver) Containers() (out []appconf.Container) {
 		}
 		out = append(out, x)
 	}
-	return out
+	return out, nil
 }
 
 // zone is the time zone of a container, nil when it is not known. Of what docker says, only TZ is looked at.

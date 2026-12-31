@@ -133,7 +133,7 @@ kernel write-back) the process that dirtied the disk.
      **trigger** and gives the wake time; the rest are grouped by process (count, bytes, opcodes, paths).
   2. Trigger is a kernel-thread write → also list `Disk=false` accesses (dirtiers) on those devices in
      `[trigger−DIRTY_LOOKBACK (60 s, env-tunable), trigger]`.
-  3. No access seen, but the disk's counters moved (parity check, rebuild, turbo write: the md driver reads below the traced device) → say so and name no program.
+  3. No access seen, but the disk's counters moved (the md driver reads below the traced device): `/proc/mdstat` says whether a parity check or a rebuild is running (`array.go`); else (turbo write) → say so and name no program.
   4. No access at all (e.g. a SMART command) → list non-noise programs started in `[flip−30 s, flip+1 s]`.
 - Kept in memory: 3 minutes of accesses (at most 100,000) and execs (at most 20,000); 5000 wake records and 40000 state transitions, capped by count, never by age.
 - Stats per day (asleep/awake minutes, share, wake/sleep counts, longest sleep), day boundaries in host local time.
@@ -225,8 +225,7 @@ unknown fields are preserved, so older state files keep loading (the page render
 unix socket `/var/run/spinuptracer.sock` (0600), no TCP by default. With `API=enable` the helper opens one port and hands it to the worker, which has no
 network of its own; there only `GET /api/summary`, `/api/widget` and `/metrics` are answered, with the key (`httpd.ServeKeyed`, 8 connections at a time), and
 without it the static files of the widget. The widget has its options and the key after the `#` of its address, so that they reach no server or log, and shares its drawing with the dashboard tile (`include/tile.js`). The Prometheus counters are kept in memory: the history is pruned, and a counter must not go down. The API is served by a ~100-line HTTP/1.0 handler
-(`internal/httpd`) instead of `net/http`, and docker names are fetched with a raw request: dropping `net/http` and
-`regexp` took the stripped binary from 7.6 MB to 3.7 MB.
+(`internal/httpd`) instead of `net/http`, and docker names are fetched with a raw request: dropping `net/http` made the binary much smaller.
 
 The table below has the main endpoints; [docs/command-line.md](docs/command-line.md) has all of them with their parameters.
 
@@ -245,7 +244,7 @@ as the worker, joined by a socket pair (length-prefixed JSON, `internal/helper`)
   or trace the worker. The mounts have to go because a mount kept in this namespace keeps its disk busy after the server
   unmounts it, and Unraid's mounts do not propagate.
 - Helper operations are fixed: path of an open file, inode numbers of cached files below `/mnt`, listed directory, SSH origin, docker names, `smbstatus`, I/O counters,
-  schedules, load / save / set aside the history. None takes a command, or a path to read or write. At most 4 of a kind at a
+  schedules, those of apps (only if allowed, only on SSD pools, databases read as `nobody` and only while the app has them open; `internal/appconf`), load / save / set aside the history. None takes a command, or a path to read or write. At most 4 of a kind at a
   time (1 for the history, `smbstatus` and I/O counters) and 32 answers in all, until they are read; a panic in one is an error answer.
 - Either process ends when the other does. The helper then removes the socket and the trace instance; if it was killed
   itself, the next start does.
@@ -276,7 +275,7 @@ Wake record: `{id, t, observed, disk, paused, reads, writes, had_io, note, expec
   is in [docs/page.md](docs/page.md). Simple and Advanced show the same records; what a browser hides stays in that browser.
 - `SpinupTracer.Dashboard.page`: the tile; `include/timeline.js` and `include/tile.js` draw it, the page and the widget.
 - `api.php`: relays the table above to the socket (path whitelist + parameter validation); POST protected by Unraid's `csrf_token`.
-- Settings: `/boot/config/plugins/spinuptracer/spinuptracer.cfg`, defaults in `default.cfg`. Only `SERVICE`, `DATA_DIR`, the API settings and `ZFS`
+- Settings: `/boot/config/plugins/spinuptracer/spinuptracer.cfg`, defaults in `default.cfg`. Only `SERVICE`, `DATA_DIR`, `READ_APPS`, the API settings and `ZFS`
   (experimental, not on the page) restart the daemon; those of the tile do not.
 - `build.sh`: compile, package, fill the checksum into the plg; output in `dist/`.
 

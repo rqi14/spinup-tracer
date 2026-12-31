@@ -182,6 +182,7 @@ type disk struct {
 	ownDelay   bool    // set for this disk, not the default of the server
 	lastIO     float64 // when the read and write counters last changed; 0 = not seen yet
 	last       lastUse
+	arraySeen  bool // see arrayUseLocked
 
 	// For Prometheus, see Metrics: since this process started, because the history is pruned and counters must only grow.
 	sleptSecs, seenSecs, usedSecs float64
@@ -195,6 +196,7 @@ type Monitor struct {
 
 	disks map[string]*disk
 	order []string // disks.ini order, for deterministic iteration
+	array arrayWork
 
 	holding func(match func(dev uint32, write bool) bool) *attrib.Access // see SetHolding
 
@@ -670,7 +672,7 @@ func (m *Monitor) trimAccLocked() {
 // OnExec drops noise right here (df/bash/sleep run dozens of times a second).
 func (m *Monitor) OnExec(e attrib.ExecRec) {
 	exe := path.Base(e.Exe)
-	if noiseExec[exe] && !interestingExec[exe] {
+	if noiseExec[exe] && !interestingExec[exe] || strings.HasPrefix(e.Exe, "/proc/self/fd/") { // the container runtime starts itself
 		return
 	}
 	e.Exe = exe
@@ -839,6 +841,7 @@ func (m *Monitor) Sample() error {
 	if !mdSame {
 		m.lastMd = append(m.lastMd[:0], md...)
 		m.lastByIdx = parseMdstat(string(md))
+		m.array = parseArrayWork(string(md))
 	}
 	counters := map[string]Counters{}
 	for n, d := range m.disks {
@@ -878,6 +881,7 @@ func (m *Monitor) Observe(counters map[string]Counters, states map[string]string
 				d.usedSecs += sampleSecs
 				d.pendR += max(0, c.Reads-d.ctr.Reads)
 				d.pendW += max(0, c.Writes-d.ctr.Writes)
+				m.arrayUseLocked(d, now)
 			}
 			d.ctr, d.hasCtr = c, true
 		}
@@ -1171,6 +1175,9 @@ func (m *Monitor) load() {
 	}
 	if s.About != nil {
 		for k, b := range s.About {
+			if b != nil && b.Title != "" {
+				vmKey(b.Title)
+			}
 			if name, ok := strings.CutPrefix(k, "vm:"); ok && vmKey(name) != name {
 				delete(s.About, k)
 				if to := "vm:" + vmKey(name); s.About[to] == nil {
@@ -1250,6 +1257,11 @@ func (m *Monitor) Save() error {
 	now := m.clock()
 	m.lastSave, m.dirty = now, false
 	m.pruneUsesLocked(now)
+	for k, a := range m.uses.about {
+		if name, ok := strings.CutPrefix(k, "vm:"); ok && a != nil {
+			a.Title = vmTitle(name)
+		}
+	}
 	b, err := json.Marshal(stateFile{Transitions: m.transitions, Wakes: m.wakes, Notes: m.notes, Busy: m.busyLocked(now), Moved: m.moved, Delays: m.delays,
 		Uses: m.uses.spans, UsesFrom: m.uses.from, About: m.uses.about, AppRuns: m.apps.runs, WakeSeq: m.wakeSeq, LastSeen: now, MaskV: attrib.MaskVersion})
 	m.mu.Unlock()
@@ -1313,7 +1325,28 @@ func (m *Monitor) noticeGap() {
 		}
 		for _, d := range m.disks { // nor may the next access count as one from before the disk went to sleep
 			d.asleepAt = min(d.asleepAt, now)
+			d.since, d.last.T = min(d.since, now), min(d.last.T, now)
 		}
+		for _, by := range m.uses.spans {
+			for _, s := range by {
+				for i := range s {
+					s[i][0], s[i][1] = min(s[i][0], int64(now)), min(s[i][1], int64(now))
+				}
+			}
+		}
+		for i := range m.wakes {
+			w := &m.wakes[i]
+			w.T, w.Observed = min(w.T, now), min(w.Observed, now)
+		}
+		for id, due := range m.pend {
+			m.pend[id] = min(due, now+m.o.Defer.Seconds())
+		}
+		for n, x := range m.delays {
+			x[1] = min(x[1], int64(now))
+			m.delays[n] = x
+		}
+		clear(m.uses.dirt)
+		m.uses.from = min(m.uses.from, now)
 	}
 	if m.countAt == 0 || now-m.countAt-busy <= maxGap {
 		return

@@ -37,7 +37,7 @@ The page also has:
 - **Recent wake-ups**: every wake-up with its cause. You can search them.
 - **Suggestions** (experimental): what could let the disks sleep more, and the downside of each change. Most need 3 to 5 days of records.
 - **When disks are awake**: the last 7 days, hour by hour, so that a nightly job stands out.
-- **SSD pool activity**: what reads and writes your SSD pools right now.
+- **SSD pool activity** (in Advanced): what reads and writes your SSD pools right now.
 - **Settings**: choose what the dashboard tile shows, or pause the recording while you use the disks a lot yourself.
 
 [All parts of the page and all settings](https://github.com/rqi14/spinup-tracer/blob/main/docs/page.md)
@@ -70,7 +70,7 @@ It gives out disk names, times and numbers, but no names of programs, files or u
 ## Limitations
 
 - The cause of a wake-up appears about 20 seconds after it.
-- Sometimes the cause stays unknown, or only the system itself is named. If a disk woke up without any read or write being seen, the entry says only that; often a tool asked for the disk's temperature.
+- Sometimes the cause stays unknown, or only the system itself is named. If a disk woke up without any read or write being seen, the entry says so, and may name a program that started just before, marked "probably". Often a tool asked for the disk's temperature.
 - Programs often write to memory first, and the system saves the data to the disk later. The program named for such a wake-up is likely, but not certain.
 - File names work on XFS and btrfs. Sometimes you get only part of the path, or a number instead of a name.
 - **ZFS**: the program that reads is named, but not the file, and not the program that writes. An experimental setting adds the open file and the program that wrote, on Unraid 7.4. It was only tested in a virtual machine. **If you use ZFS, please [try it](https://github.com/rqi14/spinup-tracer/blob/main/docs/page.md#zfs-experimental) and tell us in the [discussions](https://github.com/rqi14/spinup-tracer/discussions).**
@@ -83,7 +83,7 @@ It gives out disk names, times and numbers, but no names of programs, files or u
 - **The history can contain private data**, such as commands and file names. Only root can read the file. Passwords are hidden where they are recognized, but not all are. Look before you post a record.
 - **It does not wake your array disks.** The history is kept in `appdata/spinuptracer` on an SSD pool. Without a suitable SSD pool it is kept in memory only, and is lost when the plugin restarts or the array stops. If you choose a folder on a hard disk pool yourself, starting and stopping the plugin can wake that pool.
 - **It needs root to watch the disks.** Only a small part keeps root. The rest gives up root and has no access to your disks. If that does not fully work on your server, the page says so.
-- **It is built to use little power.** The **Tracing** card on the page shows its processor and memory use on your server.
+- **It is built to use little power.** The **Tracing** card on the page (in Advanced) shows its processor and memory use on your server.
 
 [How it works](https://github.com/rqi14/spinup-tracer/blob/main/DESIGN.md). Please [report security problems privately](https://github.com/rqi14/spinup-tracer/security/advisories/new).
 

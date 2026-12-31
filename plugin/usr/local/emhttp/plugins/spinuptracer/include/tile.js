@@ -44,7 +44,7 @@ function html(st,tl,o){
   var few=o.rows==='compact'||o.rows!=='full'&&!o.show&&list.length>6;   // one line for each disk
   if(few) return (show.summary?sumHtml(list.map(of),o.hours):'')+'<div class="st-few" style="'+T.nameCol(list)+'">'+list.map(function(n){
       var d=of(n), w=(d.wakes||[]).slice(-1)[0];
-      return '<div class="stl-row"><span class="stl-name'+(disks[n].state==='awake'?' stl-awake':'')+'" title="'+E(n+': '+(disks[n].state||'unknown')+(w?', latest wake-up '+T.when(w.t,st.now||tl.to,o.tz)+' '+(w.who||''):''))+'">'+E(n)+'</span>'
+      return '<div class="stl-row"><span class="stl-name'+(disks[n].state==='awake'?' stl-awake':'')+'" title="'+E(n+': '+(disks[n].state||'unknown')+(w?', latest wake-up '+T.when(w.t,st.now||tl.to,o.tz)+' '+(w.who||T.noCause(w.summary||'')):''))+'">'+E(n)+'</span>'
         +T.barHtml(d,tl.from,tl.to,o.tz,true,n,o.shade)+'<span class="st-pct" title="Part of the time asleep">'+(d.seen_s>0?Math.round(100*d.slept_s/d.seen_s)+'%':'-')+'</span></div>'}).join('')
     +'<div style="margin-right:calc(2.8em + 10px)">'+T.axisHtml(tl.from,tl.to,o.tz,'calc(var(--stl-n) + 10px)')+'</div></div>';
   var rows=list.map(function(n){

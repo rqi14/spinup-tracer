@@ -12,7 +12,7 @@ func TestSummaryChainCapAndSSHSession(t *testing.T) {
 	parents := []string{"-bash", "sshd-session: root@pts/0", "sshd: /usr/sbin/sshd -D [listener]", "p4", "p5", "p6", "p7", "p8"}
 	at := &Attribution{Trigger: &attrib.Access{Via: "direct", Meta: true, Path: "/mnt/disk1/x",
 		Proc: attrib.Proc{Comm: "find", Parents: parents, Remote: "ssh root from 192.0.2.9"}}}
-	want := "find read the folder /mnt/disk1/x directly on the disk; run over ssh by root from 192.0.2.9"
+	want := "find accessed something in /mnt/disk1/x directly on the disk; run over ssh by root from 192.0.2.9"
 	if got := summarize(at, ""); got != want {
 		t.Errorf("got\n%q\nwant\n%q", got, want)
 	}

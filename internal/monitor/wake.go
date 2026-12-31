@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/netip"
 	"path"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -21,6 +22,7 @@ type Attribution struct {
 	Dirtiers  []Client         `json:"dirtiers"`
 	Execs     []ExecCount      `json:"execs"`
 	BlockKB   map[string]int64 `json:"block_kb"`
+	Array     string           `json:"array,omitempty"`      // what the array itself was doing, see array.go
 	LookbackS int              `json:"lookback_s,omitempty"` // dirtier look-back used, for the summary text
 	Summary   string           `json:"summary"`              // one plain-English sentence naming the root cause
 }
@@ -236,13 +238,19 @@ func (m *Monitor) finalizeLocked(id int) {
 	}
 	m.resolveRemotes(at)
 	m.uses.visits(w.Disk, at)
+	at.Array = m.arrayAtLocked(d, at, w.T, w.Observed)
 	switch {
+	case at.Array != "":
+		at.Summary, at.Execs = arrayDoes[at.Array], []ExecCount{}
 	case at.Trigger == nil && held != nil:
 		at.Summary = "a program used the disk through the user share; which one could not be seen, as its request was not finished"
 	case at.Trigger == nil && !m.traceOK && len(at.Execs) == 0:
 		at.Summary = "the cause is not known: tracing was not working"
 	case at.Trigger == nil && w.HadIO:
-		at.Summary = "the disk was used, but no program was seen doing it; probably the array itself: a parity check, a rebuild or a turbo write (reconstruct write)"
+		at.Summary = "the disk was used, but no program was seen doing it"
+		if d.typ == "Data" && m.uses.writeMethod == "1" {
+			at.Summary += "; probably turbo write (reconstruct write), which reads all data disks when something is written to one"
+		}
 	default:
 		at.Summary = summarize(at, m.writtenLocked(d, at))
 	}
@@ -339,7 +347,7 @@ func (m *Monitor) attribute(d *disk, flip, floor float64, used bool) *Attributio
 				}
 			}
 			at.Dirtiers = groupClients(dirt, nil)
-			at.LookbackS = int(lb)
+			at.LookbackS = int(max(1, min(lb, t.T-m.started)))
 		}
 		sort.SliceStable(order, func(i, j int) bool { return order[i].N > order[j].N })
 		for i, f := range order {
@@ -385,18 +393,20 @@ func (m *Monitor) rankExecs(lo, hi float64) []ExecCount {
 	}
 	type stat struct {
 		ExecCount
-		out   int
-		first float64
+		out      int
+		first    float64
+		harmless bool // all of its runs, see onlyIfAwake
 	}
 	stats, order := map[ek]*stat{}, []*stat{}
 	for _, e := range m.execs {
 		k := ek{path.Base(e.Exe), e.Proc.Container, starter(e)}
 		c := stats[k]
 		if c == nil {
-			c = &stat{ExecCount: ExecCount{Exe: k.exe, Container: k.ctr, Parents: e.Proc.Parents}, first: e.T}
+			c = &stat{ExecCount: ExecCount{Exe: k.exe, Container: k.ctr, Parents: e.Proc.Parents}, first: e.T, harmless: true}
 			stats[k] = c
 			order = append(order, c)
 		}
+		c.harmless = c.harmless && (onlyIfAwake.MatchString(e.Proc.Cmd) || len(e.Proc.Parents) > 0 && onlyIfAwake.MatchString(e.Proc.Parents[0]))
 		if e.T >= lo && e.T <= hi {
 			if c.N == 0 {
 				c.first, c.Parents = e.T, e.Proc.Parents
@@ -414,7 +424,7 @@ func (m *Monitor) rankExecs(lo, hi float64) []ExecCount {
 		if c.N == 0 {
 			continue
 		}
-		c.Background = system(&c.ExecCount) || (c.out > 0 && float64(c.N)/inSpan < 2*rate(c))
+		c.Background = system(&c.ExecCount) || c.harmless || (c.out > 0 && float64(c.N)/inSpan < 2*rate(c))
 		win = append(win, c)
 	}
 	tier := func(c *stat) int {
@@ -448,6 +458,9 @@ func (m *Monitor) rankExecs(lo, hi float64) []ExecCount {
 	}
 	return out
 }
+
+// onlyIfAwake matches the commands that ask a disk something but leave a sleeping one alone.
+var onlyIfAwake = regexp.MustCompile(`\bsmartctl\b.*\s(-n\s*|--nocheck[= ])(standby|sleep|idle)|\bhdparm\s+(-\S+\s+)*-C\b`)
 
 // isSmbd matches the Samba file server and its per-session processes, which rename themselves smbd[<client ip>].
 func isSmbd(comm string) bool { return comm == "smbd" || strings.HasPrefix(comm, "smbd[") }

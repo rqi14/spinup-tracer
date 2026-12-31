@@ -191,7 +191,10 @@ func file(dir *os.Root, name string) []byte {
 }
 
 func files(dir *os.Root, name string) (out []string) {
-	f, err := dir.Open(name)
+	if fi, err := dir.Lstat(name); err != nil || !fi.IsDir() {
+		return nil
+	}
+	f, err := dir.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0) // see file
 	if err != nil {
 		return nil
 	}
@@ -329,6 +332,10 @@ func bazarr(dir *os.Root, _ string) (out []Task) {
 func arr(db string) reader {
 	return func(dir *os.Root, base string) (out []Task) {
 		if fi, err := dir.Lstat(db); err != nil || !fi.Mode().IsRegular() {
+			return nil
+		}
+		// Only while the app has it open: else sqlite3 would leave files of its own beside it, which the app cannot write.
+		if fi, err := dir.Lstat(db + "-shm"); err != nil || !fi.Mode().IsRegular() {
 			return nil
 		}
 		type run struct {

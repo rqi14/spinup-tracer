@@ -2,7 +2,7 @@
   <Name>Spinup Tracer</Name>
   <Overview>Just want to know why your disks do not sleep? Install it and look at Top causes: what wakes them, and what keeps them awake. There are no rules to set up, and you do not need to know Linux commands. It never moves, changes or deletes your files, and it does not wake your array disks itself.
 
-It names the program, the Docker container or VM, the script or scheduled job that started it, the file if it is known, and the computer behind an access over SMB, NFS or SSH. Each entry says what it means and what you can do.
+It names the program, the Docker container or VM, the script or scheduled job that started it, the file if it is known, and the computer behind an access over SMB, NFS or SSH. Each entry says in plain words what the program does, if that is known, and names the setting to change where that is certain.
 
 The tile on your dashboard shows how much your disks slept and when each hard drive was awake. Point at a bar to see what kept the disk from spinning down. One click turns the records into a question for any AI chat, and there is a command line for scripts and AI agents.</Overview>
   <PluginURL>https://github.com/rqi14/spinup-tracer/releases/latest/download/spinuptracer.plg</PluginURL>

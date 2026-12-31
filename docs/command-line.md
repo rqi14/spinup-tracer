@@ -57,12 +57,14 @@ The word in brackets says how the program reached the disk:
 | `write-back` | The program wrote earlier, and the system saved data to the disk later: probably the same data. |
 | `kernel` | Only the system itself was seen. |
 | `no-io` | No read or write was seen. The program named started just before: a guess. |
+| `unseen` | The disk was used, but the program was not seen. |
+| `array` | The array itself: a parity check, a rebuild. |
 | `no-io/unknown` | No read or write was seen, and no program stood out. |
 | `unattributed` | Recording was paused, or the record is an old one. |
 
 ## Let a script wait
 
-Experimental. A script that is not urgent can wait until its disks are awake anyway, instead of waking them. Put this on its second line, below `#!/bin/bash`:
+Experimental. A script that is not urgent can wait until its disks are awake anyway, instead of waking them. Put this below `#!/bin/bash` and below all the lines at the top that begin with `#`, because User Scripts reads its settings from those:
 
 ```
 spinuptracer wait disk2 --max 20h
