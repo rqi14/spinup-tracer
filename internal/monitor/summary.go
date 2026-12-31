@@ -127,6 +127,9 @@ func summarizeNoIO(at *Attribution) string {
 
 // describe names a process: `cat in container "backup", started by /bin/bash /x.sh ← crond`.
 func describe(comm, cmd, container, remote string, parents []string, pid int) string {
+	if vm, ok := strings.CutPrefix(container, "vm:"); ok { // the program is always the same, and says nothing
+		return `VM "` + vm + `"`
+	}
 	name := comm
 	if strings.HasPrefix(name, "smbd[") { // Samba renames a session process to smbd[<client address>], cut at 15 chars
 		name = "smbd"
@@ -200,6 +203,9 @@ func by(remote string) string {
 
 // ran names a process in the details: its program, where it ran and for whom.
 func ran(name, container, remote string) string {
+	if strings.HasPrefix(container, "vm:") {
+		name = "qemu"
+	}
 	if container != "" {
 		name += " " + where(container)
 	}

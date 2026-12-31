@@ -30,6 +30,8 @@ type Culprit struct {
 	Runs         string             `json:"runs,omitempty"`      // what that script ran
 	By           string             `json:"by,omitempty"`        // what started it
 	Uses         int                `json:"uses,omitempty"`      // separate periods of use, more than the spin-down delay apart
+	Apps         map[string]string  `json:"apps,omitempty"`      // disk -> share, for files of containers and VMs that it uses there
+	Every        int64              `json:"every_s,omitempty"`   // seconds from one visit to the next, when it comes back regularly
 	Estimated    bool               `json:"estimated,omitempty"` // part of it is from before the recording: awake_h is a minimum, alone_h not known
 	AwakeH       float64            `json:"awake_h"`             // hours it kept disks awake, the delay after each use included, summed over the disks
 	AloneH       float64            `json:"alone_h"`             // of these, hours nothing else did
@@ -83,7 +85,7 @@ func (c cause) short() string {
 		}
 	}
 	s := whoLabel(groupKey(typ, name), c.remotes)
-	if c.name != "" && !contains(strings.Split(name, ", "), c.name) {
+	if c.name != "" && typ != "vm" && !contains(strings.Split(name, ", "), c.name) {
 		s += ": " + c.name
 	}
 	if c.kind == "no-io" {
@@ -125,6 +127,14 @@ func viaKind(via string) string {
 func causeOf(w Wake) cause { return causeFrom(w.decoded()) }
 
 func causeFrom(at *Attribution) cause {
+	c := causeIn(at)
+	if strings.HasPrefix(c.container, "vm:") { // its threads have names such as "CPU 0/KVM"
+		c.name = "qemu"
+	}
+	return c
+}
+
+func causeIn(at *Attribution) cause {
 	if at == nil ||
 		(at.Trigger == nil && len(at.Clients) == 0 && len(at.Execs) == 0 && at.Summary == "") {
 		return cause{kind: "unattributed"}

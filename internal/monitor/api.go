@@ -81,11 +81,21 @@ func (m *Monitor) stateJSON() map[string]any {
 		"cpu_pct": cpuPct, "events_per_s": perSec, "lost_events": m.lost, "lost_at": m.lostAt, "rss_kb": rssKB(),
 		"isolation":     m.o.Isolation, // what could not be given up of root and the disks; "" = nothing is left
 		"history_error": hist,
+		"history_dir":   m.o.DataDir, // "" = in memory only
+		"recorded_from": m.recordedFromLocked(),
 		"api_error":     m.o.APIError,
 		"now":           now, "uptime_s": int64(now - m.started), "paused": paused, "paused_until": pu,
 		"trace_ok": m.traceOK, "trace_lag_s": m.traceLag, "fuse_tracepoints": m.fuseTP,
 		"events": m.events, "disks": disks, "wakes_total": len(m.wakes), "cpu_s": cpuSeconds(),
 	}
+}
+
+// recordedFromLocked: when the first state of a disk was noted.
+func (m *Monitor) recordedFromLocked() float64 {
+	if len(m.transitions) > 0 {
+		return m.transitions[0].T
+	}
+	return m.started
 }
 
 // intParam reads an optional integer query parameter and enforces lo..hi.
@@ -314,6 +324,9 @@ func (m *Monitor) Serve(method, p string, q url.Values) (int, string, []byte) {
 					when = "about " + f.At + " (seen)"
 				}
 				putf(&b, "  %s  %s  days: %d  woke: %s  last: %s\n", when, f.Who, f.Days, strings.Join(ds, " "), m.ts(f.Last))
+			}
+			for _, s := range as.Early {
+				putf(&b, "- %s\n", s)
 			}
 			for _, a := range as.Advice {
 				putf(&b, "- %s\n  %s\n  Downside: %s\n", a.Text, a.How, a.Lose)

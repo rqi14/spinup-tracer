@@ -33,7 +33,7 @@ func TestSummarize(t *testing.T) {
 		{"direct write with only an inode", &Attribution{
 			Trigger: &attrib.Access{Via: "direct", Write: true, Ino: 0xabc, Proc: attrib.Proc{Comm: "rsync", Container: "vm:win11"}},
 			Clients: []Client{{WriteKB: 12}}},
-			false, `rsync in VM "win11", wrote inode 0xabc (12 KB in all) directly on the disk`},
+			false, `VM "win11", wrote inode 0xabc (12 KB in all) directly on the disk`},
 		{"kernel write-back with a dirtier", &Attribution{
 			Trigger:  &attrib.Access{T: 112, Via: "kernel", Write: true, Proc: attrib.Proc{Comm: "kworker/u8:1", Kernel: true}},
 			Dirtiers: []Client{{Proc: "qbittorrent-nox", Container: "qbittorrent", T: 100}, {Proc: "x"}}},

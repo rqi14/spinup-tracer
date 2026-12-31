@@ -665,7 +665,7 @@ func (r *ProcResolver) container(cgroup string) string {
 	if id := dockerCID(cgroup); id != "" {
 		return r.dockerName(id)
 	}
-	// UNVERIFIED on a real Unraid box: libvirt guest cgroup spellings (systemd-escaped scope, cgroupfs path).
+	// The guests of libvirt. Unraid 7.4 has the second form; the first is that of systems with systemd.
 	name, ok := between(cgroup, `machine-qemu\x2d`, `.scope`)
 	if ok {
 		_, name, ok = strings.Cut(name, `\x2d`) // drop the numeric id

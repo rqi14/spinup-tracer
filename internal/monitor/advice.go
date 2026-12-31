@@ -524,7 +524,8 @@ func canWait(us []use, jobs []job, own map[string]bool, skip []string, often fun
 // awake already, and so days on which that was recorded.
 type AdviceList struct {
 	Advice []Advice `json:"advice"`
-	Note   string   `json:"note,omitempty"` // why there are none, or not more
+	Early  []string `json:"early,omitempty"` // first findings, from before there are records enough for a suggestion
+	Note   string   `json:"note,omitempty"`  // why there are none, or not more
 	Days   float64  `json:"recorded_days"`
 	Need   int      `json:"needed_days"`
 	Fixed  []Fixed  `json:"fixed"`
@@ -809,6 +810,9 @@ func (m *Monitor) advise() AdviceList {
 		return cmp.Or(ra-rb, cmp.Compare(b.score, a.score), cmp.Compare(a.ID, b.ID))
 	})
 	out.Advice = append(out.Advice, as[:min(len(as), maxAdvice)]...)
+	if len(as) == 0 {
+		out.Early = h.early()
+	}
 	out.Note = h.note(len(as) == 0)
 	return out
 }

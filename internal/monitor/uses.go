@@ -72,6 +72,8 @@ type about struct {
 	File map[string]string  `json:"file,omitempty"`     // disk -> file used last
 	App  map[string]appUse  `json:"app,omitempty"`      // disk -> files of Docker or VMs used there
 	From map[string][]visit `json:"machines,omitempty"` // disk -> where it came from, the latest first
+
+	rhythm map[string]*rhythm // disk -> when it came
 }
 
 // appShares are the shares in which Unraid keeps the files of containers and VMs.
@@ -339,10 +341,7 @@ func (m *Monitor) useAccess(a *attrib.Access) {
 			key, from = d.key, d.from
 		}
 	}
-	var info *about
-	if a.Path != "" || from != "" {
-		info = u.about[key]
-	}
+	info := u.about[key]
 	for _, x := range on.users {
 		if x.writesOnly && !a.Write {
 			continue
@@ -352,7 +351,18 @@ func (m *Monitor) useAccess(a *attrib.Access) {
 			info.noteApp(x.d.name, a.Path, int64(a.T))
 		}
 		if info != nil {
-			info.visit(x.d.name, from, int64(a.T))
+			if from != "" {
+				info.visit(x.d.name, from, int64(a.T))
+			}
+			r := info.rhythm[x.d.name]
+			if r == nil {
+				if info.rhythm == nil {
+					info.rhythm = map[string]*rhythm{}
+				}
+				r = &rhythm{}
+				info.rhythm[x.d.name] = r
+			}
+			r.note(int64(a.T))
 		}
 		m.useAt(x.d, key, int64(a.T))
 		l := &x.d.last
@@ -750,9 +760,20 @@ func (m *Monitor) Causes(days int, disk string, limit int, expected bool) CauseL
 		}
 	}
 	from := now - float64(days)*86400
-	known, visits := make(map[string]about, len(m.uses.about)), map[string][]visit{}
+	known, visits, every := make(map[string]about, len(m.uses.about)), map[string][]visit{}, map[string]int64{}
 	for k, b := range m.uses.about {
-		known[k] = about{Cmd: b.Cmd, Runs: b.Runs, By: b.By}
+		known[k] = about{Cmd: b.Cmd, Runs: b.Runs, By: b.By, App: map[string]appUse{}}
+		for n, a := range b.App {
+			// Twice at least an hour apart: not somebody who only looked something up there.
+			if (disk == "" || n == disk) && float64(a.Last) >= from && a.Last-a.First >= 3600 && m.disks[n] != nil {
+				known[k].App[n] = a
+			}
+		}
+		for n, r := range b.rhythm {
+			if e := r.every(); e > 0 && (disk == "" || n == disk) && float64(r.last) >= from && (every[k] == 0 || e < every[k]) {
+				every[k] = e
+			}
+		}
 		for n, l := range b.From {
 			for _, v := range l {
 				if (disk == "" || n == disk) && float64(v.T) >= from {
@@ -769,7 +790,13 @@ func (m *Monitor) Causes(days int, disk string, limit int, expected bool) CauseL
 		if g == nil {
 			typ, name, _ := strings.Cut(key, ":")
 			g = &Culprit{Type: typ, Name: name, PerDisk: map[string]int{}, AwakePerDisk: map[string]float64{},
-				Cmd: known[key].Cmd, Runs: known[key].Runs, By: known[key].By, visits: visits[key]}
+				Cmd: known[key].Cmd, Runs: known[key].Runs, By: known[key].By, visits: visits[key], Every: every[key]}
+			for n, a := range known[key].App {
+				if g.Apps == nil {
+					g.Apps = map[string]string{}
+				}
+				g.Apps[n] = a.Share
+			}
 			groups[key] = g
 		}
 		return g

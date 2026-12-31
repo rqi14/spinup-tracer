@@ -209,6 +209,9 @@ func (m *Monitor) textCulprits(cs []Culprit) string {
 			putf(&b, "  disks: %s  hours: %s  last: %s  e.g. #%d",
 				strings.Join(disks, " "), strings.Join(hrs, " "), m.ts(c.Last), c.Example.ID)
 		}
+		if c.Every > 0 {
+			putf(&b, "  about every %s", duration(float64(c.Every/60*60)))
+		}
 		if len(c.Remotes) > 0 {
 			putf(&b, "  from: %s", strings.Join(c.Remotes, ", "))
 		}
