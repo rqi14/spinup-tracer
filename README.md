@@ -1,15 +1,15 @@
 # Downloads
 
-Last change: 2026-12-31 05:30 UTC
+Last change: 2026-12-31 07:24 UTC
 
-- **At least 214 servers**: a server downloads each version once, and 2026.12.29y has the most downloads.
-- **875 package downloads** in total, new installs and updates. GitHub does not tell them apart.
+- **At least 219 servers**: a server downloads each version once, and 2026.12.29y has the most downloads.
+- **880 package downloads** in total, new installs and updates. GitHub does not tell them apart.
 
 ## Per day
 
 | Day (UTC) | Package downloads | |
 |---|--:|:--|
-| 31 Dec | 44 | ████ |
+| 31 Dec | 49 | █████ |
 | 30 Dec | 126 | ████████████ |
 | 29 Dec | 246 | ████████████████████████ |
 | 28 Dec | 0 |  |
@@ -20,7 +20,7 @@ Counted since 2026-12-28 14:39 UTC. A download counts for the day on which the n
 
 | Version | Package downloads | | Per day while newest | Was the newest for | Published (UTC) | .plg downloads |
 |---|--:|:--|--:|--:|---|--:|
-| 12.29y | 214 | ████████████████████████ | 137 | 1.6 days | 12-29 16:04 | 498 |
+| 12.29y | 219 | ████████████████████████ | 134 | 1.6 days | 12-29 16:04 | 517 |
 | 12.29x | 14 | ██ | – | 1.6 h | 12-29 14:26 | 20 |
 | 12.29w | 3 | ▏ | – | 0.2 h | 12-29 14:14 | 3 |
 | 12.29v | 10 | █ | – | 0.7 h | 12-29 13:30 | 11 |
@@ -28,7 +28,7 @@ Counted since 2026-12-28 14:39 UTC. A download counts for the day on which the n
 | 12.29d | 71 | ████████ | – | 9.0 h | 12-29 04:13 | 110 |
 | 12.29 | 12 | █ | – | 1.4 h | 12-29 02:49 | 25 |
 | 12.28 | 57 | ██████ | – | 3.9 h | 12-28 22:55 | 77 |
-| 12.27c | 192 | ██████████████████████ | 125 | 1.5 days | 12-27 09:58 | 467 |
+| 12.27c | 192 | █████████████████████ | 125 | 1.5 days | 12-27 09:58 | 467 |
 | 12.27b | 7 | █ | – | 0.4 h | 12-27 09:33 | 9 |
 | 12.27 | 25 | ███ | – | 3.0 h | 12-27 06:35 | 36 |
 | 12.26c | 125 | ██████████████ | – | 20.8 h | 12-26 09:50 | 230 |
