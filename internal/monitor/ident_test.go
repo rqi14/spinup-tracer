@@ -16,7 +16,7 @@ func TestOneNameEverywhere(t *testing.T) {
 	}{
 		{attrib.Proc{PID: 5, Comm: "rsync", Cmd: "rsync --server .", Parents: []string{"sshd-session: root@notty"}, Remote: "ssh root from 192.0.2.9"}, "SSH commands from 192.0.2.9"},
 		{attrib.Proc{PID: 5, Comm: "smbd[192.0.2.7]", Cmd: "smbd"}, "Network access from 192.0.2.7"},
-		{attrib.Proc{PID: 5, Comm: "ffprobe", Cmd: "ffprobe /x", Container: "image:vendor/media"}, "Container vendor/media"},
+		{attrib.Proc{PID: 5, Comm: "ffprobe", Cmd: "ffprobe /x", Container: "image:vendor/media"}, "Unnamed container vendor/media"},
 		{attrib.Proc{PID: 5, Comm: "sync.sh", Cmd: "/bin/bash /x/sync.sh", Parents: []string{"sshd-session: root@notty"}, Remote: "ssh root from 192.0.2.9"}, "Script sync.sh"},
 	} {
 		e := newEnv(t, "")

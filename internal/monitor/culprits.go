@@ -137,9 +137,18 @@ func causeIn(at *Attribution) cause {
 	}
 	var remotes []string
 	add := func(r string) {
-		if r != "" && !contains(remotes, r) {
-			remotes = append(remotes, r)
+		if r == "" {
+			return
 		}
+		for i, have := range remotes { // one computer, once with its name and once without
+			if machine(have) == machine(r) {
+				if better(r, have, false) {
+					remotes[i] = r
+				}
+				return
+			}
+		}
+		remotes = append(remotes, r)
 	}
 	if t := at.Trigger; t != nil {
 		if at.delayed() {

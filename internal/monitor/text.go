@@ -70,7 +70,11 @@ func (m *Monitor) textState(st map[string]any) string {
 				if l.Write {
 					op = "written"
 				}
-				putf(&b, "  last %s by %s at %s%s", op, l.Who, m.ts(l.T), ifs(l.File, ": "))
+				who := l.Who
+				if len(l.Programs) > 0 {
+					who += " (" + strings.Join(l.Programs, ", ") + ")"
+				}
+				putf(&b, "  last %s by %s at %s%s", op, who, m.ts(l.T), ifs(l.File, ": "))
 			}
 			b.WriteByte('\n')
 		} else {

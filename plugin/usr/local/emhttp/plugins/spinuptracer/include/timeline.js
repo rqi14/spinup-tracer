@@ -145,7 +145,7 @@ function busyMask(b,g,span){
   if(!out.length) return '';
   if(out.length<2) out.push(out[0]);
   var m='linear-gradient(to right,'+out.join(',')+')';
-  return ';mask-image:'+m;
+  return ';-webkit-mask-image:'+m+';mask-image:'+m;   // the first for Safari before 15.4 and Chrome before 120
 }
 // How much of the time from t0 to t1 the disk was awake, 0..1; -1 = not observed at all.
 function awakeShare(d,t0,t1){
@@ -255,17 +255,21 @@ function about(x){
 function holdOf(u,s){return s[1]<u.hold_since?u.hold_was:u.hold}
 // Who kept the disk awake at time t; u = answer of /api/holders. The ones using it at that moment come first, then the
 // ones whose last use is most recent. The system works for the programs, so it is only named when it is the only one.
-// Returns [{who, cmd, runs, by, file, spans, s: the period of use at t}].
+// Returns [{who, type, programs, cmd, runs, by, file, spans, s: the period of use at t}].
 function heldAt(u,t){
   var l=[];
   (u.users||[]).forEach(function(x){
     for(var i=x.spans.length-1;i>=0;i--){
       var s=x.spans[i];
-      if(s[0]<=t&&t<s[1]+holdOf(u,s)){l.push({who:x.who,cmd:x.cmd,runs:x.runs,by:x.by,remotes:x.remotes,file:x.file,spans:x.spans,s:s,rank:x.type==='system'?2:x.type==='unknown'?1:0,ago:Math.max(0,t-s[1])});break}
+      if(s[0]<=t&&t<s[1]+holdOf(u,s)){l.push({who:x.who,type:x.type,programs:x.programs,cmd:x.cmd,runs:x.runs,by:x.by,remotes:x.remotes,file:x.file,spans:x.spans,s:s,rank:x.type==='system'?2:x.type==='unknown'?1:0,ago:Math.max(0,t-s[1])});break}
     }
   });
   if(l.some(function(x){return x.rank<2})) l=l.filter(function(x){return x.rank<2});
-  return l.sort(function(a,b){return a.rank-b.rank||a.ago-b.ago});
+  l.sort(function(a,b){return a.rank-b.rank||a.ago-b.ago});
+  // Two of the same name, such as commands from one computer: the programs tell one from the other.
+  var twice=l.filter(function(x){return l.some(function(y){return y!==x&&y.who===x.who})});
+  twice.forEach(function(x){if((x.programs||[]).length) x.who+=' ('+x.programs.join(', ')+')'});
+  return l;
 }
 function holdLine(u,t){
   if(!u) return 'Kept awake by: loading\u2026';

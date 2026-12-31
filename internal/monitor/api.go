@@ -60,6 +60,7 @@ func (m *Monitor) stateJSON() map[string]any {
 			if d.last.T > 0 {
 				l := d.last
 				l.Who = whoLabel(l.key, m.uses.about[l.key].fullName(l.from))
+				l.Programs = programsOf(l.key)
 				s.Last = &l
 			}
 		}

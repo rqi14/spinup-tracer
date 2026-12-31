@@ -26,12 +26,13 @@ const (
 type span [2]int64 // first and last access, unix seconds
 
 type lastUse struct {
-	T     float64 `json:"t"`
-	Who   string  `json:"who"`
-	File  string  `json:"file,omitempty"`
-	Write bool    `json:"write"`
-	key   string
-	from  string // the machine it came from
+	T        float64  `json:"t"`
+	Who      string   `json:"who"`
+	Programs []string `json:"programs,omitempty"`
+	File     string   `json:"file,omitempty"`
+	Write    bool     `json:"write"`
+	key      string
+	from     string // the machine it came from
 }
 
 type devUser struct {
@@ -164,7 +165,7 @@ func (c cause) group() (typ, name string) {
 	case c.kind == "unattributed" || c.kind == "no-io/unknown":
 		return "unknown", ""
 	case strings.HasPrefix(c.container, "vm:"):
-		return "vm", c.container[3:]
+		return "vm", vmKey(c.container[3:])
 	case strings.HasPrefix(c.container, attrib.Unnamed):
 		return "image", c.container[len(attrib.Unnamed):]
 	case c.container != "": // before the names below, which a program can give itself
@@ -204,6 +205,19 @@ var basics = setOf("rm", "mkdir", "rmdir", "chmod", "chown", "ln", "mv", "cp", "
 const basicName = "basic commands"
 
 const commandsKey = "program:" + basicName
+
+// moveVMs gives the VMs in what an earlier version recorded the keys of now, see vmKey.
+func moveVMs(by map[string][]span) {
+	for k, s := range by {
+		if name, ok := strings.CutPrefix(k, "vm:"); ok && vmKey(name) != name {
+			delete(by, k)
+			to := "vm:" + vmKey(name)
+			all := append(by[to], s...)
+			slices.SortFunc(all, byStart)
+			by[to] = all
+		}
+	}
+}
 
 // mergeBasics joins what an earlier version recorded for each of them.
 func mergeBasics(by map[string][]span) {

@@ -18,16 +18,23 @@ var DOES={
  inotifywait:'waits for changes in a folder',lsof:'lists open files',git:'keeps versions of files',crond:'starts jobs at their set times'};
 var RUNS={bash:'the shell',sh:'the shell',dash:'the shell',python:'Python',python3:'Python',node:'Node.js',java:'Java',php:'PHP',perl:'Perl',ruby:'Ruby',mono:'.NET',dotnet:'.NET'};
 function re(s){return RX[s]||(RX[s]=new RegExp(s,'i'))}
+// The program of a command line, without its arguments: a backup of /appdata/sonarr is not Sonarr. For Python and the like, what it runs.
+function program(cmd){
+  var m=/^\s*(\S+)\s+(?:-(?!m\s)\S+\s+)*((?:-m\s+)?\S+)/.exec(cmd), r=m&&base(m[1]).replace(/[\d.]+$/,'');
+  return r&&/^(python|node|java|php|perl|ruby|mono|dotnet)$/.test(r)?m[1]+' '+m[2]:String(cmd).split(/\s+(?=[-\/"'])/)[0];
+}
 // The common app behind a cause, see apps.js. ffmpeg alone never tells which app it belongs to.
 function appOf(type,name,cmds){
   var box=type==='container'||type==='image'; if(!box&&type!=='program'&&type!=='plugin') return null;
   name=name.replace(/:[^\/]*$/,'').split('/').pop();   // of an image: without the registry and the version
-  return APPS.find(function(a){return box&&re(a.ctr).test(name)||cmds.concat(box?[]:name).some(function(c){return re(a.prog).test(c)})})||null;
+  // A database beside an app is not the app, though named after it.
+  if(box&&/postgres|maria|mysql|redis|valkey|mongo|(^|[-_])db([-_]|$)/i.test(name)||cmds.length&&cmds.every(function(c){return /^\S*(postgres|mariadbd|mysqld|redis-server|valkey-server)\b/.test(c)})) return null;
+  return APPS.find(function(a){return box&&re(a.ctr).test(name)||cmds.map(program).concat(box?[]:name).some(function(c){return re(a.prog).test(c)})})||null;
 }
 // What the app was doing. A bare "ffmpeg" says too little: it takes the command line. {known: [...], unclear: [...]}
 function doing(app,cmds,progs){
   var r={known:[],unclear:[]};
-  cmds.concat(progs.filter(function(p){return !/^ff(mpeg|detect)$/.test(p)})).forEach(function(c){
+  (cmds.length?cmds:progs.filter(function(p){return !/^ff(mpeg|detect)$/.test(p)})).forEach(function(c){
     var i=c&&app.is.find(function(i){return re(i.when).test(c)}), l=i&&(i.unclear?r.unclear:r.known);
     if(l&&!l.some(function(y){return y.say===i.say})) l.push(i);
   });
@@ -44,19 +51,20 @@ function every(s){var m=Math.round(s/60); return m<100?m+' minutes':(m/60).toFix
 // The hour of the day in which most of the wake-ups were, when it was one; else -1.
 function mainHour(x){
   var h=x.hours||[], sum=0, best=0; h.forEach(function(n,i){sum+=n; if(n>h[best]) best=i});
-  return sum>=4&&h[best]+Math.max(h[(best+1)%24],h[(best+23)%24])>=.75*sum?best:-1;   // it may come just before or after the full hour
+  return sum>1&&h[best]+Math.max(h[(best+1)%24],h[(best+23)%24])>=(sum<4?1:.75)*sum?best:-1;   // it may come just before or after the full hour
 }
 function clock(h){return ('0'+h).slice(-2)+':00'}
 // x = an entry of Top causes, or as much of one as is known: {type, name, remotes, every_s, hours, count, apps, cmd}; for a
 // single wake-up, cmds = the command lines seen then. progs = names of the programs seen. Returns {what: [sentences], todo: [sentences]}.
 function explain(x,progs){
-  var what=[], todo=[], t=x.type, n=x.name||'', from=(x.remotes||[]).map(function(r){return r.replace(/^ssh (from )?/,'').replace(/^(\d+(?:\.\d+){3}):\d+$/,'$1')}).filter(function(r,i,l){return l.indexOf(r)===i}).join(', '), ev=x.every_s, hr=mainHour(x), apps=x.apps||{}, on=T.names(apps), share=t==='program'&&/^(smbd|nfsd)$/.test(n), mover=/(^|[^a-z])mover?\b/.test(n)&&t!=='container';
-  var names=(progs||[]).concat(t==='ssh'||t==='cron'||t==='at'||t==='web'||t==='terminal'||t==='program'?n.split(', '):[],[base(x.cmd)]);
-  var cmds=(x.cmds&&x.cmds.length?x.cmds:[x.cmd]).filter(Boolean), app=appOf(t,n,cmds), is=app&&doing(app,cmds,progs||[]);
-  what.push(...({container:['A Docker container.'],image:['A Docker container that was started without a name.'],vm:['A virtual machine. It can be seen that it used the disk, but not which program inside it did.'],plugin:['A plugin of Unraid.'],
-    script:['A script: a list of commands, for example from User Scripts.'],cron:['A job that the server starts at set times.'],at:['A job that was set to run once at a certain time.'],ssh:['Commands that another computer sent to this server'+(from?' ('+from+')':'')+' over ssh.'],
-    web:['Something the web interface of Unraid did, mostly because one of its pages was open.'],terminal:['Commands that were typed in a terminal.'],system:['The system itself: it looked after a file system, or saved data that a program had left in memory. That program was not seen.'],unknown:[x.noio?'The disk started although nothing was read or written. What started it could not be seen.':'It could not be seen which program this was.']}[t]||[]));
-  if(share) what.push((from?'A computer on your network ('+from+')':'A computer on your network')+' opened a folder or a file on this server.');
+  var what=[], todo=[], t=x.type, n=x.name||'', ev=x.every_s, hr=mainHour(x), apps=x.apps||{}, on=T.names(apps), share=t==='program'&&/^(smbd|nfsd)$/.test(n), mover=[x.cmd,x.by].concat(x.cmds||[]).some(function(c){return /(^|\s)\/usr\/local\/s?bin\/mover?(\s|$)/.test(c||'')})   // Unraid's own, not a script of that name
+    &&t!=='container';
+  var names=(progs||[]).concat(t==='ssh'||t==='cron'||t==='at'||t==='web'||t==='terminal'||t==='program'?n.split(', '):[],x.cmds?[]:[base(x.cmd)]);   // of a single wake-up, not what it did last
+  var cmds=(x.cmds||[x.cmd]).filter(Boolean), app=appOf(t,n,cmds), is=app&&doing(app,cmds,progs||[]);
+  what.push(...({vm:['Which program inside the virtual machine used the disk cannot be seen.'],
+    script:['A script is a list of commands, for example from User Scripts.'],cron:['The server starts it at set times.'],at:['It was set to run once at a certain time.'],ssh:['Another computer ran commands on this server over ssh.'],
+    web:['Something the web interface of Unraid did, mostly because one of its pages was open.'],system:['It looked after a file system, or saved data that a program had left in memory. That program was not seen.'],unknown:[x.noio?'The disk started although nothing was read or written. What started it could not be seen.':'It could not be seen which program this was.']}[t]||[]));
+  if(share) what.push('A computer on your network opened a folder or a file on this server.');
   if(app) what=(is.known.length?is.known.slice(0,3):is.unclear.slice(0,1)).map(function(i){return i.say}), what.length&&!x.cmds&&what.unshift('Last seen:');   // Top causes: one entry stands for many uses
   if(app&&!what.length) what.push('This is '+app.app+'. The record does not show what it was doing.');
   if(!app&&t!=='vm'&&t!=='system'&&!share) does(t==='plugin'||t==='script'?names.filter(function(p){return !own(RUNS,p)}):names).slice(0,5).forEach(function(s){what.push(s+'.')});   // that a script runs in a shell helps nobody
@@ -77,7 +85,7 @@ function html(x,progs){
 window.SpinupWords={explain:explain,html:html,does:does,every:every,mainHour:mainHour,clock:clock,
   appOf:appOf,
   plainHtml:function(x){
-    var cmds=[x.cmd,x.runs].filter(Boolean), a=appOf(x.type,String(x.who||'').replace(/^\w+ /,''),cmds), i=a&&doing(a,cmds,[]);
+    var cmds=[x.cmd,x.runs].filter(Boolean), a=appOf(x.type,String(x.who||'').replace(/^(Unnamed c|C)ontainer |^Program |^Plugin /,''),cmds), i=a&&doing(a,cmds,[]);
     if(i&&i.known.concat(i.unclear)[0]) return '<div class="stl-note">'+E(i.known.concat(i.unclear)[0].say)+'</div>';
     var d=does([base(x.runs),base(x.cmd)]); return d.length?'<div class="stl-note">'+E(d.join('. '))+'</div>':''}};
 })();

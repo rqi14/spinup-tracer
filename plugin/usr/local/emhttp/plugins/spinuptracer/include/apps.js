@@ -1,6 +1,6 @@
 /* Common apps: how to know them, what their commands mean, and which of their settings lets the disks sleep.
  * Checked on 2026-12-31 against the source or the documentation of each app (links below). Used by words.js.
- *   app, ctr = name of the container or image, prog = command line or program name of the app itself
+ *   app, ctr = name of the container or image, prog = program of the app itself, without its arguments
  *   is = what it was doing, when a command matches "when"; the first one counts. todo = the setting that changes just this; most have none
  *   play = somebody was using it; unclear = the record cannot tell, and "say" says so */
 window.SpinupApps=[
@@ -10,11 +10,12 @@ window.SpinupApps=[
  // https://forums.plex.tv/t/errors-detecting-credits/935640
  {app:"Plex",ctr:"(^|[^a-z0-9])(plex([-_. ]?(media[-_. ]?server|server|pass|ms|docker|[0-9]))*|pms([-_. ]?docker)?)$",prog:"Plex Media Serv|Plex Media Scan|Plex Transcoder|Plex Tuner Serv|^PMS ",
   is:[
-   {when:"Plex Media Scanner.* --server-action \\S*(credits|voiceActivity|addetect|intro)|PlexCreditsDetection",say:"Plex was examining a video to find its intro, credits, ads or speech. This runs in the background, not because somebody was watching.",todo:"Settings > Server > Library: set \"Generate intro video markers\", \"Generate credits video markers\" and \"Generate ad video markers\" to \"never\" or \"as a scheduled task\". With \"never\" you lose the skip buttons for new videos."},
+   {when:"Plex Media Scanner.* --server-action \\S*(credits|addetect|intro)|PlexCreditsDetection",say:"Plex was examining a video to find its intro, credits or ads. This runs in the background, not because somebody was watching.",todo:"Settings > Server > Library: set \"Generate intro video markers\", \"Generate credits video markers\" and \"Generate ad video markers\" to \"never\" or \"as a scheduled task\". With \"never\" you lose the skip buttons for new videos."},
+   {when:"Plex Media Scanner.* --server-action \\S*voiceActivity",say:"Plex was examining a video for speech, to match the subtitles to it. This runs in the background, not because somebody was watching.",todo:"Settings > Server > Library: \"Generate voice activity data\"."},
    {when:"Plex Media Scanner.* --analyze-deeply(\\s|$)",say:"Plex was reading a whole file to measure its bitrate, a nightly maintenance job.",todo:"Settings > Server > Scheduled Tasks: turn off \"Perform extensive media analysis during maintenance\". Plex then judges less exactly how much bandwidth a video needs."},
    {when:"Plex Media Scanner.* (--generate|-g|--index|-b|--chapter-thumbs-only)(\\s|$)",say:"Plex was making preview pictures from your videos. This runs in the background, not because somebody was watching.",todo:"Settings > Server > Library: set \"Generate video preview thumbnails\" and \"Generate chapter thumbnails\" to \"never\". New videos then have no pictures when you jump forward or choose a chapter."},
    {when:"Plex Media Scanner.* (--analyze|-a)(\\s|$)",say:"Plex was examining a media file (length, codec, pictures). This is background work, not someone watching."},
-   {when:"Plex Media Scanner.* (--scan|-s|--refresh|-r)(\\s|$)",say:"Plex was looking through your library folders for new or changed files.",todo:"Settings > Server > Library: turn off \"Scan my library periodically\" or choose a longer \"Library scan interval\"; night jobs run at the \"Schedule Time\" under Settings > Server > Scheduled Tasks (default 3am to 6am). With fewer scans, new files appear in Plex later."},
+   {when:"Plex Media Scanner.* (--scan|-s|--refresh|-r)(\\s|$)",say:"Plex was looking through your library folders for new or changed files.",todo:"Which setting started it is not recorded. Settings > Server > Library: \"Scan my library periodically\" (or a longer \"Library scan interval\") and \"Scan my library automatically\". For scans at night: Settings > Server > Scheduled Tasks, \"Update all libraries during maintenance\". With fewer scans, new files appear in Plex later."},
    {when:"Plex Media Scan",say:"Plex was scanning or analysing your library in the background. This program is not used to play anything."},
    {when:"Plex Transcoder.* (-segment_list|-manifest_name|-f ssegment|-f dash)(\\s|$)",say:"Plex was converting a video or song while someone was playing it.",play:1},
    {when:"Plex Transcoder",say:"Plex was converting a file: usually for someone watching, but Plex uses the same program for some background analysis. The record does not show which.",unclear:1},
@@ -26,9 +27,9 @@ window.SpinupApps=[
  // https://github.com/jellyfin/jellyfin/blob/v12.4/MediaBrowser.MediaEncoding/Subtitles/SubtitleEncoder.cs
  {app:"Jellyfin",ctr:"(^|[^a-z0-9])(jellyfin)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"(^|/)jellyfin(-ffmpeg/ff(mpeg|probe))?(\\s|$)",
   is:[
-   {when:"(^|/)ffmpeg -loglevel error ",say:"Jellyfin was making the small preview pictures you see when you move along the time bar (trickplay). This runs in the background, not because somebody was watching.",todo:"Dashboard > Libraries > Manage library: turn off \"Enable trickplay image extraction\"; the task \"Generate Trickplay Images\" (daily at 3:00 by default) then skips that library. You lose the preview pictures for new videos."},
-   {when:"-threads \\d+ -v quiet -vframes 1",say:"Jellyfin was taking a still picture out of a video, for a chapter or as its cover. This runs in the background, not because somebody was watching.",todo:"Dashboard > Libraries > Manage library: turn off \"Enable chapter image extraction\"; the task \"Extract Chapter Images\" (daily at 2:00 by default) then skips that library. You lose the chapter pictures for new videos."},
-   {when:"(^|/)ffmpeg -hide_banner (-threads \\d+ )?-loglevel ",say:"The Intro Skipper add-on of Jellyfin was examining a video to find its intro and credits. This runs in the background, not because somebody was watching.",todo:"Dashboard > Scheduled Tasks > \"Detect and Analyze Media Segments\": change its time (default midnight) or delete its schedule. Without it, new episodes get no skip button."},
+   {when:"(^|/)ffmpeg -loglevel error ",say:"Jellyfin was making the small preview pictures you see when you move along the time bar (trickplay). This runs in the background, not because somebody was watching.",todo:"Dashboard > Libraries > Manage library: turn off \"Enable trickplay image extraction\". You lose the preview pictures: Jellyfin makes no new ones, and the task \"Generate Trickplay Images\" (daily at 3:00 by default) also deletes the existing ones, unless they are saved next to the videos."},
+   {when:"-threads \\d+ -v quiet -vframes 1",say:"Jellyfin was taking a still picture out of a video, for a chapter or as its cover. This runs in the background, not because somebody was watching."},
+   {when:"(^|/)ffmpeg -hide_banner (-threads \\d+ )?-loglevel ",say:"The Intro Skipper add-on of Jellyfin was examining a video to find its intro and credits. This runs in the background, not because somebody was watching.",todo:"Dashboard > Scheduled Tasks > \"Detect and Analyze Media Segments\": change its time (default midnight). By default the add-on also examines new videos when they are added; this does not change that."},
    {when:"-af ebur128|(^|/)ffmpeg -hide_banner (-f concat -safe 0 )?-i ",say:"Jellyfin was measuring how loud your music is. This runs in the background, not because somebody was listening.",todo:"Dashboard > Libraries > Manage library: turn off \"Enable LUFS scan\" for the music library; the task \"Audio Normalization\" (every 24 hours by default) then skips it. New songs are no longer played at an even volume."},
    {when:"(^|/)ffmpeg (-nostdin -y -i |-dump_attachment)",say:"Jellyfin was pulling subtitles or fonts out of a video. This often happens when someone starts it, but an add-on can do it too.",unclear:1},
    {when:"ffprobe -fflags \\+genpts -v error -skip_frame nokey",say:"Jellyfin was indexing a video so that it can be cut into pieces for playing. Either someone started it or the task \"Keyframe Extractor\" ran.",unclear:1},
@@ -105,9 +106,9 @@ window.SpinupApps=[
  // https://github.com/nextcloud/previewgenerator/blob/master/README.md
  {app:"Nextcloud",ctr:"(^|[^a-z0-9])(nextcloud)([-_. ]?(app|server|web|docker|main|vpn|[0-9]|aio|fpm|apache|cron))*$",prog:"/nextcloud/(cron\\.php|occ)",
   is:[
-   {when:"occ preview:",say:"Nextcloud was making preview pictures of your files, started by a schedule."},
+   {when:"occ preview:",say:"Nextcloud was making preview pictures of your files, started by a schedule or by hand."},
    {when:"occ files:scan",say:"Nextcloud was looking through its folders for changed files, started by a schedule or by hand."},
-   {when:"cron\\.php",say:"Nextcloud was doing its regular background work, normally every 5 minutes.",todo:"Do not turn the background job off. This means editing a text file: set \"maintenance_window_start\" in config/config.php to an hour (in UTC) when the disks are awake: heavy daily jobs then only run in the 4 hours after it, so clean-ups may happen later."},
+   {when:"cron\\.php",say:"Nextcloud was doing its regular background work, normally every 5 minutes."},
    {when:"(^|/)(apache2|httpd|php-fpm|php)(\\s|$|:)",say:"Someone was using Nextcloud, or a phone or computer was syncing with it. The record does not show which.",unclear:1},
   ]},
  // https://github.com/qbittorrent/qBittorrent/blob/release-5.3.2/src/webui/www/private/views/preferences.html
@@ -130,13 +131,13 @@ window.SpinupApps=[
  // https://github.com/sabnzbd/sabnzbd/blob/5.2.1/sabnzbd/constants.py
  {app:"SABnzbd",ctr:"(^|[^a-z0-9])(sabnzbd|sab)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"SABnzbd(\\.py)?",
   is:[
-   {when:"(^|/)(unrar|7zz?|par2)(\\s|$)",say:"SABnzbd was repairing or unpacking a finished download.",todo:"Config > Folders: put \"Temporary Download Folder\" on an SSD, and if \"Watched Folder\" is on a hard disk, raise \"Watched Folder Scan Speed\" (default: every 5 seconds). Files you drop into the watched folder then start later."},
+   {when:"(^|/)(unrar|7zz?|par2)(\\s|$)",say:"SABnzbd was repairing or unpacking a finished download.",todo:"Config > Folders: put \"Temporary Download Folder\" on an SSD. The finished files are still written to their own folder."},
    {when:"SABnzbd",say:"SABnzbd was downloading, or moving a finished download to its folder.",unclear:1},
   ]},
  // https://github.com/nzbgetcom/nzbget/blob/v26.3/nzbget.conf
  {app:"NZBGet",ctr:"(^|[^a-z0-9])(nzbget)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"(^|/)nzbget(\\s|$)",
   is:[
-   {when:"(^|/)(unrar|7zz?)(\\s|$)",say:"NZBGet was unpacking a finished download.",todo:"Settings > Paths: put \"InterDir\" on an SSD, and if \"NzbDir\" is on a hard disk, raise \"NzbDirInterval\" under Settings > Incoming NZBs (default: 5 seconds, 0 turns the check off). Files you drop into that folder then start later."},
+   {when:"(^|/)(unrar|7zz?)(\\s|$)",say:"NZBGet was unpacking a finished download.",todo:"Settings > Paths: put \"InterDir\" on an SSD. The finished files are still written to their own folder."},
    {when:"(^|/)nzbget(\\s|$)",say:"NZBGet was downloading, repairing or moving a download, or looking for new jobs in its incoming folder.",unclear:1},
   ]},
  // https://docs.syncthing.net/users/syncing.html
@@ -171,7 +172,7 @@ window.SpinupApps=[
  // https://github.com/blakeblackshear/frigate/blob/v0.18.4/frigate/record/maintainer.py
  {app:"Frigate",ctr:"(^|[^a-z0-9])(frigate)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"(^|/)frigate[.:]|python3? .*-m frigate",
   is:[
-   {when:"frigate\\.record|(^|/)ffmpeg -hide_banner -y -i ",say:"Frigate was saving camera recordings. It does this all the time while recording is on.",todo:"Settings > Global configuration > Recording: set \"Continuous retention > Retention days\" to 0 so that only motion or alerts are kept, or put the recordings on a disk that may always run. Video without any event is then not kept."},
+   {when:"frigate\\.record|(^|/)ffmpeg -hide_banner -y -i ",say:"Frigate was saving camera recordings."},
    {when:"(^|/)ffmpeg(\\s|$)",say:"Frigate was receiving a camera picture or making a clip. The record does not show which.",unclear:1},
    {when:"frigate",say:"Frigate was saving, deleting or showing camera recordings. The record does not show which.",unclear:1},
   ]},
@@ -223,7 +224,7 @@ window.SpinupApps=[
  {app:"Scrutiny",ctr:"(^|[^a-z0-9])(scrutiny)([-_. ]?(app|server|web|docker|main|vpn|[0-9]|omnibus|collector))*$",prog:"(^|/)scrutiny(-collector-metrics)?(\\s|$)|^scrutiny-collec",
   is:[
    {when:"(^|/)smartctl(\\s|$)|scrutiny-collec",say:"Scrutiny was asking your disks about their health, normally once a day at midnight. It does not read your files.",todo:"In the container settings, set COLLECTOR_CRON_SCHEDULE to an hour when the disks are awake anyway (default \"0 0 * * *\", midnight). You lose no function; keep its appdata folder on an SSD pool."},
-   {when:"(^|/)(influxd|scrutiny)(\\s|$)",say:"Scrutiny was saving its own data. It does not read your files.",todo:"In the container settings, set COLLECTOR_CRON_SCHEDULE to an hour when the disks are awake anyway (default \"0 0 * * *\", midnight). You lose no function; keep its appdata folder on an SSD pool."},
+   {when:"(^|/)(influxd|scrutiny)(\\s|$)",say:"Scrutiny was saving its own data. It does not read your files.",todo:"Keep its appdata folder on an SSD pool. You lose no function."},
   ]},
  // https://www.home-assistant.io/integrations/recorder/
  {app:"Home Assistant",ctr:"(^|[^a-z0-9])(home[-_. ]?assistant(-core|-container)?|hass)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"(^|\\s)-m homeassistant(\\s|$)|(^|/)hass(\\s|$)",

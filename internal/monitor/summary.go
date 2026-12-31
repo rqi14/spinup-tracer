@@ -46,10 +46,16 @@ func summarize(at *Attribution, parity bool) string {
 // others counts the programs besides the one that woke the disk that used it before the record was closed. The
 // kernel's own threads do not count: they only write out what programs wrote, and say nothing about the cause.
 func others(at *Attribution) int {
-	seen := map[[2]string]bool{{normName(at.Trigger.Proc.Comm), at.Trigger.Proc.Container}: true}
+	id := func(comm, container string) [2]string {
+		if strings.HasPrefix(container, "vm:") { // the threads of a VM have names of their own
+			comm = ""
+		}
+		return [2]string{normName(comm), container}
+	}
+	seen := map[[2]string]bool{id(at.Trigger.Proc.Comm, at.Trigger.Proc.Container): true}
 	for i, c := range at.Clients {
 		if i > 0 && !c.Kernel { // the first is the one that woke it
-			seen[[2]string{normName(c.Proc), c.Container}] = true
+			seen[id(c.Proc, c.Container)] = true
 		}
 	}
 	return len(seen) - 1

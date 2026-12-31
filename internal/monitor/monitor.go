@@ -1153,11 +1153,20 @@ func (m *Monitor) load() {
 	}
 	for n, by := range s.Uses {
 		if by != nil {
+			moveVMs(by)
 			mergeBasics(by)
 			m.uses.spans[n] = by
 		}
 	}
 	if s.About != nil {
+		for k, b := range s.About {
+			if name, ok := strings.CutPrefix(k, "vm:"); ok && vmKey(name) != name {
+				delete(s.About, k)
+				if to := "vm:" + vmKey(name); s.About[to] == nil {
+					s.About[to] = b
+				}
+			}
+		}
 		m.uses.about = s.About
 		if s.MaskV < attrib.MaskVersion {
 			for _, b := range s.About {

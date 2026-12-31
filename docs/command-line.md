@@ -101,10 +101,11 @@ The answer is JSON. Where `format` is listed, `format=text` gives short lines of
 | `GET /api/notes` | | Notes and pauses. |
 | `GET /api/summary`, `/api/widget` | `hours` 1..720 (24) | Experimental, for [other dashboards](dashboards.md). |
 | `GET /api/metrics` | | Experimental, for [Prometheus](dashboards.md#prometheus-and-grafana). |
-| `POST /api/pause`, `/api/resume`, `/api/note` | `minutes` 1..720; `text` 1..200 characters | Pause, resume, or mark the next minutes as expected. |
+| `POST /api/pause`, `/api/resume`, `/api/note` | `minutes` 1..720 (60, for a note 10); `text` 1..200 characters, for a note | Pause, resume, or mark the next minutes as expected. |
 
 **`/api/culprits`**: one entry per container, VM, plugin, script or program (`type`, `name`, `who`, and `programs` where `who` does not name them).
 
+- `kind` (see above), `cmd` (the command seen last), `runs` (what a script ran), `by` (what started it), `apps` (disk and share, if it uses files of containers or VMs there)
 - `awake_h`: hours it held disks awake, all disks added up; `awake_per_disk`
 - `alone_h`: of these, hours in which nothing else did
 - `estimated`: part of it is from before the recording, so `awake_h` is a minimum and `alone_h` means nothing
@@ -117,7 +118,6 @@ Times covered by a note or a pause are left out unless `expected=1`.
 **`/api/advice`**
 
 - `advice`: up to ten suggestions, the most useful first: `id`, `kind` (`files`, `never`, `idle`, `together`, `wait`, `delay`), `text`, `how`, `lose` (the downside), `hours` (more sleep in the period, all disks added up; below 0 for less), `saves_per_week` (wake-ups; below 0 for more), `days`
-- `early`: first findings, while there are too few records for a suggestion
 - `note`: why there are none, or not more yet; `recorded_days` and `needed_days` for those about jobs
 - `fixed`: jobs that woke disks (`at`, `who`, `woke` per disk, `days`, `last`; with `schedule` and `cron` if the server started them)
 
@@ -133,6 +133,6 @@ It is worked out at most every 10 minutes.
 
 **`/api/holders`**
 
-- `users`: `who`, `type`, `cmd` (the command), `runs` (what a script ran), `by` (what started it), `file` (used last), `spans` (first and last access of each period of use)
+- `users`: `who`, `programs` (where `who` does not name them), `type`, `cmd` (the command), `runs` (what a script ran), `by` (what started it), `remotes` (computers it came from), `file` (used last), `spans` (first and last access of each period of use)
 - `hold`: seconds an access keeps the disk awake; before `hold_since` it was `hold_was`
 - `from`: nothing is known before; `never`: the disk is set to never spin down

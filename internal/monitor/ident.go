@@ -1,6 +1,9 @@
 package monitor
 
-import "strings"
+import (
+	"strings"
+	"sync"
+)
 
 // Who used a disk is named here and nowhere else, so that the timeline, the cards, Top causes, the wake-ups and the
 // command line all say the same. A cause has a key (see group), and some come from other machines.
@@ -154,16 +157,15 @@ func groupLabel(key string) string {
 		return "Cause unknown"
 	case "system":
 		return "The system itself"
-	case "container", "image": // image: docker gave the container a random name, another one each time
+	case "container":
 		return "Container " + name
+	case "image": // docker gave the container a random name, another one each time
+		return "Unnamed container " + name
 	case "vm":
-		return "VM " + name
+		return "VM " + vmTitle(name)
 	case "plugin":
 		return "Plugin " + name
 	case "script":
-		if name == "mover" {
-			return moverTitle
-		}
 		return "Script " + name
 	case "ssh":
 		return "SSH commands"
@@ -182,15 +184,13 @@ func groupLabel(key string) string {
 		return "Network access"
 	case "shfs":
 		return "Unraid user shares"
-	case "mover", "move":
-		return moverTitle
+	case "(exited)":
+		return "Program that has ended"
 	case basicName:
 		return "Commands of an unknown script"
 	}
 	return "Program " + name
 }
-
-const moverTitle = "Unraid mover"
 
 // whoLabel is the title with the computer it came from, where that is what tells one from the other.
 func whoLabel(key string, from []string) string {
@@ -217,6 +217,35 @@ func addNames(l []string, names ...string) []string {
 	return l
 }
 
+// The name of a VM comes from the command line of qemu, or from its cgroup, where libvirt leaves out spaces and more. Its
+// other processes, and records of earlier versions, only have the latter. So the key is letters and digits only.
+var vmTitles sync.Map
+
+func vmKey(name string) string {
+	key := strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' {
+			return r
+		}
+		return -1
+	}, name)
+	if key == "" {
+		return name
+	}
+	if key != name {
+		if old, ok := vmTitles.Load(key); !ok || len(name) >= len(old.(string)) {
+			vmTitles.Store(key, name)
+		}
+	}
+	return key
+}
+
+func vmTitle(key string) string {
+	if t, ok := vmTitles.Load(key); ok {
+		return t.(string)
+	}
+	return key
+}
+
 // programsOf lists the programs that are part of the key but not of the title.
 func programsOf(key string) []string {
 	typ, name, _ := strings.Cut(key, ":")
@@ -227,7 +256,7 @@ func programsOf(key string) []string {
 		}
 	case "program":
 		switch name {
-		case "smbd", "nfsd", "shfs", "move":
+		case "smbd", "nfsd", "shfs":
 			return []string{name}
 		}
 	}

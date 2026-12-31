@@ -35,7 +35,7 @@ foreach (['/api/state', '/api/wakes?limit=' . ($st_m[2] === 'short' ? 16 : 500),
 .dw-cards{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}
 .dw-card{border:1px solid rgba(128,128,128,.45);border-radius:6px;padding:8px 14px;min-width:150px}
 .dw-mut{opacity:.8}
-.dw-simple .dw-adv,.dw-down .dw-up,.dw-down details.dw-sec:not(#dw-sec-settings){display:none!important}
+.dw-simple :is(.dw-adv,#dw-sec-pool,#dw-nav-pool),.dw-down .dw-up,.dw-down details.dw-sec:not(#dw-sec-settings){display:none!important}
 #dw-top{display:flex;flex-wrap:wrap;gap:10px 30px;align-items:center;justify-content:space-between;margin:14px 10px 0}
 #dw-top nav{display:flex;flex-wrap:wrap;gap:4px 18px}
 #dw-top nav a{padding:4px 0}
@@ -49,7 +49,8 @@ foreach (['/api/state', '/api/wakes?limit=' . ($st_m[2] === 'short' ? 16 : 500),
 .dw-len{display:inline-block;height:8px;margin-left:8px;border-radius:0 2px 2px 0;background:var(--dw-awake);vertical-align:baseline}
 .dw-hrs{display:inline-grid;grid-template-columns:repeat(24,4px);gap:1px;height:18px;align-items:end;border-bottom:1px solid rgba(128,128,128,.6);vertical-align:middle;margin-right:8px}
 .dw-hrs i{background:var(--dw-awake)}
-:root{--dw-awake:color-mix(in srgb,var(--orange-300,#e68a00) 85%,var(--text-color,#888))}
+:root{--dw-awake:var(--orange-300,#e68a00)}
+@supports (color:color-mix(in srgb,red,red)){:root{--dw-awake:color-mix(in srgb,var(--orange-300,#e68a00) 85%,var(--text-color,#888))}}
 /* One square per hour, a row per day. */
 #dw-heat{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,42rem),1fr));gap:18px 60px;margin:0 10px}
 #dw-heat table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:1.2rem;line-height:15px}
@@ -59,7 +60,8 @@ foreach (['/api/state', '/api/wakes?limit=' . ($st_m[2] === 'short' ? 16 : 500),
 #dw-heat thead th:first-child{font-weight:bold;overflow:hidden;text-overflow:ellipsis}
 .dw-hours{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:1px}
 .dw-hours i{height:15px;border-radius:1px;background:rgba(128,128,128,.13)}
-.dw-hours i.a{background:color-mix(in srgb,var(--dw-awake) calc(var(--v)*1%),rgba(128,128,128,.13))}
+.dw-hours i.a{background:var(--dw-awake);opacity:calc(var(--v)/100)}   /* browsers before 2023 */
+@supports (color:color-mix(in srgb,red,red)){.dw-hours i.a{opacity:1;background:color-mix(in srgb,var(--dw-awake) calc(var(--v)*1%),rgba(128,128,128,.13))}}
 .dw-hours i.u{background:repeating-linear-gradient(45deg,rgba(128,128,128,.4) 0 1px,transparent 1px 5px)}
 .dw-hours i.f{background:none}
 .dw-hours span{grid-column:span 6;opacity:.8;font-size:1.1rem}
@@ -233,7 +235,7 @@ Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoin
 <p class="dw-mut" id="dw-causes-note"></p>
 <p><input type="button" value="Ask an AI what to change" id="dw-ai-open" aria-expanded="false" aria-controls="dw-ai" onclick="dwAi(this)">
 </p>
-<p class="dw-mut">Copies a text for any AI chat. Nothing is sent from here.</p>
+<p class="dw-mut">Shows a text to paste into any AI chat. Nothing is sent from here.</p>
 <div id="dw-ai" style="margin:0 10px" hidden>
 <p><input type="button" value="Copy text" onclick="dwCopy(this,'dw-ai-text')">
 <span class="orange-text">Look through it first: it contains commands, file names, user names and addresses from your network. Known kinds of passwords are replaced by ***, others are not.</span></p>
@@ -245,10 +247,10 @@ Attribution through user shares needs Unraid 7.1 or later (kernel FUSE tracepoin
 
 <details class="dw-sec" id="dw-sec-advice" open><summary><h3>Suggestions <span class="dw-mut">experimental; from the last 14 days</span></h3></summary>
 <div id="dw-advice"></div>
-<div id="dw-fixed"></div>
+<div id="dw-fixed" class="dw-adv"></div>
 </details>
 
-<details class="dw-sec" id="dw-sec-sleep" open><summary><h3>When disks are awake <span class="dw-mut">last 7 days, one square per hour; the stronger, the more of that hour</span></h3></summary>
+<details class="dw-sec" id="dw-sec-sleep" open><summary><h3>When disks are awake <span class="dw-mut">last 7 days, one square per hour; more colour = awake longer</span></h3></summary>
 <div id="dw-heat"></div>
 <p id="dw-heat-rest" class="dw-mut"></p>
 <p><button type="button" class="dw-more dw-link" id="dw-heat-all" hidden></button></p>
@@ -383,7 +385,7 @@ var T=SpinupTimeline, W=SpinupWords, E=T.esc, call=T.call, root=document.documen
 // Times are shown in the server's time zone, like the rest of the Unraid UI, not the browser's.
 var ST_TZ=<?=json_encode($var['timeZone'] ?? date_default_timezone_get())?>;
 function F(t){return T.fmt(t,ST_TZ)}
-function tag(s){return s?'<span class="dw-tag">'+E(s)+'</span>':''}
+function tag(s){s={R:'read',W:'wrote',RW:'read and wrote'}[s]||s; return s?'<span class="dw-tag">'+E(s)+'</span>':''}
 function ctrTag(c){return tag(String(c||'').replace(/^image:/,'unnamed container of ').replace(/^vm:/,'VM '))}
 var KIND={
   'user-share':'The program went through a user share (/mnt/user/...).',
@@ -399,6 +401,14 @@ function kindTag(k){return k?'<span class="dw-tag dw-adv"'+(KIND[k]?' style="cur
 function picking(id){var g=getSelection(); return !g.isCollapsed&&document.getElementById(id).contains(g.anchorNode)}
 // A click anywhere in a row, or in what it opened, works its arrow. Dragging over text to select it does not, nor
 // does the click that only clears a selection. No waiting for a possible double click: that would delay every click.
+// Draws a list again and leaves the keyboard where it was.
+function redraw(id,html){
+  var box=document.getElementById(id), a=document.activeElement, at='';
+  if(box.contains(a)) ['data-wake','data-cause','data-noprog','data-proc'].forEach(function(n){if(a.hasAttribute(n)) at='['+n+'='+JSON.stringify(a.getAttribute(n))+']'});
+  if(!at&&box.contains(a)&&a.tagName==='SUMMARY') at='[data-tech='+JSON.stringify(a.parentNode.getAttribute('data-tech'))+']>summary';
+  box.innerHTML=html;
+  var b=at&&box.querySelector(at); if(b) b.focus({preventScroll:true});
+}
 function rowClicks(id,attr,act){
   var box=document.getElementById(id), had=false;
   function go(b,keys){
@@ -433,7 +443,7 @@ document.getElementById('dw-mode').addEventListener('click',function(ev){
   var b=ev.target.closest('button'); if(!b) return;
   adv=b.getAttribute('data-mode')==='advanced'; root.classList.toggle('dw-simple',!adv); techs={};
   try{localStorage.setItem('spinuptracer.mode',adv?'advanced':'simple')}catch(e){}
-  mode(); wShow(); uiSave(); renderCauses(); load();
+  mode(); wShow(); uiSave(); renderCauses(); load(); ioRestart();
 });
 document.querySelector('#dw-top nav').addEventListener('click',function(ev){   // a folded section opens
   var a=ev.target.closest('a'), x=a&&document.querySelector(a.getAttribute('href')); if(!x) return;
@@ -533,7 +543,7 @@ function clientHtml(c,wid){
 function causeOfWake(x){
   var a=x.attribution||{}, k=(lastWakes.causes||{})[x.id]||'', i=k.indexOf(':'), cl=(a.clients||[]).concat(a.dirtiers||[]);
   var c=(lastCauses.culprits||[]).find(function(c){return causeKey(c)===k})||{type:k.slice(0,i),name:k.slice(i+1),remotes:cl.map(function(c){return c.remote}).filter(Boolean).slice(0,1),cmd:(cl[0]||{}).cmd};
-  var ctr=c.type==='container'?c.name:'';   // of this wake-up, not what the program did last
+  var ctr=c.type==='container'?c.name:c.type==='image'?'image:'+c.name:'';   // of this wake-up, not what the program did last
   return Object.assign({},c,{noio:!cl.length,cmds:cl.filter(function(p){return !p.kernel&&(p.container||'')===ctr}).map(function(p){return p.cmd})});
 }
 function programs(a){return (a.clients||[]).concat(a.dirtiers||[]).filter(function(c){return !c.kernel}).map(function(c){return c.proc||''})}
@@ -542,8 +552,9 @@ function who(x){
   if(x.paused) return mut(E(x.shown.summary));
   var a=x.attribution||{}, cl=a.clients||[], h='';
   // New records carry a one-sentence root cause; plain words follow, the per-process details are folded.
-  var nm=x.shown.who, plain=x.pending?'':W.html(causeOfWake(x),programs(a)), short=!adv&&nm&&plain;   // the technical sentence is then among the details
+  var nm=x.shown.who||(noCause(x)?'Cause unknown':''), plain=x.pending?'':W.html(causeOfWake(x),programs(a)), short=!adv&&nm&&plain;   // the technical sentence is then among the details
   var head=a.summary?(nm?'<b>'+E(nm)+'</b>'+(adv?progs(x.shown):'')+(short?'':'<br>'+E(a.summary)):'<b>'+E(a.summary)+'</b>')+(plain||'<br>'):'', said=short?E(a.summary)+'<br>':'';
+  if(/^parity/.test(x.disk)&&(x.shown.files||[]).some(function(f){return f.text.indexOf('/mnt/')===0})) head+='<div class="dw-plain">Writing to any array disk also writes to parity.</div>';
   if(cl.length){
     var list=function(l){return l.slice(0,3).map(function(c){return clientHtml(c,wid)}).join('<br>')+(l.length>3?'<br>'+mut('+'+(l.length-3)+' more'):'')};
     var first=cl[0], dirt=a.dirtiers||[];
@@ -580,7 +591,8 @@ document.getElementById('dw-w-view').addEventListener('click',function(ev){
 });
 function arrowOf(open){return '<span class="dw-arrow'+(open?' dw-down':'')+'"><i></i></span>'}
 function progs(x){return (x.programs||[]).length?' '+mut(E(x.programs.join(', '))):''}   // what ran, after the title
-function brief(x){return x.shown.who?E(x.shown.who)+(adv?progs(x.shown):''):x.attribution&&!x.paused?E(x.shown.summary):mut(E(x.shown.summary))}
+function noCause(x){return !x.shown.who&&x.attribution&&!x.paused&&!x.pending}
+function brief(x){return noCause(x)?mut('Cause unknown'):x.shown.who?E(x.shown.who)+(adv?progs(x.shown):''):x.attribution&&!x.paused?E(x.shown.summary):mut(E(x.shown.summary))}
 function wakeRow(x){
   var a=x.attribution||{}, b=a.block_kb, open=allRows()||expanded[x.id]===true, f=open?[]:x.shown.files||[], more=f.length-1, name=more<0?'':f[0].text, none=x.legacy||x.paused||x.pending?'':mut('not recorded');
   var rw=x.reads==null||!x.had_io&&!x.reads&&!x.writes?'-':E(x.reads)+' / '+E(x.writes);
@@ -627,14 +639,13 @@ function procHtml(name,ctr,cmd,parents){
 function hours(h){return h>=10?Math.round(h)+' h':h>=1?h.toFixed(1)+' h':Math.round(h*60)+' min'}
 function causeDetail(x){
   var w=x.count&&wakeCache[x.example.id+' '+x.last], a=w&&w.attribution||{}, one=x.uses===1, k=causeKey(x);
-  var out=W.html(Object.assign({noio:w&&!w.error&&!(a.clients||[]).length&&!(a.dirtiers||[]).length},x),programs(a));
+  var alone=x.type!=='system'&&!x.estimated, out=W.html(Object.assign({noio:w&&!w.error&&!(a.clients||[]).length&&!(a.dirtiers||[]).length},x),programs(a));
   var many=T.names(x.awake_per_disk).length>1;
-  var note='It used the disks in '+(one?'one period':T.count(+(x.uses||x.count),'separate period'))+'. After each use a disk stays awake for a while (its spin-down delay), so this is '+(x.estimated?'at least ':'')+hours(x.awake_h)+' awake'+(many?', all its disks added up':'')+', not '+hours(x.awake_h)+' of reading and writing.';
+  var note=(alone?'Without it, the disks could have slept up to '+hours(x.alone_h)+' more. ':'')+'The '+hours(x.awake_h)+' include the time a disk stays awake after each use'+(many?', and all its disks are added up':'')+'.'+(adv?' It used the disks in '+(one?'one period':T.count(+(x.uses||x.count),'separate period'))+'.':'');
   if(x.type==='system') note='Only the time in which no program had used the disk is counted here.';
-  else if(!x.estimated) note+=' Without it, the disks could have slept up to '+hours(x.alone_h)+' more.';
   out+='<div>'+note+(x.count?'':' It did not wake a disk in this period, it only kept them from sleeping.')+'</div>';
   if(x.name==='basic commands') out+='<div>These are rm, mkdir, mv, cp and the like, from a script or session whose name is not known.</div>';
-  if(w&&!w.error) out+='<div>Latest wake-up: '+F(w.t)+', '+E(w.disk)+'.'+(adv?' '+E(w.shown.summary):'')+'</div>'; else if(x.count) out+='<div>'+(w?'<span class="red-text">'+E(w.error)+'</span>':mut('loading...'))+'</div>';
+  if(w&&!w.error) out+=!adv?'':'<div>Latest wake-up: '+F(w.t)+', '+E(w.disk)+'. '+E(w.shown.summary)+'</div>'; else if(x.count) out+='<div>'+(w?'<span class="red-text">'+E(w.error)+'</span>':mut('loading...'))+'</div>';
   var h=T.about(x), parts=x.parts||[];
   if(parts.length>1) h+=mut('It woke disks in these ways:')+parts.slice(0,8).map(function(p){return '<br>'+E(p.count)+'&times; <span class="dw-path">'+E(p.who)+'</span>'+kindTag(p.kind)}).join('')
     +(parts.length>8?'<br>'+mut('+'+(parts.length-8)+' more'):'')+'<br>';
@@ -644,7 +655,7 @@ function causeDetail(x){
         :(a.execs||[]).slice(0,10).map(function(e){return procHtml(e.exe,e.container,'',e.parents)}).join('')||mut('No program was recorded for this wake-up.'))
       +(f.length?mut('files:')+f.slice(0,20).map(function(i){return '<br>'+fileHtml(i)}).join(''):'')+'</div>';
   }
-  return out+tech('c'+k,h)+'<button type="button" class="dw-more dw-link" style="margin-left:0" data-noprog="'+E(k)+'">Hide in the lists</button>';
+  return out+tech('c'+k,h)+'<button type="button" class="dw-more dw-link" style="margin-left:0" data-noprog="'+E(k)+'">Hide this cause</button>';
 }
 function loadCause(x){
   var id=x.example.id, k=id+' '+x.last, w=wakeCache[k]; if(!id||w&&!w.error&&!w.pending) return;   // numbers start again when the history was only in memory
@@ -654,7 +665,7 @@ function renderCauses(c){
   if(c&&c.days!==causeDays) return;   // asked for before another period was chosen
   if(c) lastCauses=c;
   if(c&&picking('dw-causes')) return;
-  document.getElementById('dw-causes').innerHTML=causesHtml(lastCauses);
+  redraw('dw-causes',causesHtml(lastCauses));
   if(c) (c.culprits||[]).forEach(function(x){if(openCauses[causeKey(x)]) loadCause(x)});
 }
 document.getElementById('dw-causes').addEventListener('click',function(ev){
@@ -673,7 +684,8 @@ function few(l,max){return l.slice(0,max).join(', ')+(l.length>max?mut(' +'+(l.l
 function causesHtml(c){
   var aw=c.awake_h||{}, since=c.recorded_from>Date.now()/1000-c.days*86400, period=c.days===1?'24 hours':E(c.days)+' days', byHours=function(o){return function(a,b){return (o[b]||0)-(o[a]||0)}};
   document.getElementById('dw-causes-note').innerHTML='Awake in the last '+period+': '+few(T.names(aw).sort(byHours(aw)).map(function(d){return E(d)+' '+hours(aw[d])}),6)
-    +'.'+(c.never?' '+E(c.never.join(', '))+(c.never.length>1?' are':' is')+' set to never spin down, so no program keeps '+(c.never.length>1?'them':'it')+' awake: not counted.':'')+(since?' Who used a disk while it was awake is recorded since '+F(c.recorded_from)+'; what is from before that is a minimum (&ge;): one spin-down delay per wake-up.':'');
+    +'.'+(c.never?' '+E(c.never.join(', '))+(c.never.length>1?' are':' is')+' set to never spin down, so no program keeps '+(c.never.length>1?'them':'it')+' awake: not counted.':'')+(since&&(c.culprits||[]).some(function(x){return x.estimated})?' &ge; means at least: full records begin '+F(c.recorded_from)+'.':'')
+    +((c.culprits||[]).some(function(x){return T.names(x.awake_per_disk||{}).length>1})?' Below, the disks of each cause are added up.':'');
   var gone=document.getElementById('dw-causes-hidden'); gone.hidden=!noProg.length;
   gone.innerHTML=mut('Hidden: '+E(noProg.map(function(x){return x.who}).join(', '))+'.')+' <button type="button" class="dw-more dw-link">Show again</button>';
   var list=(c.culprits||[]).filter(function(x){return !hiddenProg(causeKey(x))}).slice(0,10), most=Math.max.apply(null,[1e-9].concat(list.map(function(x){return x.awake_h})));
@@ -684,11 +696,11 @@ function causesHtml(c){
     var hrs=x.hours||[], top=Math.max.apply(null,[0].concat(hrs)), mh=W.mainHour(x);
     var when=top?'<span class="dw-hrs" aria-hidden="true">'+hrs.map(function(n){return '<i style="height:'+(n?Math.max(15,100*n/top):0)+'%"></i>'}).join('')+'</span>'+(mh>=0?'mostly '+W.clock(mh):x.count===1?'once, at '+W.clock(hrs.indexOf(1)):mut('different times')):mut('did not wake a disk');
     var tip=hrs.map(function(n,h){return n?W.clock(h)+' '+n+'\u00d7':''}).filter(Boolean).join(', ');
-    return '<tr><td class="dw-n">'+(x.estimated?'&ge; ':'')+hours(x.awake_h)+'<span class="dw-len" style="width:'+(6*x.awake_h/most).toFixed(2)+'em"></span><td class="dw-path"><button type="button" class="dw-more" data-cause="'+E(k)+'" aria-expanded="'+open+'" aria-label="Details of '+E(x.who)+'">'+arrowOf(open)+'</button>'+E(x.who)+(adv||same(x)?progs(x):'')+(x.every_s?' '+mut('(about every '+W.every(x.every_s)+')'):'')
+    return '<tr><td class="dw-n">'+(x.estimated?'&ge; ':'')+hours(x.awake_h)+'<span class="dw-len" style="width:'+(6*x.awake_h/most).toFixed(2)+'em"></span><td class="dw-path"><button type="button" class="dw-more" data-cause="'+E(k)+'" aria-expanded="'+open+'" aria-label="Details of '+E(x.who)+'">'+arrowOf(open)+'</button>'+E(x.who)+(adv||same(x)?progs(x):'')+(x.every_s?' '+mut('(used about every '+W.every(x.every_s)+')'):'')
       +'<td class="dw-n">'+E(x.count)+'<td>'+disks+'<td title="'+E(tip)+'">'+when+'<td>'+(x.count?F(x.last):'')+(open?'<tr class="dw-opened"><td><td colspan=5>'+causeDetail(x):'');
   }).join('');
   return '<tr><th title="How long disks were awake because of it, all disks added up. This includes the spin-down delay after each use; it is not the time spent reading and writing.">Kept awake<th>Who<th>Wake-ups<th title="Awake time per disk, the longest first">Disks<th title="At which hours of the day it woke disks, from 0 to 24">Wakes at<th>Last wake-up</tr>'
-    +(rows||'<tr><td colspan=6>'+mut(noProg.length?'Nothing else in this period.':'No program has used a disk since '+F(Math.max(c.recorded_from||0,Date.now()/1000-c.days*86400))+', so nothing kept them awake.'));
+    +(rows||'<tr><td colspan=6>'+mut(noProg.length?'Nothing else in this period.':'No program was seen using a disk since '+F(Math.max(c.recorded_from||0,Date.now()/1000-c.days*86400))+'.'));
 }
 // Suggestions: read once per visit, they change slowly. A hidden one stays hidden in this browser.
 var hidden=[]; try{hidden=JSON.parse(localStorage.getItem('spinuptracer.hidden'))||[]}catch(e){}
@@ -710,7 +722,7 @@ function renderAdvice(a){
     return '<tr><td>'+(f.schedule?'<span title="cron: '+E(f.cron)+'">'+E(f.schedule)+'</span>':'about '+E(f.at)+' '+mut('seen'))+'</td><td>'+E(f.who)+'</td><td>'+ds+'</td><td>'+E(f.days)+'</td><td>'+F(f.last)+'</td></tr>'}).join('');
   document.getElementById('dw-fixed').innerHTML=fixed
     ?'<p>Jobs that woke disks. '+mut('From the schedules of the server, or seen at the same time on 3 or more days. Disks that were awake already are not listed.')+'</p><table class="dw-t"><thead><tr><th>When</th><th>Who</th><th>Woke</th><th>Days</th><th>Last</th></tr></thead><tbody>'+fixed+'</tbody></table>'
-    :'<p>'+mut('No scheduled job has woken a disk.')+'</p>';
+    :'<p>'+mut('No scheduled job was seen waking a disk.')+'</p>';
   document.getElementById('dw-advice').innerHTML=l.map(function(x){
     return '<p>'+E(x.text)+'<br>'+mut(E(x.how))+'<br>'+mut('Downside: '+E(x.lose))+' <button type="button" class="dw-more dw-link" data-hide="'+E(x.id)+'">Hide</button></p>'}).join('')
     +(advice.note?'<p>'+mut(E(advice.note))+'</p>':'')
@@ -729,7 +741,7 @@ function jumpToWake(id,older,again){
   if(!row&&again) return;
   if(!row){   // further down or filtered out: show the list down to it
     call('/api/wakes',{limit:ALL}).then(function(w){
-      var i=(w.wakes||[]).findIndex(function(x){return x.id===id}); if(i<0){older();return}   // than the latest 500
+      var i=(w.wakes||[]).findIndex(function(x){return x.id===id}); if(i<0||hiddenProg((w.causes||{})[id])){older();return}   // than the latest 500, or not wanted in the list
       shown=Math.max(shown,i+1); disk=''; fDisks(); fText.value='';
       renderWakes(w); jumpToWake(id,older,true);
     },showErr);
@@ -808,8 +820,8 @@ function renderWakes(w){
   document.getElementById('dw-w-more').hidden=all.length<=max||max>=ALL;
   w={wakes:all.slice(0,max),causes:w.causes};
   var on={}; (w.wakes||[]).forEach(function(x){if(expanded[x.id]) on[x.id]=true}); expanded=on;   // forget rows that left the list
-  document.getElementById('dw-wakes').innerHTML='<tr><th>Time<th>Disk<th>Reads / writes<th>Who<th>File</tr>'
-    +((w.wakes||[]).map(wakeRow).join('')||'<tr><td colspan='+(adv?5:4)+'>'+mut(n||disk||had?'nothing matches the filter':'No disk has woken up since '+F(recordedFrom)+', when the recording began. After a wake-up, its cause is here within about 20 seconds.'));
+  redraw('dw-wakes','<tr><th>Time<th>Disk<th>Reads / writes<th>Who<th>File</tr>'
+    +((w.wakes||[]).map(wakeRow).join('')||'<tr><td colspan='+(adv?5:4)+'>'+mut(n||disk||had?'nothing matches the filter':'No disk has woken up since '+F(recordedFrom)+', when the recording began. After a wake-up, its cause is here within about 20 seconds.')));
 }
 rowClicks('dw-wakes','data-wake',function(id){
   if(expanded[id]) delete expanded[id]; else expanded[id]=true;
@@ -854,7 +866,7 @@ function render(s,w,t,c,tl){
   }).join('');
   d.getElementById('dw-asleep').innerHTML=rest.length?T.stateHtml('asleep')+' '+rest.map(function(n){return '<span style="white-space:nowrap" title="since '+F(s.disks[n].since)+'"><b>'+E(n)+'</b> '+mut('since '+E(T.when(s.disks[n].since,s.now,ST_TZ)))+'</span>'}).join(', '):'';
   var lag=s.trace_lag_s;
-  h+='<div class="dw-card"><b>Tracing</b><br><span class="'+(s.trace_ok?'stl-asleep':'red-text')+'">'+(s.trace_ok?'working':'not working')+'</span>'+(s.paused?' '+mut('(paused)'):'')+'<div class="dw-adv">'
+  if(adv||!s.trace_ok||s.paused||s.lost_events>0||s.isolation||s.api_error) h+='<div class="dw-card"><b>Tracing</b><br><span class="'+(s.trace_ok?'stl-asleep':'red-text')+'">'+(s.trace_ok?'working':'not working')+'</span>'+(s.paused?' '+mut('(paused)'):'')+'<div class="dw-adv">'
     +mut('lag '+E(lag==null?'?':Number(lag).toFixed(1))+' s, '+E(s.events_per_s==null?'?':Number(s.events_per_s).toFixed(1))+' events/s')+'<br>'
     +mut('CPU '+(s.cpu_pct==null?'?':Number(s.cpu_pct).toFixed(1)+'% (60 s)')+', memory '+(s.rss_kb>0?Math.round(s.rss_kb/1024)+' MB':'?'))+(s.lost_events>0?'':'<br>'+mut('0 events lost'))+'</div>'
     +(s.lost_events>0?'<span class="orange-text" title="The kernel buffer dropped events; attribution may be incomplete.">'+E(s.lost_events)+' events lost'+(s.lost_at?', last '+F(s.lost_at):'')+'</span>':'')
@@ -938,7 +950,8 @@ function load(){
 }
 // ---- SSD pool activity: the daemon measures it only while this keeps asking
 var ioTimer=null, ioPaused=false, poolSec=document.getElementById('dw-sec-pool');
-function uiKey(){return tlHours+'-'+view()+'-'+(poolSec.open?1:0)+'-'+causeDays}
+function poolOn(){return adv&&poolSec.open}   // the simple view leaves it out: not asked, not measured
+function uiKey(){return tlHours+'-'+view()+'-'+(poolOn()?1:0)+'-'+causeDays}
 function uiSave(){document.cookie='spinuptracer_ui='+uiKey()+';path=/;max-age=31536000;SameSite=Lax'}
 function ioRestart(){if(ioTimer){clearTimeout(ioTimer);ioTimer=null} ioTick()}
 window.dwPool=function(){
@@ -951,7 +964,7 @@ function rate(b){return b>=1e6?(b/1e6).toFixed(1)+' MB/s':b>=1e3?Math.round(b/1e
 var openProcs={}, lastPool=null;
 function procKey(x){return x.who+'|'+(x.cmd||'')}
 function renderPool(p){
-  if(ioPaused||!poolSec.open) return;   // an answer that was still on its way
+  if(ioPaused||!poolOn()) return;   // an answer that was still on its way
   var d=document, devs=p.devices||[], y=poolSec.getBoundingClientRect(), tall=poolSec.offsetHeight;
   poolSec.hidden=!devs.length; d.getElementById('dw-nav-pool').hidden=!devs.length;
   d.getElementById('dw-pool-state').textContent=p.ready?'':'(measuring...)';
@@ -971,11 +984,11 @@ function renderPool(p){
   if(y.top<0&&!(window.CSS&&CSS.supports&&CSS.supports('overflow-anchor','none'))) window.scrollBy(0,poolSec.offsetHeight-tall);
 }
 function renderProcs(){
-  document.getElementById('dw-pool-procs').innerHTML='<tr><th>Who<th>Read<th>Write</tr>'+((lastPool.procs||[]).map(function(x,n){
+  redraw('dw-pool-procs','<tr><th>Who<th>Read<th>Write</tr>'+((lastPool.procs||[]).map(function(x,n){
     var open=!!openProcs[procKey(x)], name=E(x.who);
     return '<tr><td>'+(x.cmd?'<button type="button" class="dw-more" data-proc="'+E(procKey(x))+'" aria-expanded="'+open+'" aria-label="Command of '+E(x.who)+'">'+arrowOf(open)+'</button><span title="'+E(x.cmd)+'">'+name+'</span>':'<span class="dw-arrow"></span>'+name)
       +(open?'<span class="dw-mut dw-path">'+E(x.cmd)+'</span>':'')+'<td>'+rate(x.read_bps)+'<td>'+rate(x.write_bps)}).join('')
-    ||'<tr><td colspan=3>'+mut('nothing above 1 KB/s'));
+    ||'<tr><td colspan=3>'+mut('nothing above 1 KB/s')));
 }
 rowClicks('dw-pool-procs','data-proc',function(k){
   if(openProcs[k]) delete openProcs[k]; else openProcs[k]=true;
@@ -983,7 +996,7 @@ rowClicks('dw-pool-procs','data-proc',function(k){
 });
 function ioTick(){
   ioTimer=null;
-  if(document.visibilityState!=='visible'||ioPaused||!poolSec.open) return;   // not asked, not measured
+  if(document.visibilityState!=='visible'||ioPaused||!poolOn()) return;   // not asked, not measured
   call('/api/pool-io').then(renderPool,function(){if(lastPool) renderPool({devices:lastPool.devices})}).then(function(){   // load() already reports a daemon that is down
     if(!ioTimer) ioTimer=setTimeout(ioTick,4000)});
 }
@@ -1000,7 +1013,7 @@ try{
   if(FIRST){render(FIRST[0],FIRST[1],FIRST[2],FIRST[3],FIRST[4]); if(FIRST[5]) renderPool(FIRST[5])}
   loadAdvice();
 }finally{document.documentElement.classList.remove('dw-wait')}
-if(FIRST&&uiKey()==='<?=$st_m[1] . '-' . $st_m[2] . '-' . $st_m[3] . '-' . $st_m[4]?>') timer=setTimeout(tick,15000); else{uiSave();tick()}
+if(FIRST&&!noProg.length&&uiKey()==='<?=$st_m[1] . '-' . $st_m[2] . '-' . $st_m[3] . '-' . $st_m[4]?>') timer=setTimeout(tick,15000); else{uiSave();tick()}
 ioTimer=setTimeout(ioTick,FIRST?2500:0);
 FIRST=null;
 })();

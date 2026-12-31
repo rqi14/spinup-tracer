@@ -43,7 +43,7 @@ A name always says first what it is, then which one. Advanced also shows the pro
 
 | You see | It means |
 |---|---|
-| **Container** … | One of the applications on Unraid's Docker tab. Change it in the settings of that application. |
+| **Container** … | One of the applications on Unraid's Docker tab. Change it in the settings of that application. **Unnamed container** … was started without a name; you see the image it was made from. |
 | **VM** … | A virtual machine. Which program inside it used the disk cannot be seen from outside. |
 | **Plugin** … | A plugin on Unraid's Plugins tab. |
 | **Script** … | A file with a list of commands, for example one of yours in User Scripts. |
@@ -52,7 +52,7 @@ A name always says first what it is, then which one. Advanced also shows the pro
 | **Network access from** … | A computer opened a shared folder of the server (SMB or NFS). |
 | **Terminal commands** | Commands typed in a terminal of the server. |
 | **Unraid web interface** | Something a page of Unraid did while it was open. |
-| **Unraid mover** | The mover, which moves files between the pools and the array. |
+| **Unraid user shares** | The part of Unraid behind /mnt/user. It is named when the program that asked for a file was not seen. |
 | **Program** … | A program that runs on the server itself, outside of a container. |
 | **Commands of an unknown script** | Simple steps such as copying, moving or deleting files. The script behind them is not known. |
 | **The system itself** | Unraid looked something up or saved data, and no program was seen behind it. |
@@ -65,9 +65,9 @@ Click a heading to fold a section away. Your browser remembers it.
 
 ### Disks
 
-A card for each disk that is awake: since when, how long nothing has used it, when it should go to sleep, and which program used it last. The disks that are asleep share one line. Only hard disks are listed: those of the array and of hard disk pools.
+A card for each disk that is awake: since when, how long nothing has used it, when it should go to sleep, and which program used it last. With more than 4 disks, those asleep share one line. Only hard disks are listed: those of the array and of hard disk pools.
 
-The **Tracing** card says whether recording works. In **Advanced** it also shows what Spinup Tracer itself costs: processor use as a share of one core, memory, and events that were lost. *Lag* is how old the newest event was when it was read.
+The **Tracing** card appears when recording does not work or is paused. In **Advanced** it is always there and shows what Spinup Tracer itself costs: processor use as a share of one core, memory, and events that were lost. *Lag* is how old the newest event was when it was read.
 
 ### Timeline
 
@@ -76,6 +76,7 @@ One bar per disk, for 6 or 24 hours, 3, 7 or 30 days:
 - **green**: asleep
 - **orange**: awake. The stronger the colour, the more the disk was used. A pale part means that something used it just often enough to keep it awake. **Shade by use** switches this off.
 - **red line**: a wake-up
+- **orange stripes**: awake, but it was not recorded yet what used the disk
 - **hatched**: not observed, because the plugin was not running.
 
 Point at a part, or tap it, to see its times and what kept the disk awake at that moment. Click an awake part for the full list.
@@ -98,13 +99,13 @@ What kept your disks awake in the last 24 hours, 3, 7 or 30 days, the most hours
 
 - a **bar** for the hours it kept disks awake
 - **small columns** for the hours of the day at which it woke disks
-- **"about every 20 minutes"** if it comes back at a regular interval. After a restart of the plugin it takes a few visits until this shows again.
+- **"used about every 20 minutes"** if it comes back at a regular interval. After a restart of the plugin it takes a few visits until this shows again.
 
 The hours are the time a disk stayed awake because of it, not the time it was reading or writing. Each use counts with the spin-down delay after it. Two programs can keep a disk awake at the same time, so an opened entry also says for how much of the time no other program used the disk. A disk that you set to never spin down is not counted.
 
 "≥" means that part of the time is from before the plugin recorded this, so it is a minimum.
 
-**Hide in the lists**, in an opened entry, hides that program in Top causes and Recent wake-ups, in this browser only. A link shows it again. Nothing is deleted.
+**Hide this cause**, in an opened entry, hides that program in Top causes and Recent wake-ups, in this browser only. A link shows it again. Nothing is deleted.
 
 **Ask an AI what to change** puts the records and a question into one text to paste into any AI chat. Look through the text first: it contains commands, file names, user names and addresses from your network, and not every password is recognized.
 
@@ -119,17 +120,17 @@ What could have let the disks sleep more in the last 14 days, with the downside 
 - to let a script wait until the disks are awake anyway, with [`spinuptracer wait`](command-line.md#let-a-script-wait)
 - a longer spin-down delay, if a disk often wakes soon after it fell asleep
 
-Most need 3 to 5 days of records, the last one a week. The hours are a careful estimate, at the low end. A suggestion that you followed disappears within 3 days. **Hide** removes one in this browser.
+The page shows 3 at a time. Most need 3 to 5 days of records, the last one a week. The hours are a careful estimate, at the low end. A suggestion that you followed disappears within 3 days. **Hide** removes one in this browser.
 
 "Nothing to suggest" does not mean that all is well, so look at Top causes too. Some things are never suggested: large scans, programs that come back only every few hours without a schedule on the server, and anything that a computer on your network does.
 
-Below is a list of the **jobs that woke disks**: those the server starts on a schedule, and those seen at the same time of day on 3 or more days.
+In **Advanced**, below is a list of the **jobs that woke disks**: those the server starts on a schedule, and those seen at the same time of day on 3 or more days.
 
 ### When disks are awake
 
-For each disk, 7 days with 24 squares each, one per hour. The stronger the square, the more of that hour the disk was awake. On the right are the share of the day it was asleep and the number of wake-ups. A column of strong squares at the same hour points to a nightly job.
+For each disk that was awake in the last 7 days (the first 6, a link shows the others), 7 days with 24 squares each, one per hour. The stronger the square, the more of that hour the disk was awake. On the right are the share of the day it was asleep and the number of wake-ups. A column of strong squares at the same hour points to a nightly job.
 
-### SSD pool activity
+### SSD pool activity (Advanced)
 
 What reads and writes your SSD pools right now, and how fast. It is measured only while the page is open and this section is not folded away. **Pause** freezes the list.
 
