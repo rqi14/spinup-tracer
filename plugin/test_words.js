@@ -27,7 +27,7 @@ if(W.html({type:'program',name:'zzz'},['zzz'])!==''){bad++; console.log('FAIL no
 is('Plex plays',c('Plex-Media-Server','/usr/lib/plexmediaserver/Plex Transcoder -codec:0 h264 -segment_list x'),['Plex Transcoder'],'while someone was playing','!Settings >');
 is('Plex scans',c('plex','/usr/lib/plexmediaserver/Plex Media Scanner --scan --refresh --section 1',{hours:at(4)}),[],'looking through your library folders','!Settings >');
 is('Plex, only the name',c('binhex-plex',''),['Plex Transcoder'],'for someone watching, or to look for');
-is('Jellyfin plays',c('jellyfin','/usr/lib/jellyfin-ffmpeg/ffmpeg -analyzeduration 200M -probesize 1G -i file:"/media/a.mkv"'),['ffmpeg'],'converting a video or song for someone','!Dashboard >');
+is('Jellyfin plays',c('jellyfin','/usr/lib/jellyfin-ffmpeg/ffmpeg -analyzeduration 200M -probesize 1G -i file:"/media/a.mkv"'),['ffmpeg'],'repackaging a video or song for someone','!Dashboard >');
 is('Jellyfin previews',c('jellyfin','/usr/lib/jellyfin-ffmpeg/ffmpeg -loglevel error -threads 1 -i file:"/media/a.mkv"'),['ffmpeg'],'preview pictures','trickplay image extraction','!Scan Media Library');
 is('Top causes: last seen',c('jellyfin','/usr/lib/jellyfin-ffmpeg/ffmpeg -loglevel error -i x',{hours:at(19)}),[],'Last seen: in the background, Jellyfin','!default','!mostly');
 is('a single wake-up',c('jellyfin','',{cmds:['/usr/lib/jellyfin-ffmpeg/ffmpeg -loglevel error -i x']}),[],'!Last seen');
@@ -151,7 +151,7 @@ for(const [t,n,cmd,by,file,...want] of [
  ['container','photoprism','/usr/bin/perl /usr/bin/exiftool -n -m -api LargeFileSupport -j /media/photos/p1.jpg','','','details of a photo'],
  ['container','photoprism','photoprism index','','','looking through your photos for new ones'],
  ['container','lidarr','/app/lidarr/bin/Lidarr -nobrowser -data=/config','','/mnt/disk1/music/Band/Album/01.flac','details of a music file'],
- ['container','stash','stash','','/mnt/disk1/media/Big Test (2010)/Big Test (2010).mkv','someone watching without conversion'],
+ ['container','stash','stash','','/mnt/disk1/media/Big Test (2010)/Big Test (2010).mkv','for someone who was watching it'],
  ['container','netdata','/usr/libexec/netdata/plugins.d/otel-plugin worker ledger --socket /run/x','','','was measuring something'],
  ['container','nextcloud','php /app/www/public/occ app:list','','','the container was starting','!Someone was using'],
  // Seen in the real apps
@@ -235,13 +235,19 @@ is('Backrest',c('backrest','',{cmds:['/bin/restic backup --json /userdata']}),[]
 is('only read',{type:'container',name:'jellyfin',cmds:['/usr/bin/jellyfin --x'],ops:['OPEN','READ']},[],'or it was scanning the library','!deleting');
 is('only deleted',{type:'container',name:'jellyfin',cmds:['/usr/bin/jellyfin --x'],ops:['RMDIR','UNLINK'],write:true},[],'Jellyfin was deleting files.','!watching');
 is('parity, so it wrote',{type:'container',name:'qbittorrent',cmds:['/app/qbittorrent-nox'],ops:['READ'],write:true},[],'qBittorrent was downloading, or','!sharing');
+const fileOp=(name,cmd,file,op,...want)=>is(name+' '+op+' '+file,{type:'container',name,cmds:[cmd],files:[file],ops:[op],write:op==='WRITE'},[],...want);   // a rule by file name, for reading and for writing
+fileOp('jellyfin','/usr/bin/jellyfin --x','/m/folder.jpg','READ','It read a picture'); fileOp('jellyfin','/usr/bin/jellyfin --x','/m/folder.jpg','WRITE','saving a picture','!looking through');
+fileOp('emby','/app/emby/EmbyServer','/m/folder.jpg','READ','Keep a cached copy'); fileOp('emby','/app/emby/EmbyServer','/m/folder.jpg','WRITE','saving a picture','!cached copy');
+fileOp('sonarr','/app/Sonarr','/tv/a/.plexmatch','LOOKUP','was checking the small file','!Settings'); fileOp('sonarr','/app/Sonarr','/tv/a/.plexmatch','WRITE','was writing a small file','Series Plex Match File');
+fileOp('home-assistant','python3 -m homeassistant','/config/home-assistant_v2.db','READ','reading its history'); fileOp('home-assistant','python3 -m homeassistant','/config/home-assistant_v2.db','WRITE','saving its history');
+is('Plex credits only',{type:'container',name:'plex',cmds:['Plex Media Scanner -C -f x --log-file-suffix  PlexCreditsDetection']},[],'find its credits','!ad video markers');
 is('only looked up',{type:'container',name:'qbittorrent',cmds:['/app/qbittorrent-nox'],ops:['LOOKUP']},[],'qBittorrent was looking up a file or folder.','!sharing');
 is('a video, deleted',{type:'container',name:'jellyfin',cmds:['/usr/bin/jellyfin --x'],files:['/m/a.mkv'],ops:['UNLINK'],write:true},[],'Jellyfin was deleting files.','!watching');
 is('a video, read',{type:'container',name:'jellyfin',cmds:['/usr/bin/jellyfin --x'],files:['/m/a.mkv'],ops:['READ']},[],'Direct Play');
 is('made over the network',{type:'program',name:'nfsd',cmds:['nfsd'],ops:['MKNOD']},[],'It was creating files.');
 is('the latest use is not this wake-up',{type:'plugin',name:'dynamix.file.integrity',by:['/usr/local/emhttp/plugins/dynamix.file.integrity/scripts/watcher a -b3'],cmds:['setfattr -n user.blake3 -v 1 /mnt/disk2/a'],parents:['bash /x.sh']},[],'checks that files are intact','!new or changed file');
 is('cat that wrote',{type:'container',name:'thing',cmds:['cat'],ops:['WRITE'],write:true},['cat'],'cat (writes a file)');
-is('SnapRAID touch',{type:'program',name:'snapraid',cmds:['snapraid touch']},['snapraid'],'adjusting the dates');
+is('SnapRAID touch',{type:'program',name:'snapraid',cmds:['snapraid touch']},['snapraid'],'times of files more exact');
 is('deleted over the network',{type:'program',name:'nfsd',cmds:['nfsd'],ops:['UNLINK']},[],'It was deleting files.');
 is('Jellyfin, cut-off ffprobe',{type:'container',name:'jellyfin',cmd:'/usr/lib/jellyfin-ffmpeg/ffprobe -analyzeduration 200M -probesize 1G -i'},[],'reading the details of a file');
 is('a tool from the image of an app',{type:'image',name:'linuxserver/jellyfin',cmd:'/usr/lib/jellyfin-ffmpeg/ffprobe -v error -count_packets -select_streams v:0 x'},[],'A whole video was read','!Jellyfin');

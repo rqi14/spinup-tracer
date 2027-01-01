@@ -80,6 +80,8 @@ function acts(ops,write){
 // The sentence of a rule that leaves it open, made as exact as the record allows.
 function sayOf(i,app,act){
   if(act&&(act==='looking up a file or folder'?i.unclear||i.play:i.play&&i.file&&act!=='reading')) return app.app+' was '+act+'.';
+  // A rule by file name alone does not tell reading from writing: {read, wrote} do.
+  if(i.file&&!i.unclear) return act==='looking up a file or folder'&&i.read?i.read:/^(writing|creating|changing files)/.test(act)&&i.wrote||act==='reading'&&i.read||i.say;
   if(!i.unclear||!act) return i.say;
   return act==='reading'?i.read||i.say:/^(writing|creating|changing files)/.test(act)&&i.wrote||app.app+' was '+act+'.';
 }
@@ -187,7 +189,7 @@ function explain(x,progs){
       +' if there is room. Make a backup first: parity does not protect files on a pool. On the Shares tab, choose the pool as primary storage, the array as secondary storage and a mover action from the array to the pool. Containers and VMs with a path that names a disk, such as /mnt/disk1, need /mnt/user there instead: change that first. Then turn off Docker and the VM manager in Settings, start the mover on the Main tab, and turn them on again when it has finished.');
   }
   if(app){
-    is.known.map(function(i){return i.reads&&x.write?'':i.todo}).concat(x.cmds&&act==='reading'&&!is.known.length?is.unclear.slice(0,1).map(function(i){return i.read&&i.todo}).concat(now.map(function(k){return k.todo})):[]).filter(Boolean).slice(0,2).forEach(function(s){todo.push(app.app+': '+s)});
+    is.known.map(function(i){return i.reads&&x.write||i.writes&&/^(reading|looking)/.test(act)?'':i.todo}).concat(x.cmds&&act==='reading'&&!is.known.length?is.unclear.slice(0,1).map(function(i){return i.read&&i.todo}).concat(now.map(function(k){return k.todo})):[]).filter(Boolean).slice(0,2).forEach(function(s){todo.push(app.app+': '+s)});
   }else if(job&&job.todo) todo.push(job.todo);
   else if(n==='Parity check'&&t==='array') todo.push('How often it runs is set in Settings > Scheduler > Parity Check.');
   else if(mover) todo.push('How often it runs is set in Settings > Scheduler.');
