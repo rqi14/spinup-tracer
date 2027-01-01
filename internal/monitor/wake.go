@@ -151,6 +151,9 @@ func groupClients(list []attrib.Access, trigger *attrib.Access) []Client {
 		if trigger == nil && cs[i].Kernel != cs[j].Kernel {
 			return !cs[i].Kernel // dirtiers: a user process is the actionable culprit, kernel threads come last
 		}
+		if trigger == nil && (cs[i].Proc == "sync") != (cs[j].Proc == "sync") {
+			return cs[j].Proc == "sync" // dirtiers: it only asks for what others wrote; on ZFS it makes a change of its own for that
+		}
 		return cs[i].N > cs[j].N
 	})
 	out := make([]Client, 0, len(cs))

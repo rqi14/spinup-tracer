@@ -217,6 +217,7 @@ is('NFS that read',{type:'nfs',name:'1.2.3.4',cmds:[],ops:['OPEN','READ']},[],'I
 is('NFS that listed',{type:'nfs',name:'1.2.3.4',cmds:[],ops:['READDIRPLUS']},[],'It was listing folders.');
 is('NFS that wrote',{type:'nfs',name:'1.2.3.4',cmds:[],ops:['MKNOD','WRITE'],write:true},[],'It was writing files.');
 is('only metadata',{type:'container',name:'x',cmds:[],ops:['META']},[],'!It was');
+is('snapshot made on the page of ZFS Master',{type:'plugin',name:'zfs.master',cmds:['zfs program -j tank /usr/local/emhttp/plugins/zfs.master/scripts/zfs_dataset_create_snapshot.lua tank/a x 0']},['zfs'],'on the page of ZFS Master','!again and again');
 is('only read',{type:'container',name:'jellyfin',cmds:['/usr/bin/jellyfin --x'],ops:['OPEN','READ']},[],'or it was scanning the library','!deleting');
 is('only deleted',{type:'container',name:'jellyfin',cmds:['/usr/bin/jellyfin --x'],ops:['RMDIR','UNLINK'],write:true},[],'Jellyfin was deleting files.','!watching');
 is('parity, so it wrote',{type:'container',name:'qbittorrent',cmds:['/app/qbittorrent-nox'],ops:['READ'],write:true},[],'qBittorrent was downloading.','!sharing');

@@ -593,6 +593,7 @@ window.SpinupJobs=[
  {who:"^plugin:zfs\\.master$",when:"/zfs\\.master/scripts/schedule\\.php",say:"ZFS Master was making or removing snapshots, or copying them, by a schedule that somebody made on its page."},
  {who:"^plugin:zfs\\.master$",when:"/zfs\\.master/scripts/replicate\\.php",say:"ZFS Master was copying a ZFS dataset to another place. Somebody or one of its schedules started this."},
  {who:"^plugin:zfs\\.master$",when:"/zfs\\.master/scripts/replica-serve\\.php",say:"Another server was sending a copy of its ZFS data to this one, or looking up which copies are here."},
+ {when:"/zfs\\.master/scripts/zfs_dataset_(create_snapshot|destroy|destroy_snapshot|promote|rename_snapshot)\\.lua",say:"Somebody made, removed or changed a ZFS snapshot or dataset on the page of ZFS Master."},
  {who:"^plugin:zfs\\.master$",when:"/zfs\\.master/scripts/rewrite\\.php",say:"ZFS Master was writing the files of a dataset or folder again, so that changed settings also apply to old files. Somebody starts this by hand."},
  // https://github.com/desertwitch/SnapRAID-on-unRAID dwsnapSettings.page, /usr/bin/snapraid-cron, /usr/bin/snapraid-runner. No who: the cause is script:snapraid-cron or script:snapraid-runner.
  {when:"(^|/)snapraid (.* )?sync(\\s|$)",say:"SnapRAID was reading new and changed files and updating its parity with them. For that it needs all its disks."},
