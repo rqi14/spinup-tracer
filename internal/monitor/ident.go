@@ -149,7 +149,7 @@ func (u *useBook) visits(disk string, at *Attribution) {
 }
 
 // Every cause has a title of the same form: first what it is, then which one: "Container media", "SSH commands from
-// 192.0.2.9", "Network access from alice@laptop". The programs behind it are told apart from it, see programsOf.
+// 192.0.2.9", "SMB access from alice@laptop". The programs behind it are told apart from it, see programsOf.
 func groupLabel(key string) string {
 	typ, name, _ := strings.Cut(key, ":")
 	switch typ {
@@ -185,8 +185,10 @@ func groupLabel(key string) string {
 		return "Scheduled job " + name
 	}
 	switch name {
-	case "smbd", "nfsd":
-		return "Network access"
+	case "smbd":
+		return "SMB access" // as Unraid calls them in its settings
+	case "nfsd":
+		return "NFS access"
 	case "shfs":
 		return "Unraid user shares"
 	case "(exited)":
@@ -260,8 +262,7 @@ func programsOf(key string) []string {
 			return strings.Split(name, ", ")
 		}
 	case "program":
-		switch name {
-		case "smbd", "nfsd", "shfs":
+		if name == "shfs" {
 			return []string{name}
 		}
 	}

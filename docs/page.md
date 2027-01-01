@@ -53,7 +53,7 @@ A name always says first what it is, then which one. Advanced also shows the pro
 | **Script** … | A file with a list of commands, for example one of yours in User Scripts. |
 | **Scheduled job** … | Something the server starts by itself at fixed times. |
 | **SSH commands from** … | Somebody, or a program, logged in to the server over the network and ran commands. The address says from which computer. If one computer has several entries, the programs behind the name tell them apart. |
-| **Network access from** … | A computer opened a shared folder of the server (SMB or NFS). |
+| **SMB access from** …, **NFS access from** … | A computer opened a shared folder of the server. Windows and Mac use SMB. |
 | **Parity check**, **Disk rebuild**, **Parity sync** | Unraid reads or writes all disks of the array from beginning to end. |
 | **Terminal commands** | Commands typed in a terminal of the server. |
 | **Unraid web interface** | Something a page of Unraid did while it was open. |

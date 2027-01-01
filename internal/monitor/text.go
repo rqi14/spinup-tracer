@@ -295,13 +295,10 @@ func (m *Monitor) textTimeline(tl TimelineResult) string {
 	return b.String()
 }
 
-// whatRan is what stands behind a title, with the word: "Container backup cat" would read as a name.
+// whatRan is what stands behind a title, in brackets: "Container backup cat" would read as a name.
 func whatRan(programs []string) string {
-	switch len(programs) {
-	case 0:
+	if len(programs) == 0 {
 		return ""
-	case 1:
-		return " (program: " + programs[0] + ")"
 	}
-	return " (programs: " + strings.Join(programs, ", ") + ")"
+	return " (" + strings.Join(programs, ", ") + ")"
 }

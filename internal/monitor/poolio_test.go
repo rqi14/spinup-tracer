@@ -84,7 +84,7 @@ func TestPoolIO(t *testing.T) {
 
 	r := m.PoolIO()
 	want := []PoolProcRate{
-		{"Network access", "", 0, 200000},
+		{"SMB access", "", 0, 200000},
 		{"Container app", "worker --big", 10000, 40000},
 		{"Program rsync", "", 10000, 0},
 		{"Program backup.sh", "", 3000, 0},

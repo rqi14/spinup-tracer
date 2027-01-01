@@ -31,7 +31,7 @@
 - New: Top causes shows at which hours of the day a program wakes disks, and whether it comes back at a regular interval. A grid shows the last 7 days hour by hour.
 - New: well-known reasons for unwanted wake-ups are named, collected from the forums and checked against the source of each program: the jobs of plugins such as Recycle Bin, File Integrity and ZFS Master, tools that ask Unraid for its list of disks, backups of Windows and Mac computers, log files and write tests on the array.
 - New: a parity check, parity sync or disk rebuild is recognized, as the cause of a wake-up and of the time the disks were awake.
-- Names have one form everywhere, first what it is, then which one: "Container …", "Script …", "SSH commands from …", "Network access from …".
+- Names have one form everywhere, first what it is, then which one: "Container …", "Script …", "SSH commands from …", "SMB access from …", "NFS access from …".
 - Better names: computers behind NFS, ssh and Samba, programs that have ended, containers without a name, VMs with spaces in their name.
 - Suggestions (experimental) also find programs that keep a disk awake for next to nothing, files of containers and VMs on array disks, and disks set to never spin down. Each one says what the downside is.
 - Fixed: some wake-ups were put down to the wrong program, and two scripts of the same interpreter were counted as one.

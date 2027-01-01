@@ -261,8 +261,8 @@ function about(x,bare){   // bare: without the plain words
 
 // How long the use s kept the disk awake: the spin-down delay of that time.
 function holdOf(u,s){return s[1]<u.hold_since?u.hold_was:u.hold}
-// What ran, behind a title. With the word: "Container backup cat" would read as a name.
-function ran(l){return (l||[]).length?'(program'+(l.length>1?'s':'')+': '+l.join(', ')+')':''}
+// What ran, behind a title. In brackets: "Container backup cat" would read as a name.
+function ran(l){return (l||[]).length?'('+l.join(', ')+')':''}
 // Who kept the disk awake at time t; u = answer of /api/holders. The ones using it at that moment come first, then the
 // ones whose last use is most recent. The system works for the programs, so it is only named when it is the only one.
 // Returns [{who, type, programs, cmd, runs, by, file, spans, s: the period of use at t}].

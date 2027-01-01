@@ -15,7 +15,7 @@ func TestOneNameEverywhere(t *testing.T) {
 		want string
 	}{
 		{attrib.Proc{PID: 5, Comm: "rsync", Cmd: "rsync --server .", Parents: []string{"sshd-session: root@notty"}, Remote: "ssh root from 192.0.2.9"}, "SSH commands from 192.0.2.9"},
-		{attrib.Proc{PID: 5, Comm: "smbd[192.0.2.7]", Cmd: "smbd"}, "Network access from 192.0.2.7"},
+		{attrib.Proc{PID: 5, Comm: "smbd[192.0.2.7]", Cmd: "smbd"}, "SMB access from 192.0.2.7"},
 		{attrib.Proc{PID: 5, Comm: "ffprobe", Cmd: "ffprobe /x", Container: "image:vendor/media"}, "Unnamed container vendor/media"},
 		{attrib.Proc{PID: 5, Comm: "sync.sh", Cmd: "/bin/bash /x/sync.sh", Parents: []string{"sshd-session: root@notty"}, Remote: "ssh root from 192.0.2.9"}, "Script sync.sh"},
 	} {
@@ -80,7 +80,7 @@ func TestMachinePerDisk(t *testing.T) {
 	e.c.t += 600
 	e.m.Observe(map[string]Counters{"disk1": {200, 50}, "disk2": {200, 50}}, st("awake", "asleep", "awake"))
 	use(1, 5, "192.0.2.7")
-	for d, want := range map[string]string{"disk1": "Network access from alice@laptop (192.0.2.7)", "disk2": "Network access from bob@192.0.2.8"} {
+	for d, want := range map[string]string{"disk1": "SMB access from alice@laptop (192.0.2.7)", "disk2": "SMB access from bob@192.0.2.8"} {
 		if got := e.m.Holders(d, 24).Users[0].Who; got != want {
 			t.Errorf("timeline of %s: %q, want %q", d, got, want)
 		}
@@ -91,7 +91,7 @@ func TestMachinePerDisk(t *testing.T) {
 			t.Errorf("top causes of %s: %q, want %q", d, got, want)
 		}
 	}
-	if got, want := e.m.Causes(7, "", 5, false).Culprits[0].Who, "Network access from alice@laptop (192.0.2.7) and 1 other"; got != want {
+	if got, want := e.m.Causes(7, "", 5, false).Culprits[0].Who, "SMB access from alice@laptop (192.0.2.7) and 1 other"; got != want {
 		t.Errorf("top causes: %q, want %q", got, want)
 	}
 }
@@ -127,7 +127,7 @@ func TestHoldersSeveralComputers(t *testing.T) {
 		e.c.t += 600
 		e.m.OnAccess(attrib.Access{T: e.c.t, Dev: dev(9, 1), Disk: true, Via: "direct", Proc: attrib.Proc{PID: 5, Comm: "smbd[" + from + "]", Cmd: "smbd"}})
 	}
-	if u := e.m.Holders("disk1", 24).Users[0]; u.Who != "Network access" || len(u.From) != 2 {
+	if u := e.m.Holders("disk1", 24).Users[0]; u.Who != "SMB access" || len(u.From) != 2 {
 		t.Errorf("%+v", u)
 	}
 }

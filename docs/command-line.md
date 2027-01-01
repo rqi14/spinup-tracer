@@ -38,7 +38,7 @@ The container `backup` kept disks awake for 14.2 hours, and for 9.6 of them noth
 
 ```
 $ spinuptracer wake 418 -v
-#418  2026-01-09 03:02:11  disk1  Container backup (program: find) | find in container "backup" listed /mnt/disk1/photos through the user share; started by /bin/sh /scripts/nightly.sh
+#418  2026-01-09 03:02:11  disk1  Container backup (find) | find in container "backup" listed /mnt/disk1/photos through the user share; started by /bin/sh /scripts/nightly.sh
     reads 12, writes 0
     trigger: pid 4121 find in container "backup" via fuse
     cmd: find /media -name Thumbs.db

@@ -210,7 +210,7 @@ func TestShortCause(t *testing.T) {
 		"SSH commands (mkdir, chown)":                     {kind: "direct", name: "chown", origin: "(ssh)", job: "mkdir, chown"},
 		"SSH commands from 192.0.2.9 (mkdir, chown, cat)": {kind: "write-back", name: "cat", origin: "(ssh)", job: "mkdir, chown", remotes: []string{"ssh root from 192.0.2.9"}},
 		"SSH commands (rm)":                               {kind: "direct", name: "rm", origin: "(ssh)"},
-		"Network access from alice@laptop (smbd)":         {kind: "user-share", name: "smbd", origin: "(host)", remotes: []string{"alice@laptop"}},
+		"SMB access from alice@laptop":                    {kind: "user-share", name: "smbd", origin: "(host)", remotes: []string{"alice@laptop"}},
 		"Scheduled job rsync (mv)":                        {kind: "direct", name: "mv", origin: "(cron)", job: "rsync"},
 		"Script nightly.sh (cat)":                         {kind: "write-back", name: "cat", origin: "in nightly.sh"},
 		"Program smartctl, probably":                      {kind: "no-io", name: "smartctl", origin: "(host)"},
