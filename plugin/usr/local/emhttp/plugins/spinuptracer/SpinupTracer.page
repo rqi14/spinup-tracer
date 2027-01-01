@@ -13,6 +13,7 @@ $st_dash_shade = $st_cfg['DASHBOARD_SHADE'] ?? 'enable';
 $st_dash_rows = $st_cfg['DASHBOARD_ROWS'] ?? 'auto';
 $st_dash_hide = $st_cfg['DASHBOARD_HIDE'] ?? '';
 $st_api = $st_cfg['API'] ?? 'disable';
+$st_ip = (@parse_ini_file('/var/local/emhttp/network.ini', true)['eth0']['IPADDR:0'] ?? '') ?: '<server>';
 $st_read = $st_cfg['READ_APPS'] ?? 'disable';
 $st_api_port = $st_cfg['API_PORT'] ?? '8479';
 $st_api_key = ($st_cfg['API_KEY'] ?? '') ?: bin2hex(random_bytes(16));   // saved with the form
@@ -333,14 +334,14 @@ Compact is one line per disk. Automatic is compact with more than 6 disks. A dis
 </blockquote>
 <p><b>Other dashboards</b></p>
 <dl>
-<dt>API for other dashboards (experimental):</dt>
-<dd><select name="API" aria-label="API for other dashboards" size="1" class="narrow">
+<dt>For Homepage, Prometheus, Grafana (experimental):</dt>
+<dd><select name="API" aria-label="API for Homepage, Prometheus, Grafana" size="1" class="narrow">
 <?=mk_option($st_api, "disable", "No")?>
 <?=mk_option($st_api, "enable", "Yes")?>
 </select></dd>
 </dl>
 <blockquote class="inline_help">
-For Homepage, Prometheus with Grafana and similar on your network. Opens the port below. Whoever has the key can read there how much each disk slept, its state and when it woke up, but no names of programs or files, and can change nothing. The connection is not encrypted, so do not forward the port to the internet. The <a href="https://github.com/rqi14/spinup-tracer/blob/main/docs/dashboards.md" target="_blank" rel="noopener">guide</a> has the options and the configuration for Grafana.
+For Homepage, Prometheus with Grafana and similar on your network. Opens the port below. Whoever has the key can read there how much each disk slept, its state and when it woke up, but no names of programs or files, and can change nothing. The connection is not encrypted, so do not forward the port to the internet. <a href="https://github.com/rqi14/spinup-tracer/blob/main/docs/dashboards.md" target="_blank" rel="noopener">Guide</a>
 </blockquote>
 <div id="dw-api"<?=$st_api === 'enable' ? '' : ' hidden'?>>
 <dl>
@@ -350,7 +351,7 @@ For Homepage, Prometheus with Grafana and similar on your network. Opens the por
 <dd><input type="text" name="API_KEY" aria-label="API key" class="wide" minlength="16" maxlength="128" pattern="[A-Za-z0-9_\-]+" required autocomplete="off" title="16 to 128 letters, digits, - or _" value="<?=htmlspecialchars($st_api_key, ENT_QUOTES)?>"></dd>
 <?php if ($st_api === 'enable'): ?>
 <dt>Timeline for Homepage:</dt>
-<dd><span><input type="button" value="Copy for services.yaml" onclick="dwCopy(this,'dw-homepage')"></span></dd>
+<dd><span><input type="button" value="Copy for services.yaml" onclick="dwCopy(this,'dw-homepage')"> <a href="https://github.com/rqi14/spinup-tracer/blob/main/docs/dashboards.md#homepage-the-timeline" target="_blank" rel="noopener">More options</a></span></dd>
 <?php if (preg_match('/\.(app|dev|page|new|day|foo|zip|mov|ing|meme|nexus|channel)(:\d+)?$/i', $_SERVER['HTTP_HOST'] ?? '', $st_tld)): ?>
 <dt>&nbsp;</dt>
 <dd><span class="orange-text">Browsers open .<?=htmlspecialchars(strtolower($st_tld[1]))?> names over https only, and this port has no https: keep the IP address, or put a reverse proxy in front.</span></dd>
@@ -364,9 +365,23 @@ Copies the configuration of the timeline with the IP address of this server. A h
         icon: mdi-harddisk
         widget:
           type: iframe
-          src: http://<?=htmlspecialchars((@parse_ini_file('/var/local/emhttp/network.ini', true)['eth0']['IPADDR:0'] ?? '') ?: '<server>')?>:<?=htmlspecialchars($st_api_port)?>/widget#hours=24&amp;theme=dark&amp;key=<?=htmlspecialchars($st_api_key)?>
+          src: http://<?=htmlspecialchars($st_ip)?>:<?=htmlspecialchars($st_api_port)?>/widget#hours=24&amp;theme=dark&amp;key=<?=htmlspecialchars($st_api_key)?>
 
           classes: h-60</pre>
+<dl>
+<dt>Prometheus and Grafana:</dt>
+<dd><span><input type="button" value="Copy for prometheus.yml" onclick="dwCopy(this,'dw-prometheus')"> <a href="https://github.com/rqi14/spinup-tracer/blob/main/docs/grafana.json" target="_blank" rel="noopener">Grafana dashboard</a>, <a href="https://github.com/rqi14/spinup-tracer/blob/main/docs/dashboards.md#prometheus-and-grafana" target="_blank" rel="noopener">guide</a></span></dd>
+</dl>
+<blockquote class="inline_help">
+Prometheus collects the numbers, Grafana shows them. Paste the copied text under scrape_configs in prometheus.yml. Then download the dashboard, and in Grafana choose Dashboards > New > Import.
+</blockquote>
+<pre id="dw-prometheus" hidden>  - job_name: spinuptracer
+    scrape_interval: 60s
+    authorization:
+      credentials: <?=htmlspecialchars($st_api_key)?>
+
+    static_configs:
+      - targets: ["<?=htmlspecialchars($st_ip)?>:<?=htmlspecialchars($st_api_port)?>"]</pre>
 <dl>
 <?php endif; ?>
 </dl>

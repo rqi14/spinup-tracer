@@ -2,7 +2,7 @@
 
 Experimental: names and options may still change.
 
-Turn on **API for other dashboards** in the settings of Spinup Tracer and click **Apply**. The port (8479) and a random key appear there.
+Turn on **For Homepage, Prometheus, Grafana** in the settings of Spinup Tracer and click **Apply**. The port (8479) and a random key appear there.
 
 **What others can see.** With the key: times, numbers, disk names and whether a disk is asleep. No names of programs, files or users. Nothing can be changed. Without the key there is only an empty page.
 
