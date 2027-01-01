@@ -78,7 +78,7 @@ const EMH='/usr/local/emhttp/plugins/';
 for(const [t,n,cmd,by,file,...want] of [
  ['plugin','recycle.bin','/usr/bin/du -sc /mnt/RecycleBin/User Shares/x','/usr/bin/php '+EMH+'recycle.bin/scripts/get_trashsizes','','adding up the size','Update Recycle Bin Size'],
  ['plugin','recycle.bin','find -P . -mindepth 1 -atime +7 -delete','/bin/bash '+EMH+'recycle.bin/scripts/rc.recycle.bin cron','','removing deleted files','!Update Recycle Bin Size'],
- ['plugin','fix.common.problems','/usr/bin/php '+EMH+'fix.common.problems/scripts/scan.php','','/mnt/disk1/1377164513.tmp','a small file to each disk','Skip tests on spun down'],
+ ['plugin','fix.common.problems','/usr/bin/php '+EMH+'fix.common.problems/scripts/scan.php','','/mnt/disk1/1377164513.tmp','can be written to','Skip tests on spun down'],
  ['plugin','fix.common.problems','/usr/bin/php '+EMH+'fix.common.problems/scripts/scan.php','','/mnt/disk1/media','looks for mistakes','!Skip tests'],
  ['plugin','dynamix.file.integrity','b3sum x','/bin/bash '+EMH+'dynamix.file.integrity/scripts/bunker -Vqj -b3 -n -L /mnt/disk1','','scheduled check','Disk verification schedule'],
  ['plugin','dynamix.file.integrity','b3sum x','/bin/bash '+EMH+'dynamix.file.integrity/scripts/bunker -Aq1 -b3 -f x','','new or changed file','Automatically protect'],
@@ -109,9 +109,9 @@ for(const [t,n,cmd,by,file,...want] of [
  ['container','duplicacy','/root/.duplicacy-web/bin/duplicacy_linux_x64_3.2.3 -log prune -all','','','removing old backups'],
  ['container','sonarr','/app/sonarr/bin/Sonarr','','/mnt/disk1/m/.recycle/sonarr_write_test.txt','testing whether it may write'],
  ['container','bazarr','python3 -u /app/bazarr/bin/bazarr/main.py --no-update','','/mnt/disk3/movies/X/X.mkv','a part of a video','hash calculation'],
- ['container','bazarr','/usr/bin/ffprobe x','','/mnt/disk3/movies/X/X.mkv','it already contains','!hash calculation'],
+ ['container','bazarr','/usr/bin/ffprobe x','','/mnt/disk3/movies/X/X.mkv','its subtitles and sound','!hash calculation'],
  ['container','jellyfin','/usr/bin/jellyfin','','/mnt/disk3/movies/X/poster.jpg','It read a picture'],
- ['container','immich_server','/usr/lib/postgresql/14/bin/pg_dump --dbname x','','','safety copy'],
+ ['container','immich_server','/usr/lib/postgresql/14/bin/pg_dump --dbname x','','','backup of its database'],
  ['container','stash','ffmpeg -v error -y -ss 12 -i /data/a.mp4 -frames:v 1 -','','','making preview pictures'],
  ['container','UrBackup','urbackupsrv run','','','backing up a computer'],
  // command lines as seen in the real programs
@@ -149,8 +149,8 @@ for(const [t,n,cmd,by,file,...want] of [
  ['container','audiobookshelf','/usr/bin/ffmpeg -i /m/01.flac -i /metadata/cache/items/x/ffmetadata.txt -y -map 0:a /m/01.tmp.flac','','','into its audio files'],
  ['container','duplicati','./duplicati-server','','/mnt/disk1/bk/duplicati-b057f987a6b0e42e7b4037954ed7d58a5.dblock.zip','working on its backup files'],
  ['container','photoprism','/usr/bin/perl /usr/bin/exiftool -n -m -api LargeFileSupport -j /media/photos/p1.jpg','','','details of a photo'],
- ['container','photoprism','photoprism index','','','looking through your photos for new ones'],
- ['container','lidarr','/app/lidarr/bin/Lidarr -nobrowser -data=/config','','/mnt/disk1/music/Band/Album/01.flac','details of a music file'],
+ ['container','photoprism','photoprism index','','','looking through your photos'],
+ ['container','lidarr','/app/lidarr/bin/Lidarr -nobrowser -data=/config','','/mnt/disk1/music/Band/Album/01.flac','bringing in a music file'],
  ['container','stash','stash','','/mnt/disk1/media/Big Test (2010)/Big Test (2010).mkv','for someone who was watching it'],
  ['container','netdata','/usr/libexec/netdata/plugins.d/otel-plugin worker ledger --socket /run/x','','','was measuring something'],
  ['container','nextcloud','php /app/www/public/occ app:list','','','the container was starting','!Someone was using'],
@@ -161,7 +161,7 @@ for(const [t,n,cmd,by,file,...want] of [
  ['container','kopia','kopia snapshot verify --verify-files-percent=100','','','backups are complete'],
  ['container','duplicacy','/config/bin/duplicacy_linux_x64_3.2.5 -log check -storage backup -a','','','your backups are complete'],
  ['container','duplicacy','/config/bin/duplicacy_linux_x64_3.2.5 -log prune -keep 0:1 -storage backup','','','removing old backups'],
- ['container','duplicacy','/config/bin/duplicacy_linux_x64_3.2.5 -log restore -r 1 -storage backup','','','was working on your backups'],
+ ['container','duplicacy','/config/bin/duplicacy_linux_x64_3.2.5 -log restore -r 1 -storage backup','','','was getting files back'],
  ['container','minio','/usr/bin/minio server /data','','/mnt/disk1/s3/.minio.sys/tmp/f68fee07-dce6-47ea-8dd4-8e58020e7324x1798780285110974681/part.10','sent to it','!all the time'],
  ['container','minio','/usr/bin/minio server /data','','/mnt/disk1/s3/.minio.sys/buckets/.usage.json/xl.meta','even when nobody uses it'],
  ['container','nextcloud','php occ db:add-missing-indices','','','maintenance commands','!Someone was using'],
@@ -203,7 +203,7 @@ is('Nextcloud, a photo too',{type:'container',name:'nextcloud',cmds:['php-fpm: p
 const smart=(t,n,cmd,by)=>({type:t,name:n,noio:true,cmds:[cmd],parents:by||[]});
 is('the Unraid API',smart('plugin','unraid-api','smartctl -a -j /dev/sdb',['/bin/sh -c smartctl -a -j /dev/sdb;','node /usr/local/unraid-api/dist/main.js']),['smartctl'],'Home Assistant','This is a guess');
 is('Scrutiny asks',smart('container','scrutiny','smartctl --xall --json /dev/sdb'),['smartctl'],'Scrutiny was asking','This is a guess','COLLECTOR_CRON_SCHEDULE');
-is('the smartctl exporter asks',smart('container','smartctl-exporter','smartctl --json --scan'),['smartctl'],'exporter was asking','This is a guess');
+is('the smartctl exporter asks',smart('container','smartctl-exporter','smartctl --json --scan'),['smartctl'],'looking for disks to monitor','This is a guess');
 is('Dash. asks',smart('container','dashdot','smartctl -a -j /dev/sda',['node server/dist/index.cjs']),['smartctl'],'Dash. was','This is a guess');
 is('Glances asks',smart('container','glances','smartctl -d sat --all /dev/sda'),['smartctl'],'Glances was asking','This is a guess');
 is('Telegraf in some container',smart('container','mystack','/usr/sbin/smartctl --info --health --attributes --tolerance=verypermissive -n never --format=brief /dev/sda'),['smartctl'],'Telegraf was asking');
@@ -229,7 +229,7 @@ is('Tdarr looks around',c('tdarr','',{cmds:['./Tdarr_Server'],ops:['READDIR']}),
 is('Scrutiny',c('scrutiny','',{cmds:['smartctl --xall --json /dev/sdb']}),[],'-n standby');
 is('Telegraf leaves them asleep',c('telegraf','',{cmds:['smartctl --info --health --attributes --tolerance=verypermissive -n standby --format=brief /dev/sdb']}),[],'leaves sleeping ones alone','!nocheck');
 is('Telegraf does not',c('telegraf','',{cmds:['smartctl --info --health --attributes --tolerance=verypermissive -n never --format=brief /dev/sdb']}),[],'nocheck = "standby"');
-is('Tunarr',c('tunarr','',{cmds:['/tunarr/tunarr server'],ops:['READDIR']}),[],'looking through your video folders','Scheduled scans');
+is('Tunarr',c('tunarr','',{cmds:['/tunarr/tunarr server'],ops:['READDIR']}),[],'looking through your video or music folders','Scheduled scans');
 is('calibre is not Calibre-Web',c('calibre','',{cmds:['/usr/bin/calibre'],ops:['READ']}),[],'calibre was opening your library');
 is('Backrest',c('backrest','',{cmds:['/bin/restic backup --json /userdata']}),[],'Backrest was making a backup.');
 is('only read',{type:'container',name:'jellyfin',cmds:['/usr/bin/jellyfin --x'],ops:['OPEN','READ']},[],'or it was scanning the library','!deleting');
@@ -241,13 +241,18 @@ fileOp('emby','/app/emby/EmbyServer','/m/folder.jpg','READ','Keep a cached copy'
 fileOp('sonarr','/app/Sonarr','/tv/a/.plexmatch','LOOKUP','was checking the small file','!Settings'); fileOp('sonarr','/app/Sonarr','/tv/a/.plexmatch','WRITE','was writing a small file','Series Plex Match File');
 fileOp('home-assistant','python3 -m homeassistant','/config/home-assistant_v2.db','READ','reading its history'); fileOp('home-assistant','python3 -m homeassistant','/config/home-assistant_v2.db','WRITE','saving its history');
 is('Plex credits only',{type:'container',name:'plex',cmds:['Plex Media Scanner -C -f x --log-file-suffix  PlexCreditsDetection']},[],'find its credits','!ad video markers');
+is('the exporter asks for the health',smart('container','smartctl-exporter','smartctl --json --info --health /dev/sda'),['smartctl'],'exporter was asking');
+is('Plex intro only',{type:'container',name:'plex',cmds:['Plex Media Scanner --analyze --server-action intro --item 1']},[],'find its intro','Generate intro','!Generate credits','!Generate ad');
+is('Scrutiny, both commands',{type:'container',name:'scrutiny',noio:true,cmds:['smartctl --xall --json /dev/sda']},['smartctl'],'METRICS_SMART_ARGS','METRICS_INFO_ARGS');
+is('scrub status',{type:'plugin',name:'dynamix',cmds:['/bin/bash /usr/local/emhttp/plugins/dynamix/scripts/btrfs_scrub status /mnt/disk1']},[],'asking how far','!damage');
+is('scrub by a script',{type:'script',name:'x',cmds:['btrfs scrub start -B -r /mnt/disk2']},['btrfs'],'being checked for damage','!Unraid was');
 is('only looked up',{type:'container',name:'qbittorrent',cmds:['/app/qbittorrent-nox'],ops:['LOOKUP']},[],'qBittorrent was looking up a file or folder.','!sharing');
 is('a video, deleted',{type:'container',name:'jellyfin',cmds:['/usr/bin/jellyfin --x'],files:['/m/a.mkv'],ops:['UNLINK'],write:true},[],'Jellyfin was deleting files.','!watching');
 is('a video, read',{type:'container',name:'jellyfin',cmds:['/usr/bin/jellyfin --x'],files:['/m/a.mkv'],ops:['READ']},[],'Direct Play');
 is('made over the network',{type:'program',name:'nfsd',cmds:['nfsd'],ops:['MKNOD']},[],'It was creating files.');
 is('the latest use is not this wake-up',{type:'plugin',name:'dynamix.file.integrity',by:['/usr/local/emhttp/plugins/dynamix.file.integrity/scripts/watcher a -b3'],cmds:['setfattr -n user.blake3 -v 1 /mnt/disk2/a'],parents:['bash /x.sh']},[],'checks that files are intact','!new or changed file');
 is('cat that wrote',{type:'container',name:'thing',cmds:['cat'],ops:['WRITE'],write:true},['cat'],'cat (writes a file)');
-is('SnapRAID touch',{type:'program',name:'snapraid',cmds:['snapraid touch']},['snapraid'],'times of files more exact');
+is('SnapRAID touch',{type:'program',name:'snapraid',cmds:['snapraid touch']},['snapraid'],'less than a second');
 is('deleted over the network',{type:'program',name:'nfsd',cmds:['nfsd'],ops:['UNLINK']},[],'It was deleting files.');
 is('Jellyfin, cut-off ffprobe',{type:'container',name:'jellyfin',cmd:'/usr/lib/jellyfin-ffmpeg/ffprobe -analyzeduration 200M -probesize 1G -i'},[],'reading the details of a file');
 is('a tool from the image of an app',{type:'image',name:'linuxserver/jellyfin',cmd:'/usr/lib/jellyfin-ffmpeg/ffprobe -v error -count_packets -select_streams v:0 x'},[],'A whole video was read','!Jellyfin');
