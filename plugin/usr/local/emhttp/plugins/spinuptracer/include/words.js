@@ -146,6 +146,8 @@ function explain(x,progs){
   }else if(job&&job.todo) todo.push(job.todo);
   else if(n==='Parity check'&&t==='array') todo.push('How often it runs is set in Settings > Scheduler > Parity Check.');
   else if(mover) todo.push('How often it runs is set in Settings > Scheduler.');
+  else if(x.turbo==='Auto Turbo') what=['The disk was used, but no program was seen doing it. Auto Turbo is on, a plugin that makes every write use all disks: probably something was written to another disk.'],todo.push('Settings > TurboWrite: turn Auto Turbo off. Writing to the array then becomes slower.');
+  else if(x.turbo==='Mover Tuning') what=['The disk was used, but no program was seen doing it. If files were being moved at that time: Mover Tuning is set to use all disks for that.'],todo.push('Settings > Scheduler > Mover Tuning: set "Force turbo write during mover" to "No". Moving files then takes longer.');
   else if(x.turbo) what=['Something was written to another disk of the array. Your server is set to use all disks for every write, so this one started too.'],todo.push('Settings > Disk Settings: set "Tunable (md_write_method)" to "Auto". Writing to the array then becomes slower.');
   return {what:what,todo:todo,app:app&&app.app};
 }

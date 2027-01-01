@@ -399,6 +399,8 @@ var FIRST=<?=$st_first ? '[' . implode(',', $st_first) . ']' : 'null'?>;   // st
 var T=SpinupTimeline, W=SpinupWords, E=T.esc, call=T.call, root=document.documentElement, adv=!root.classList.contains('dw-simple');
 // Times are shown in the server's time zone, like the rest of the Unraid UI, not the browser's.
 var ST_TZ=<?=json_encode($var['timeZone'] ?? date_default_timezone_get())?>;
+// plugins that let every write use all disks, whatever Unraid is set to
+var ST_TURBO=<?=json_encode(is_file('/tmp/ca.turbo/PID') ? 'Auto Turbo' : (preg_match('/^enableTurbo="?yes/m', (string)@file_get_contents('/boot/config/plugins/ca.mover.tuning/ca.mover.tuning.cfg')) ? 'Mover Tuning' : ''))?>;
 function F(t){return T.fmt(t,ST_TZ)}
 function tag(s){s={R:'read',W:'wrote',RW:'read and wrote'}[s]||s; return s?'<span class="dw-tag">'+E(s)+'</span>':''}
 function ctrTag(c){return tag(String(c||'').replace(/^image:/,'unnamed container of ').replace(/^vm:/,'VM '))}
@@ -557,7 +559,7 @@ function causeOfWake(x){
   var a=x.attribution||{}, k=(lastWakes.causes||{})[x.id]||'', i=k.indexOf(':'), cl=(a.clients||[]).concat(a.dirtiers||[]);
   var c=(lastCauses.culprits||[]).find(function(c){return causeKey(c)===k})||{type:k.slice(0,i),name:k.slice(i+1),remotes:cl.map(function(c){return c.remote}).filter(Boolean).slice(0,1),cmd:(cl[0]||{}).cmd};
   var own=ofCause(a,c,x.shown), ex=askedBy(a), apps=(c.apps||{})[x.disk]?{}:null; if(apps) apps[x.disk]=c.apps[x.disk];   // of this wake-up, not what the program did last
-  return Object.assign({},c,{apps:apps,files:filesUsed(x),parents:[].concat.apply([],own.concat(ex).map(function(p){return p.parents||[]})),runs:(lastWakes.runs||{})[x.id],tasks:c.type==='container'&&(lastWakes.apps||{})[c.name],clock:T.fmt(x.t,ST_TZ).slice(-8,-3),noio:NOIO.test(a.summary),turbo:/; probably turbo write/.test(a.summary),write:a.trigger?!!a.trigger.write||!!(a.dirtiers||[]).length:null,cmds:own.concat(ex).map(function(p){return p.cmd})});
+  return Object.assign({},c,{apps:apps,files:filesUsed(x),parents:[].concat.apply([],own.concat(ex).map(function(p){return p.parents||[]})),runs:(lastWakes.runs||{})[x.id],tasks:c.type==='container'&&(lastWakes.apps||{})[c.name],clock:T.fmt(x.t,ST_TZ).slice(-8,-3),noio:NOIO.test(a.summary),turbo:/; probably turbo write/.test(a.summary)||/^disk\d/.test(x.disk)&&/^the disk was used, but no program was seen/.test(a.summary)&&ST_TURBO,write:a.trigger?!!a.trigger.write||!!(a.dirtiers||[]).length:null,cmds:own.concat(ex).map(function(p){return p.cmd})});
 }
 function filesUsed(x){return ((x&&x.shown||{}).files||[]).map(function(f){return f.text})}
 // Nothing was read or written: the program that probably asked the disk something, as the daemon chose it.

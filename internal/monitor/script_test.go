@@ -63,6 +63,11 @@ func TestPluginOrigin(t *testing.T) {
 	}{
 		{"in plugin ca.mover.tuning", []string{"/usr/bin/rsync", mover}},
 		{"in plugin dynamix.cache.dirs", []string{"/bin/bash /usr/local/emhttp/plugins/dynamix.cache.dirs/scripts/cache_dirs -i data"}},
+		{"in plugin ca.mover.tuning", []string{"/usr/bin/xargs -0 mv", "mover /usr/local/emhttp/plugins/ca.mover.tuning/age_mover start"}},
+		{"(host)", []string{"mover start"}},
+		{"in plugin vmbackup", []string{"/bin/bash /tmp/vmbackup/scripts/default/user-script.sh"}},
+		{"in nightly.sh", []string{"/bin/bash /usr/sbin/rclone sync /mnt/user/a b:", "bash /boot/nightly.sh"}},
+		{"(cron)", []string{"/bin/bash /usr/sbin/rclone sync /mnt/user/a b:", "/usr/sbin/crond -l notice"}},
 		{"in plugin x", []string{"/usr/local/emhttp/plugins/x/daemon --now"}},
 		{"in nightly.sh", []string{"/bin/sh /boot/nightly.sh", mover}},
 		{"in my job", []string{"/bin/bash /tmp/user.scripts/tmpScripts/my job/script", "/usr/bin/php /usr/local/emhttp/plugins/user.scripts/startBackground.php /tmp/user.scripts/tmpScripts/my job/script"}},

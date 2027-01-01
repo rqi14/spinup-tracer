@@ -206,6 +206,8 @@ is('Dash. asks',smart('container','dashdot','smartctl -a -j /dev/sda',['node ser
 is('Glances asks',smart('container','glances','smartctl -d sat --all /dev/sda'),['smartctl'],'Glances was asking','This is a guess');
 is('Telegraf in some container',smart('container','mystack','/usr/sbin/smartctl --info --health --attributes --tolerance=verypermissive -n never --format=brief /dev/sda'),['smartctl'],'Telegraf was asking');
 is('a plugin that only ran',smart('plugin','dynamix.cache.dirs','find x'),['find'],'This is a guess','!Folder Caching');
+is('turbo by a plugin',{type:'unknown',name:'',cmds:[],turbo:'Auto Turbo'},[],'Auto Turbo is on','Settings > TurboWrite');
+is('turbo by the mover',{type:'unknown',name:'',cmds:[],turbo:'Mover Tuning'},[],'If files were being moved','Force turbo write during mover');
 is('turbo write',{type:'unknown',name:'',cmds:[],turbo:true},[],'use all disks for every write','md_write_method');
 const J=require('./test_jobs.js');
 for(const [l,noio] of [[J.rows],[J.asked,true]]) for(const [type,name,cmd,by,file,...want] of l){

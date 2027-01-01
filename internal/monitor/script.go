@@ -17,8 +17,9 @@ var interpreters = map[string]string{"sh": "cs", "bash": "cs", "dash": "cs", "as
 // The User Scripts plugin names every file "script"; the folder has the name the user gave it, spaces included.
 var userScript = regexp.MustCompile(`/user\.scripts/(?:tmpScripts|scripts)/([^/]+)/script(?:\s|$)`)
 
-// Unraid plugins live in a folder of their own name; a program or script run from there is the plugin's work.
-var pluginFile = regexp.MustCompile(`^(?:/usr/local/emhttp|/boot/config)/plugins/([^/]+)/|^/usr/local/(unraid-api)/`)
+// Unraid plugins live in a folder of their own name; a program or script run from there is the plugin's work. VM Backup
+// runs a copy of its script from /tmp.
+var pluginFile = regexp.MustCompile(`^(?:/usr/local/emhttp|/boot/config)/plugins/([^/]+)/|^/usr/local/(unraid-api)/|^/tmp/(vmbackup)/`)
 
 // pluginIn returns the name of the plugin whose file a command line runs, or "". The User Scripts plugin only starts
 // what the user wrote.
@@ -26,10 +27,10 @@ func pluginIn(cmd string) string {
 	words := strings.Fields(cmd)
 	for i, w := range words {
 		if m := pluginFile.FindStringSubmatch(w); m != nil && m[1] != "user.scripts" {
-			return m[1] + m[2]
+			return m[1] + m[2] + m[3]
 		}
-		if i > 0 && !strings.HasPrefix(w, "-") || i == 0 && interpreters[path.Base(w)] == "" {
-			break // only the program, or the script given to an interpreter
+		if i > 0 && !strings.HasPrefix(w, "-") || i == 0 && interpreters[path.Base(w)] == "" && w != "mover" {
+			break // only the program, or the script given to an interpreter; Mover Tuning calls its shell "mover"
 		}
 	}
 	return ""
@@ -70,6 +71,9 @@ func scriptIn(cmd string) string {
 		return ""
 	}
 	for _, w := range words[1:] {
+		if w == "/usr/sbin/rclone" {
+			return "" // the rclone plugin has a shell script in place of the program: who called it matters
+		}
 		if !strings.HasPrefix(w, "-") {
 			return scriptName(w)
 		}
