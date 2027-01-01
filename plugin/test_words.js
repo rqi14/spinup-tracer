@@ -19,7 +19,7 @@ is('ssh',{type:'ssh',name:'tar, cat',remotes:['ssh (192.0.2.9)']},[],'!another c
 is('a share',{type:'program',name:'smbd',remotes:['alice@laptop']},['smbd'],'!smbd');
 is('a share, an address twice',{type:'program',name:'nfsd',remotes:['192.0.2.4','192.0.2.4:845']},[],'!nfsd');
 is('a plugin',{type:'plugin',name:'some.plugin',cmd:'/bin/bash /x'},[],'!bash');
-is('a plugin with one job',{type:'plugin',name:'ca.mover.tuning',cmds:['rsync -a x y']},['rsync'],'moving files','!rsync');
+is('a plugin with one job',{type:'plugin',name:'ca.mover.tuning',cmds:['rsync -a x y']},['rsync'],'moving or copying files','!rsync');
 is('a guess',{type:'container',name:'jellyfin',noio:true,cmds:['/usr/lib/jellyfin-ffmpeg/ffmpeg -i x']},['ffmpeg'],'This is a guess','!Jellyfin was');
 is('nothing known but that it wrote',{type:'container',name:'thing',cmds:['python x.py'],write:true},['python'],'!python');
 is('nothing was read',{type:'unknown',name:'',noio:true,cmds:[]},[],'no reading or writing was seen','!Scrutiny');
@@ -101,7 +101,7 @@ for(const [t,n,cmd,by,file,...want] of [
  ['script','cloud','restic prune','','','removing old backups'],
  ['script','cloud','rcloneorig --config x mount --allow-other --cache-dir=/mnt/user0/mount_rclone/cache r: /mnt/x','','','cache folder','RcloneCacheShare'],
  ['container','nextcloud','php-fpm: pool www','','/mnt/disk2/nextcloud/nextcloud.log','its log file',"'logfile'",'!Someone was using'],
- ['container','qbittorrent','/usr/bin/qbittorrent-nox','','/mnt/disk1/appdata/q/qBittorrent/BT_backup/ab.fastresume','progress of your torrents','appdata folder'],
+ ['container','qbittorrent','/usr/bin/qbittorrent-nox','','/mnt/disk1/appdata/q/qBittorrent/BT_backup/ab.fastresume','list of torrents and their progress','appdata folder'],
  ['container','qbit_manage','python3 qbit_manage.py','','','qBit Manage was'],
  ['container','FileBrowser-Quantum','./filebrowser','','','search list'],
  ['container','minio','minio server /data','','/mnt/disk1/s3/.minio.sys/buckets/x','even when nobody uses it'],
@@ -158,7 +158,7 @@ for(const [t,n,cmd,by,file,...want] of [
  ['container','kopia','kopia server start --address 0.0.0.0:51515','','/mnt/disk1/b/kopia.repository.f','between backups'],
  ['container','kopia','kopia snapshot create /media/dl','','/mnt/disk1/b/kopia.maintenance.f','making a backup.'],
  ['container','kopia','kopia restore k0f288c2a /tmp/r','','','getting files back'],
- ['container','kopia','kopia snapshot verify --verify-files-percent=100','','','can be read'],
+ ['container','kopia','kopia snapshot verify --verify-files-percent=100','','','backups are complete'],
  ['container','duplicacy','/config/bin/duplicacy_linux_x64_3.2.5 -log check -storage backup -a','','','your backups are complete'],
  ['container','duplicacy','/config/bin/duplicacy_linux_x64_3.2.5 -log prune -keep 0:1 -storage backup','','','removing old backups'],
  ['container','duplicacy','/config/bin/duplicacy_linux_x64_3.2.5 -log restore -r 1 -storage backup','','','was working on your backups'],
@@ -175,7 +175,7 @@ for(const [t,n,cmd,by,file,...want] of [
  ['container','homeassistant','python3 -m homeassistant --config /config','','/mnt/disk1/appdata/ha/backups/Custom_backup_2026.12.4_2027-01-01_05.28_41418554.tar','a backup of itself'],
  ['container','homeassistant','python3 -m homeassistant --config /config','','/mnt/disk1/media/rec.mp4.tmp','camera recording'],
  ['container','pbs','/usr/lib/x86_64-linux-gnu/proxmox-backup/proxmox-backup-proxy','','/mnt/disk1/pbs/host/a/2027-01-01T05:23:09Z/catalog.pcat1.tmp_didx','sent to it'],
- ['container','zoneminder','/usr/sbin/apache2 -k start','','','looking at camera recordings'],
+ ['container','zoneminder','/usr/sbin/apache2 -k start','','','web page of ZoneMinder'],
  ['container','urbackup','urbackupsrv run','','/mnt/disk1/urbackup/PC1/270101-0101/C/Users/a/Thumbs.db','backing up a computer'],
  ['container','urbackup','urbackupsrv run','','/mnt/disk1/appdata/urbackup/backup_server.db-wal','its own database'],
  ['container','unraid-config-guardian','python src/health_check.py','','','again and again'],
@@ -191,7 +191,7 @@ for(const [t,n,cmd,by,file,...want] of [
  ['container','rtorrent','rtorrent','','/mnt/disk1/appdata/rtorrent/.session/B3BC6C0E0CE669FD385FF7089CF44516CB1ACCDD.torrent.rtorrent','its list of torrents'],
  ['container','tautulli','python Tautulli.py --datadir /config','','','statistics about Plex'],
  ['container','medusa','python start.py --nolaunch --datadir /config','','','your series folders'],
- ['program','mystack','python3 qbit_manage.py -r','','','your download folders'],
+ ['program','mystack','python3 qbit_manage.py -r','','','tidying up your torrents'],
  ['container','tdarr','/app/Tdarr_Node/runtime/Tdarr_Node_Runtime /app/Tdarr_Node/srcug/rust/scanner-tool-runner/run-scanner-tool.js','','','details of a video'],
  ['container','media_preview_generator','/usr/lib/jellyfin-ffmpeg/ffmpeg -loglevel info -skip_frame:v nokey -i /media/movies/a.mkv','','','examining a video'],
  ['container','media_preview_generator','/usr/bin/python3 /usr/local/bin/gunicorn --bind 0.0.0.0:8080 --worker-class gthread','','','looking for videos'],
