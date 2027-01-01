@@ -24,7 +24,7 @@
 ##&name;
 ###&version;
 - New: the page speaks plainly. Each cause says what the program does. Advanced, at the top right, shows the exact sentence for each wake-up, the technical details, the list of scheduled jobs and the SSD pool activity.
-- New: 70 common applications are recognized, among them Plex, Jellyfin, Emby, Immich, Nextcloud and Sonarr. The page tells somebody watching from a scan or preview pictures where the record shows it, and names the setting to change if there is one.
+- New: 109 common applications are recognized, among them Plex, Jellyfin, Emby, Immich, Nextcloud and Sonarr. The page tells somebody watching from a scan or preview pictures where the record shows it, and names the setting to change if there is one.
 - New, off by default: Read the schedules of your apps. The page can then say when Plex, Jellyfin, Sonarr, Radarr, Lidarr and Bazarr do their scheduled work, and for most of them which task ran at about the time a disk woke up. It needs no keys, and reads only from an SSD pool.
 - New: the page and the dashboard tile say how much the disks slept and, when there are enough records, whether that is more or less than in the days before. The tile can be compact and leave disks out.
 - New: instructions to copy for an AI agent that can log in to your server, below "Ask an AI what to change", which is now under Suggestions.

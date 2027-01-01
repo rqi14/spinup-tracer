@@ -60,7 +60,7 @@ window.SpinupApps=[
    {when:"(^|/)ffmpeg -analyzeduration \\S+ -probesize ",say:"Jellyfin was converting a video or song for someone who was playing it.",play:1},
    {when:"ffprobe (-analyzeduration |.*-print_format json)",say:"Jellyfin was reading the details of a file, normally because it is new or changed."},
    {when:"(^|/)ffmpeg -async 1 ",say:"Jellyfin was recording a TV programme."},
-   {when:"(^|/)ffmpeg(\\s|$)",say:"Jellyfin was working on a video, perhaps for someone watching.",unclear:1},
+   {when:"(^|/)ffmpeg(\\s|$)",say:"Jellyfin was working on a video, perhaps for someone watching.",unclear:1,any:1},
   ]},
  // https://emby.media/support/articles/Scheduled-Tasks.html
  // https://emby.media/support/articles/Intro-Skip.html
@@ -76,7 +76,7 @@ window.SpinupApps=[
    {when:" -skip_interval \\d",say:"In the background, Emby was making the preview pictures you see when you jump through a video."},
    {when:" -skip_list \\d",say:"In the background, Emby was taking still pictures out of a video, for chapters or as its cover."},
    {when:"(^|/)ffprobe(\\s|$)",say:"Emby was reading the details of a file, normally because it is new or changed."},
-   {when:"(^|/)ff(mpeg|detect)(\\s|$)",say:"Emby was working on a video, perhaps for someone watching.",unclear:1},
+   {when:"(^|/)ff(mpeg|detect)(\\s|$)",say:"Emby was working on a video, perhaps for someone watching.",unclear:1,any:1},
   ]},
  // https://github.com/Sonarr/Sonarr/blob/v4.0.20.3014/src/NzbDrone.Core/Localization/Core/en.json
  // https://github.com/Sonarr/Sonarr/blob/v4.0.20.3014/src/NzbDrone.Core/Jobs/TaskManager.cs

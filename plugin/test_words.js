@@ -206,7 +206,9 @@ is('Dash. asks',smart('container','dashdot','smartctl -a -j /dev/sda',['node ser
 is('Glances asks',smart('container','glances','smartctl -d sat --all /dev/sda'),['smartctl'],'Glances was asking','This is a guess');
 is('Telegraf in some container',smart('container','mystack','/usr/sbin/smartctl --info --health --attributes --tolerance=verypermissive -n never --format=brief /dev/sda'),['smartctl'],'Telegraf was asking');
 is('a plugin that only ran',smart('plugin','dynamix.cache.dirs','find x'),['find'],'This is a guess','!Folder Caching');
-is('ffmpeg of somebody else',{type:'container',name:'jellyfin',cmds:['/usr/lib/jellyfin-ffmpeg/ffmpeg -nostdin -v error -i a'],from:[]},[],'Jellyfin itself did not start this','!watching');
+is('ffmpeg of somebody else',{type:'container',name:'jellyfin',cmds:['/usr/lib/jellyfin-ffmpeg/ffmpeg -nostdin -v error -i a'],from:['sh -c x']},[],'Jellyfin itself did not start this','!watching');
+is('ffmpeg, nobody knows from whom',{type:'container',name:'jellyfin',cmds:['/usr/lib/jellyfin-ffmpeg/ffmpeg -nostdin -v error -i a'],from:[]},[],'What started them was not recorded','!did not start');
+is('preview pictures, parent not on record',{type:'container',name:'jellyfin',cmds:['/usr/lib/jellyfin-ffmpeg/ffmpeg -loglevel error -i a'],from:[]},[],'trickplay','!did not start');
 is('ffmpeg of its own',{type:'container',name:'jellyfin',cmds:['/usr/lib/jellyfin-ffmpeg/ffmpeg -nostdin -v error -i a'],from:['/usr/bin/jellyfin --ffmpeg=x']},[],'working on a video');
 is('image that wrote too',{type:'image',name:'linuxserver/jellyfin',cmd:'/usr/lib/jellyfin-ffmpeg/ffprobe -v error -count_packets a',awake_per_disk:{disk1:2,parity:2}},[],'It also wrote files');
 is('image that only read',{type:'image',name:'linuxserver/jellyfin',cmd:'/usr/lib/jellyfin-ffmpeg/ffprobe -v error -count_packets a',awake_per_disk:{disk1:2}},[],'count its pictures','!It also wrote');

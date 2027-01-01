@@ -130,9 +130,11 @@ function explain(x,progs){
   // One entry of Top causes stands for many uses: what was seen last is only an example.
   if(basic&&!x.cmds) what.push('Many small commands, such as rm, mkdir, mv and cp, counted together.'+(t==='program'?' What started them is not known.':''));
   if(app&&!what.length&&act&&act!=='reading') what.push(app.app+' was '+act+'.');
-  // ffmpeg in the container of a media server, but not started by it: a script that borrows the tool.
+  // ffmpeg in the container of a media server, but not started by it: a script that borrows the tool. No parents on record
+  // is no proof (docker exec, a record of before 2026-12-19, or they were gone), so then only what the command itself shows is said.
   if(app&&app.own&&x.from&&cmds.length&&cmds.every(function(c){return /^ff(mpeg|probe)$/.test(base(c))})&&!hit(app.prog,x.from))
-    what=['A script or another program was using the video tools inside this container. '+app.app+' itself did not start this.'],is={known:[],unclear:[]};
+    if(x.from.length) what=['A script or another program was using the video tools inside this container. '+app.app+' itself did not start this.'],is={known:[],unclear:[]};
+    else if(!is.known.length&&(!is.unclear.length||is.unclear[0].any)) what=['The video tools inside this container were working on a video. What started them was not recorded.'],is={known:[],unclear:[]};
   // What it was seen doing in its wake-ups says more than the last command: seen = [[sentence, how often], ...].
   var seen=!x.cmds&&x.seen||[], list=seen.length>1?seen:[]; if(seen.length) what=list.length?[]:[seen[0][0]];
   if(app&&!what.length&&!list.length) what.push('What it was doing is not known.');
