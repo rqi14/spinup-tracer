@@ -55,7 +55,7 @@ foreach (['/api/state', '/api/wakes?limit=' . ($st_m[2] === 'short' ? 9 : 500), 
 @supports (color:color-mix(in srgb,red,red)){:root{--dw-awake:color-mix(in srgb,var(--orange-300,#e68a00) 85%,var(--text-color,#888))}}
 /* One square per hour, a row per day. */
 #dw-heat{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,42rem),1fr));gap:18px 60px;margin:0 10px}
-#dw-heat table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:1.2rem;line-height:15px}
+#dw-heat table{margin:0;width:100%;table-layout:fixed;border-collapse:collapse;font-size:1.2rem;line-height:15px}
 #dw-heat :is(th,td){padding:1px 0;border:0;font-weight:normal;text-align:left;white-space:nowrap;height:auto;background:none}
 #dw-heat th:first-child{width:5em}
 #dw-heat :is(th,td):nth-child(n+3){width:3.8em;text-align:right;font-variant-numeric:tabular-nums}
@@ -70,7 +70,7 @@ foreach (['/api/state', '/api/wakes?limit=' . ($st_m[2] === 'short' ? 9 : 500), 
 .dw-wait details.dw-sec{visibility:hidden}
 .dw-tag{border:1px solid rgba(128,128,128,.5);border-radius:4px;padding:0 5px;margin-left:4px;font-size:.9em}
 .dw-warn{border:1px solid;border-radius:6px;padding:8px 12px;margin:10px 0}
-table.dw-t{width:100%;border-collapse:collapse}
+table.dw-t{width:100%;margin:0;border-collapse:collapse}   /* Unraid 7.1 pulls every table up by 30px */
 table.dw-t th,table.dw-t td{text-align:left;vertical-align:top;padding:6px 8px;border-bottom:1px solid rgba(128,128,128,.3)}
 .dw-path{word-break:break-all}
 /* Headings and table heads look like Unraid's own (div.title, table.unraid); everything below them starts 10px in. */
@@ -669,7 +669,7 @@ function causeDetail(x){
   var w=x.count&&wakeCache[x.example.id+' '+x.last], a=w&&w.attribution||{}, k=causeKey(x);
   var alone=x.type!=='system'&&!x.estimated, ex=askedBy(a)[0]||{}, out=W.html(Object.assign({noio:NOIO.test(a.summary),files:filesUsed(w),parents:ex.parents||[].concat.apply([],w?ofCause(a,x,w.shown).map(function(p){return p.parents||[]}):[]),cmd:ex.cmd,tasks:x.type==='container'&&(lastWakes.apps||{})[x.name],seen:seenDoing(k)},x),programs(a,x,w&&w.shown));
   var none=!out; out=plainly('q'+k,out);
-  if(alone&&x.type!=='unknown'&&x.alone_h>=.1*x.awake_h) out='<div>Without it, the disks could have slept up to '+hours(x.alone_h)+' more.</div>'+out;
+  if(alone&&x.type!=='unknown'&&x.alone_h>=Math.max(1/60,.1*x.awake_h)) out='<div>Without it, the disks could have slept up to '+hours(x.alone_h)+' more.</div>'+out;
   if(x.count&&(!w||w.error)) out+='<div>'+(w?'<span class="red-text">'+E(w.error)+'</span>':mut('loading...'))+'</div>';
   var h=T.about(x,true), parts=x.parts||[];
   // By program and kind; the daemon tells every command line apart.
@@ -717,8 +717,8 @@ rowClicks('dw-causes','data-cause',function(k){
 function few(l,max){return l.slice(0,max).join(', ')+(l.length>max?mut(' +'+(l.length-max)+' more'):'')}
 function causesHtml(c){
   var aw=c.awake_h||{}, since=c.recorded_from>Date.now()/1000-c.days*86400, period=c.days===1?'24 hours':E(c.days)+' days', byHours=function(o){return function(a,b){return (o[b]||0)-(o[a]||0)}};
-  document.getElementById('dw-causes-note').innerHTML='Awake in the last '+period+': '+few(T.names(aw).sort(byHours(aw)).map(function(d){return E(d)+' '+hours(aw[d])}),6)
-    +'.'+(c.never?' '+E(c.never.join(', '))+(c.never.length>1?' are':' is')+' set to never spin down, so no program keeps '+(c.never.length>1?'them':'it')+' awake: not counted.':'')+(since&&(c.culprits||[]).some(function(x){return x.estimated})?' &asymp; includes an estimate for the time before '+F(c.recorded_from)+'.':'')
+  document.getElementById('dw-causes-note').innerHTML=(T.names(aw).length?'Awake in the last '+period+': '+few(T.names(aw).sort(byHours(aw)).map(function(d){return E(d)+' '+hours(aw[d])}),6)+'.':'')
+    +(c.never?' '+E(c.never.join(', '))+(c.never.length>1?' are':' is')+' set to never spin down, so no program keeps '+(c.never.length>1?'them':'it')+' awake: not counted.':'')+(since&&(c.culprits||[]).some(function(x){return x.estimated})?' &asymp; includes an estimate for the time before '+F(c.recorded_from)+'.':'')
     +((c.culprits||[]).length>1?' Causes overlap: the same hour can count for several.':'')+((c.culprits||[]).some(function(x){return T.names(x.awake_per_disk||{}).length>1})?' Hours of different disks are added up.':'');
   var list=(c.culprits||[]).slice(0,10), most=Math.max.apply(null,[1e-9].concat(list.map(function(x){return x.awake_h})));
   var same=function(x){return list.filter(function(y){return y.who===x.who}).length>1};   // then the programs tell one from the other

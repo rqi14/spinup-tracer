@@ -35,7 +35,7 @@
 - Better names: computers behind NFS, ssh and Samba, programs that have ended, containers without a name, VMs with spaces in their name.
 - Suggestions (experimental) also find programs that keep a disk awake for next to nothing, files of containers and VMs on array disks, and disks set to never spin down. Each one says what the downside is.
 - Fixed: some wake-ups were put down to the wrong program, and two scripts of the same interpreter were counted as one.
-- Fixed: Pause on Unraid 7.1 and 7.2, time while the server was suspended, and the lists on a phone.
+- Fixed: Pause on Unraid 7.1 and 7.2, tables that covered the line above them on Unraid 7.1, time while the server was suspended, and the lists on a phone.
 - More kinds of passwords are hidden in recorded commands, also in older records. It cannot know them all, so still look through a text before you post it.
 - "spinuptracer wait" no longer waits in a script that is kept below /mnt, because that would keep the array from stopping. Keep such a script on the flash drive.
 - Experimental, off by default: a timeline and numbers for Homepage, Prometheus and Grafana, without names of programs or files.
