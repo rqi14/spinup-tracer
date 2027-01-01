@@ -128,7 +128,7 @@ function explain(x,progs){
     unknown:x.noio&&x.cmds?['The disk started, but no reading or writing was seen.']:[]}[t]||[]));
   if(app) what=(is.known.length?is.known.slice(0,3):is.unclear.slice(0,1)).map(function(i){return sayOf(i,app,act)}), what.length&&!x.cmds&&(what[0]='Last seen: '+what[0].replace(/^In the/,'in the'));   // Top causes: one entry stands for many uses
   // One entry of Top causes stands for many uses: what was seen last is only an example.
-  if(basic&&!x.cmds) what.push('Many small commands, such as rm, mkdir, mv and cp, counted together.'+(t==='program'?' What started them is not known.':''));
+  if(basic&&!x.cmds) what.push('Many small commands, counted together.'+(t==='program'?' What started them is not known.':''));
   if(app&&!what.length&&act&&act!=='reading') what.push(app.app+' was '+act+'.');
   // ffmpeg in the container of a media server, but not started by it: a script that borrows the tool. No parents on record
   // is no proof (docker exec, a record of before 2026-12-19, or they were gone), so then only what the command itself shows is said.

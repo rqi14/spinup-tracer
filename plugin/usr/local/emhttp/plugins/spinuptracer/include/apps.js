@@ -903,18 +903,18 @@ window.SpinupJobs=[
  {when:"/fix\\.common\\.problems/scripts/newperms\\.(php|sh)",say:"Docker Safe New Perms, a tool of Fix Common Problems, was setting the permissions of the files in your shares, except the folders of your containers. Somebody starts this by hand."},
  // https://github.com/Commifreak/unraid-appdata.backup src/include/http.php, src/scripts/restore.php, verify.php
  // https://github.com/alturismo/unraid-cache-mover scripts/cache_mover3 (Cache Cleaner), cache_mover1 and cache_mover2
- {who:"^plugin:cache-mover$",when:"/cache-mover/scripts/cache_mover3",say:"Cache Mover was looking for copies on the pool that are old enough to be removed. For that it compares them with the files on the array. It does this at the time set for it."},
+ {who:"^plugin:cache-mover$",when:"/cache-mover/scripts/cache_mover3",say:"Cache Mover was looking for copies on the pool that are old enough to be removed. For that it compares them with the files on the array."},
  {who:"^plugin:cache-mover$",when:"(^|/)rsync ",say:"Cache Mover was copying a file that is being used, or its folder, from the array to a pool. It does this by itself when a file stays open for some time."},
  {who:"^plugin:cache-mover$",when:"(^|/)find /mnt/disk",say:"Cache Mover was looking on all array disks for a film or episode that is being played, to copy it to a pool."},
  // https://github.com/alturismo/unraid-simple-mover simple-mover.page, scripts/simple_mover.sh, simple_mover_I.sh
- {who:"^plugin:simple-mover$",when:"(^|/)rsync (.* )?--dry-run(\\s|$)",say:"Simple Mover was comparing a share on a pool with the array, without moving anything: it is set to a test run. It does this at the time set for it, or when somebody starts it."},
- {who:"^plugin:simple-mover$",when:"(^|/)rsync ",say:"Simple Mover was moving files from a pool to the array. It does this at the time set for it, or when somebody starts it."},
+ {who:"^plugin:simple-mover$",when:"(^|/)rsync (.* )?--dry-run(\\s|$)",say:"Simple Mover was comparing a share on a pool with the array, without moving anything: it is set to a test run."},
+ {who:"^plugin:simple-mover$",when:"(^|/)rsync ",say:"Simple Mover was moving files from a pool to the array."},
  // https://github.com/EideardVMR/unraid-easybackup src/job.php
  {who:"^plugin:easybackup$",when:"/easybackup/job\\.php cleanup",say:"Easy Backup was removing old backups. It does this when a script or schedule that somebody made tells it to."},
  {who:"^plugin:easybackup$",when:"/easybackup/job\\.php backup",say:"Easy Backup was making a backup. A script, a schedule that somebody made, or a click on its page starts this."},
  // https://github.com/strike84/unraid-disk.space.management engine.php, run_handler.php, scripts/disk_space_management.sh
- {who:"^plugin:DiskSpaceManagement$",when:"(^|/)rsync ",say:"Disk Space Management was moving files from a disk that is nearly full to another one. It does this at the time set for it, or when somebody starts it.",todo:"Settings > Disk Space Management: set \"Scheduler\" to \"Disabled\". Nearly full disks are then no longer emptied by themselves."},
- {who:"^plugin:DiskSpaceManagement$",when:"/disk_space_management\\.sh",say:"Disk Space Management was checking how full your disks are, and which folders it could move. It does this at the time set for it, or when somebody starts it.",todo:"Settings > Disk Space Management: set \"Scheduler\" to \"Disabled\". Nearly full disks are then no longer emptied by themselves."},
+ {who:"^plugin:DiskSpaceManagement$",when:"(^|/)rsync ",say:"Disk Space Management was moving files from a disk that is nearly full to another one.",todo:"Settings > Disk Space Management: set \"Scheduler\" to \"Disabled\". Nearly full disks are then no longer emptied by themselves."},
+ {who:"^plugin:DiskSpaceManagement$",when:"/disk_space_management\\.sh",say:"Disk Space Management was checking how full your disks are, and which folders it could move.",todo:"Settings > Disk Space Management: set \"Scheduler\" to \"Disabled\". Nearly full disks are then no longer emptied by themselves."},
  // https://github.com/rizowski/unraid-docker-folders scripts/run-schedule.php, run-schedules.php
  {who:"^plugin:unraid-docker-folders-modern$",when:"(^|/)tar -?czf ",say:"Docker Folders was packing the data of a container into a backup. It does this by a schedule that somebody made on its page."},
  // https://github.com/jamesfreeman959/unraid-duc DiskUsageSettings.page, scripts/duc-index, scripts/apply-settings, include/api.php
@@ -938,7 +938,7 @@ window.SpinupJobs=[
  {when:"(^|/)snapraid (.* )?fix(\\s|$)",say:"SnapRAID was repairing or restoring files. Somebody starts this by hand."},
  {when:"(^|/)snapraid (.* )?check(\\s|$)",say:"SnapRAID was reading all files and the parity, to check them for damage. Nothing is changed."},
  {when:"(^|/)snapraid (.* )?(diff|touch)(\\s|$)",say:"SnapRAID was looking through all folders for files that are new or changed."},
- {when:"^(\\S*/)?((perl|python3?|bash|sh)\\s+(-\\S+\\s+)*)?(\\S*/)?snapraid-cron(\\s|$)",say:"SnapRAID was doing its maintenance: it updates its parity and checks a part of your files. It does this at the time set for it, or when somebody starts it."},
+ {when:"^(\\S*/)?((perl|python3?|bash|sh)\\s+(-\\S+\\s+)*)?(\\S*/)?snapraid-cron(\\s|$)",say:"SnapRAID was doing its maintenance: it updates its parity and checks a part of your files."},
  // ncdu: a program for the terminal
  {when:"^(\\S*/)?((perl|python3?|bash|sh)\\s+(-\\S+\\s+)*)?(\\S*/)?ncdu(\\s|$)",say:"ncdu was adding up the sizes of all files in a folder. Somebody starts this by hand."},
  // https://rclone.org/commands; the plugin's /usr/sbin/rclone runs rcloneorig
@@ -973,7 +973,7 @@ window.SpinupJobs=[
  // ZFS Buddy Backup, scripts/rc.buddybackup, deps/syncoid, deps/restrict_zfs, deps/sanoid
  {when:"/rc\\.buddybackup(\\.php)? restore_snapshot",say:"ZFS Buddy Backup was putting back data from a backup. Somebody started this."},
  {when:"/buddybackup/deps/restrict_zfs",say:"ZFS Buddy Backup on another server was connected to this one, to store its backup here or to look at it."},
- {when:"/rc\\.buddybackup(\\.php)? (send_backup|send_local_backup|create_snapshot_and_send)|/buddybackup/deps/syncoid",say:"ZFS Buddy Backup was copying your data to another server or another pool. It does this at the time that is set for it, or when somebody starts it."},
+ {when:"/rc\\.buddybackup(\\.php)? (send_backup|send_local_backup|create_snapshot_and_send)|/buddybackup/deps/syncoid",say:"ZFS Buddy Backup was copying your data to another server or another pool."},
  {who:"^plugin:buddybackup$",say:"ZFS Buddy Backup checks every minute whether it is time to make a snapshot or remove an old one. For that it reads the list of ZFS snapshots, and part of that list is on the disks.",ask:1},
  // https://github.com/jimsalterjrs/sanoid; the plugin itself sets no schedule
  {when:"^(\\S*/)?((perl|python3?|bash|sh)\\s+(-\\S+\\s+)*)?(\\S*/)?sanoid(\\s|$)",say:"Sanoid was making ZFS snapshots or removing old ones, by a schedule that somebody made."},
@@ -995,7 +995,7 @@ window.SpinupJobs=[
  // Encrypted Drive Manager, scripts/manage_events.sh, luks_info_viewer.sh, luks_management.sh, luks_headers_backup.sh
  {who:"^plugin:encrypted-drive-manager$",say:"Encrypted Drive Manager was reading or changing the encryption details at the start of a disk. Somebody opened its page or pressed a button there.",ask:1},
  // https://github.com/SimonFair/Snapshots include/snapping.php, include/lib.php
- {who:"^plugin:snapshots$",when:"/snapshots/include/snapping\\.php",say:"The Snapshots plugin was making or removing a snapshot, or copying one to another place. It does this at the time that is set for it, or when somebody starts it."},
+ {who:"^plugin:snapshots$",when:"/snapshots/include/snapping\\.php",say:"The Snapshots plugin was making or removing a snapshot, or copying one to another place."},
  {who:"^(web:|plugin:snapshots$)",when:"(^|/)btrfs (subvolume list\\s+-s?pu?[a-z]*R|property get )",say:"Somebody opened the page of the Snapshots plugin. It then looks for snapshots on every btrfs disk."},
  // SwapFile, scripts/rc.swapfile
  {who:"^(plugin:swapfile|script:rc\\.swapfile)$",say:"The SwapFile plugin was creating the swap file, or turning it on or off. It does this when the array starts or stops, or after a click on its page."},
@@ -1018,7 +1018,7 @@ window.SpinupJobs=[
  // https://github.com/masterwishx/ca.mover.tuning (also the older one of hugenbd); share_mover = the "Move Now" button of a share.
  // No "who": both scripts call themselves "mover", and after a click the plugin is no longer seen as the cause.
  {when:"/ca\\.mover\\.tuning/share_mover",say:"Mover Tuning was moving the files of one share. Somebody started this with the button \"Move Now\" of that share."},
- {who:"^plugin:ca\\.mover\\.tuning$",when:"(^|/)rsync .*(--archive|-a)|/unraid/move(\\s|$)|(^|/)cp -a --remove-destination",say:"Mover Tuning was moving files between the array and a pool. It does this at the time that is set for it, or when somebody starts it."},
+ {who:"^plugin:ca\\.mover\\.tuning$",when:"(^|/)rsync .*(--archive|-a)|/unraid/move(\\s|$)|(^|/)cp -a --remove-destination",say:"Mover Tuning was moving files between the array and a pool."},
  {when:"/ca\\.mover\\.tuning/age_mover",say:"Mover Tuning was looking for files to move, or moving them. For shares that move from the array to a pool, it goes through their folders on every array disk, even when there is nothing to move."},
  // https://github.com/unraid/recycle.bin scripts/rc.recycle.bin, scripts/inotify.recycle.activity
  {who:"^plugin:recycle\\.bin$",when:"rc\\.recycle\\.bin cron",say:"Recycle Bin was removing deleted files that are older than the set number of days. It does this by itself.",todo:"Settings > Recycle Bin: set \"Remove Aged Files on Schedule\" to \"Weekly\". Deleted files then take up space a few days longer."},
@@ -1039,12 +1039,12 @@ window.SpinupJobs=[
  // https://github.com/IkerSaint/ZFS-Master-Unraid nchan/zfs_master
  {who:"^plugin:zfs\\.master$",say:"ZFS Master reads the list of your ZFS datasets and snapshots again and again while the Main tab is open. Part of that list is on the disks, so they have to spin.",todo:"Settings > ZFS Master (or ZFS Master NG): set \"Refresh Interval\" to \"No refresh\". The list on the Main tab is then only updated when you press its refresh button.",ask:1},
  // https://github.com/JTok/unraid.vmbackup : runscript.php copies its script to /tmp/vmbackup/scripts/<config>/user-script.sh, so the cause is "script:user-script.sh"
- {when:"/tmp/vmbackup/scripts/|/vmbackup/runscript\\.php run_backup",say:"VM Backup was making a backup of your virtual machines, or removing old backups. It does this at the time that is set for it, or when somebody starts it."},
+ {when:"/tmp/vmbackup/scripts/|/vmbackup/runscript\\.php run_backup",say:"VM Backup was making a backup of your virtual machines, or removing old backups."},
  // https://github.com/sasa-fajkovic/unraid-rsync scripts/runner.php
  {who:"^plugin:unraid\\.rsync$",when:"/runner\\.php .*--trigger=schedule",say:"Unraid Rsync was copying new and changed files to another place. This is a job that runs by itself at a set time."},
  {who:"^plugin:unraid\\.rsync$",when:"/runner\\.php .*--trigger=manual",say:"Unraid Rsync was copying new and changed files to another place. Somebody started this job by hand."},
  // https://github.com/Teknicallity/easy-rsync scripts/rsync_backup.php: the same command for its schedule and its button
- {who:"^plugin:easy\\.rsync$",say:"Easy Rsync was copying new and changed files to your backup. It does this at the time that is set for it, or when somebody starts it."},
+ {who:"^plugin:easy\\.rsync$",say:"Easy Rsync was copying new and changed files to your backup."},
  // https://github.com/mstrhakr/compose_plugin scripts/backup_cron.sh, scripts/compose.sh, include/AutoUpdateRunner.php
  {who:"^plugin:compose\\.manager$",when:"/scripts/backup_cron\\.sh",say:"Compose Manager was making a backup of its project files. It does this by itself at a set time."},
  // https://github.com/Lazaros-Chalkidis/unraid-filesviewer include/filesviewer_worker.php; its timed script (filesviewer_recycle_cron.php) only looks at disks that are awake
@@ -1052,7 +1052,7 @@ window.SpinupJobs=[
  // https://github.com/donimax/unraid-check-mk-agent : xinetd runs it when the Checkmk server asks; df, zfs get, zpool status
  {when:"^(\\S*/)?((perl|python3?|bash|sh)\\s+(-\\S+\\s+)*)?(\\S*/)?check_mk(_caching)?_agent(\\s|$)",say:"Your Checkmk server asked this server how it is doing, for example how full its disks are. It asks this again and again, and does not read your files."},
  // https://github.com/johnpwhite/unraid-plg-aicliagents src/scripts/storage/backup_home.sh, scripts/storage/*.sh, scripts/aicli-shell.sh
- {who:"^plugin:unraid-aicliagents$",when:"(^|/)rsync -a (--numeric-ids|--dry-run --checksum) ",say:"AI CLI Agents was making or checking a backup of the files of its agents, or putting one back. It does this at the time that is set for it, or when somebody starts it."},
+ {who:"^plugin:unraid-aicliagents$",when:"(^|/)rsync -a (--numeric-ids|--dry-run --checksum) ",say:"AI CLI Agents was making or checking a backup of the files of its agents, or putting one back."},
  {who:"^(plugin:unraid-aicliagents$|system:|unknown:|program:)",file:"/(home|agent)_[^/]+\\.sqsh$",say:"AI CLI Agents was using the files in which it keeps its agents and their data. They are on this disk.",todo:"Settings > AI CLI Agents: at \"Where homes are stored\" and \"Where agents are stored\", press \"Change\" and choose an SSD pool."},
  {who:"^plugin:unraid-aicliagents$",say:"AI CLI Agents runs AI helpers such as Claude Code on this server. One of them was working, or the plugin was looking after its own files."},
  // https://github.com/desertwitch/nwipe-unRAID : started in a terminal; it reads disk details with smartctl before anything is erased
@@ -1087,9 +1087,9 @@ window.SpinupJobs=[
  {who:"^plugin:prometheus_smartctl_exporter$",say:"It asks your disks about their health again and again, for a dashboard such as Grafana. It does not read your files, and it leaves sleeping disks alone."},
  // https://github.com/unraid/webgui/blob/master/emhttp/plugins/dynamix/scripts/monitor
  {who:"^plugin:dynamix$",when:"(^|/)btrfs filesystem show [0-9a-f]{8}-",say:"Unraid was checking whether a btrfs pool is complete. If it cannot find the pool, it looks for it on all disks.",ask:1},
- {who:"^plugin:dynamix$",when:"(^|/)btrfs scrub start|/btrfs_scrub(\\s|$)",say:"Unraid was checking all files of a btrfs disk or pool for damage. It does this at the time that is set for it, or when somebody starts it."},
- {who:"^plugin:dynamix$",when:"(^|/)zpool scrub |/zfs_scrub(\\s|$)",say:"Unraid was checking all files of a ZFS disk or pool for damage. It does this at the time that is set for it, or when somebody starts it."},
- {who:"^plugin:dynamix$",when:"(^|/)btrfs balance start|/btrfs_balance(\\s|$)",say:"Unraid was rearranging the data of a btrfs disk or pool. It does this at the time that is set for it, or when somebody starts it."},
+ {who:"^plugin:dynamix$",when:"(^|/)btrfs scrub start|/btrfs_scrub(\\s|$)",say:"Unraid was checking all files of a btrfs disk or pool for damage."},
+ {who:"^plugin:dynamix$",when:"(^|/)zpool scrub |/zfs_scrub(\\s|$)",say:"Unraid was checking all files of a ZFS disk or pool for damage."},
+ {who:"^plugin:dynamix$",when:"(^|/)btrfs balance start|/btrfs_balance(\\s|$)",say:"Unraid was rearranging the data of a btrfs disk or pool."},
  // https://forums.unraid.net/topic/77621-every-minute-disk-activity-on-array-prevents-sleep-state/
  {who:"^(system:|unknown:|program:)",file:"/system/(docker/docker(-xfs)?\\.img|libvirt/libvirt\\.img)$",say:"Unraid was using the file in which it keeps your containers, or the settings of your virtual machines. It is on this disk, so the disk is used again and again.",todo:"Move the share system to an SSD pool, if there is room. Make a backup first: parity does not protect files on a pool. On the Shares tab, choose the pool as primary storage, the array as secondary storage and a mover action from the array to the pool. Turn off Docker and the VM manager in Settings, start the mover on the Main tab, and turn them on again when it has finished."},
  // https://github.com/hernandito/unCommander
