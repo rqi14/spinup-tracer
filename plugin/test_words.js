@@ -35,7 +35,7 @@ is('Immich, no command line',c('immich_server',''),['ffmpeg'],'What it was doing
 is('Immich, its database',c('immich_postgres','postgres: walwriter'),['postgres'],'postgres (a database)','!Immich');
 is('image instead of a name',{type:'image',name:'lscr.io/linuxserver/sonarr:latest',cmd:'/app/sonarr/bin/ffprobe -i x'},['ffprobe'],'Sonarr was opening a video','Analyse video files');
 is('Plex as a plugin',{type:'program',name:'Plex Media Scan',cmd:'/usr/lib/plexmediaserver/Plex Media Scanner --analyze'},[],'examining a media file');
-is('ffmpeg of the server',{type:'program',name:'ffmpeg',cmd:'ffmpeg -analyzeduration 1 -probesize 1'},['ffmpeg'],'converts or plays','!Jellyfin');
+is('ffmpeg of the server',{type:'program',name:'ffmpeg',cmd:'ffmpeg -analyzeduration 1 -probesize 1'},['ffmpeg'],'converts or copies','!Jellyfin');
 is('app with its files on the array',c('sonarr','/app/sonarr/bin/Sonarr -nobrowser',{apps:{disk3:'appdata'}}),['Sonarr'],'or saving its own data','on disk3 (share appdata)','!After Manual Refresh');
 is('app, but not what it did',c('sonarr','/app/sonarr/bin/Sonarr -nobrowser'),['Sonarr'],'or saving its own data','!Settings >');
 is('a database named after the app',c('PostgreSQL_Immich','postgres: walwriter'),['postgres'],'!This is Immich');
@@ -234,7 +234,14 @@ is('calibre is not Calibre-Web',c('calibre','',{cmds:['/usr/bin/calibre'],ops:['
 is('Backrest',c('backrest','',{cmds:['/bin/restic backup --json /userdata']}),[],'Backrest was making a backup.');
 is('only read',{type:'container',name:'jellyfin',cmds:['/usr/bin/jellyfin --x'],ops:['OPEN','READ']},[],'or it was scanning the library','!deleting');
 is('only deleted',{type:'container',name:'jellyfin',cmds:['/usr/bin/jellyfin --x'],ops:['RMDIR','UNLINK'],write:true},[],'Jellyfin was deleting files.','!watching');
-is('parity, so it wrote',{type:'container',name:'qbittorrent',cmds:['/app/qbittorrent-nox'],ops:['READ'],write:true},[],'qBittorrent was downloading.','!sharing');
+is('parity, so it wrote',{type:'container',name:'qbittorrent',cmds:['/app/qbittorrent-nox'],ops:['READ'],write:true},[],'qBittorrent was downloading, or','!sharing');
+is('only looked up',{type:'container',name:'qbittorrent',cmds:['/app/qbittorrent-nox'],ops:['LOOKUP']},[],'qBittorrent was looking up a file or folder.','!sharing');
+is('a video, deleted',{type:'container',name:'jellyfin',cmds:['/usr/bin/jellyfin --x'],files:['/m/a.mkv'],ops:['UNLINK'],write:true},[],'Jellyfin was deleting files.','!watching');
+is('a video, read',{type:'container',name:'jellyfin',cmds:['/usr/bin/jellyfin --x'],files:['/m/a.mkv'],ops:['READ']},[],'Direct Play');
+is('made over the network',{type:'program',name:'nfsd',cmds:['nfsd'],ops:['MKNOD']},[],'It was creating files.');
+is('the latest use is not this wake-up',{type:'plugin',name:'dynamix.file.integrity',by:['/usr/local/emhttp/plugins/dynamix.file.integrity/scripts/watcher a -b3'],cmds:['setfattr -n user.blake3 -v 1 /mnt/disk2/a'],parents:['bash /x.sh']},[],'checks that files are intact','!new or changed file');
+is('cat that wrote',{type:'container',name:'thing',cmds:['cat'],ops:['WRITE'],write:true},['cat'],'cat (writes a file)');
+is('SnapRAID touch',{type:'program',name:'snapraid',cmds:['snapraid touch']},['snapraid'],'adjusting the dates');
 is('deleted over the network',{type:'program',name:'nfsd',cmds:['nfsd'],ops:['UNLINK']},[],'It was deleting files.');
 is('Jellyfin, cut-off ffprobe',{type:'container',name:'jellyfin',cmd:'/usr/lib/jellyfin-ffmpeg/ffprobe -analyzeduration 200M -probesize 1G -i'},[],'reading the details of a file');
 is('a tool from the image of an app',{type:'image',name:'linuxserver/jellyfin',cmd:'/usr/lib/jellyfin-ffmpeg/ffprobe -v error -count_packets -select_streams v:0 x'},[],'A whole video was read','!Jellyfin');

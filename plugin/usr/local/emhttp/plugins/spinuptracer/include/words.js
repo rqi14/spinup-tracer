@@ -6,12 +6,12 @@ var T=window.SpinupTimeline, E=T.esc, APPS=window.SpinupApps||[], JOBS=window.Sp
 // What a program does, to follow its name: "tar (packs files into one archive)".
 var DOES={
  cat:'reads a file, or writes one',cp:'copies files',mv:'moves or renames files',rm:'deletes files',mkdir:'creates folders',rmdir:'removes empty folders',touch:'creates a file or changes its date',
- chown:'changes who owns a file',chmod:'changes who may use a file',ln:'creates shortcuts to files',stat:'asks for the size and date of a file',ls:'lists what is in a folder',du:'adds up the sizes of all files in a folder',df:'asks how full the disks are',
+ chown:'changes who owns a file',chmod:'changes who may use a file',ln:'creates links to files',stat:'asks for the size and date of a file',ls:'lists what is in a folder',du:'adds up the sizes of all files in a folder',df:'asks how full the disks are',
  find:'goes through folders and looks for files',grep:'searches for text in files',updatedb:'makes a list of all files, for searching',head:'reads the beginning of a file',tail:'reads the end of a file',wc:'counts the lines of a file',sed:'changes text in files',awk:'works on text in files',dd:'copies data',sync:'writes unsaved data to the disks',
  tar:'packs files into one archive, or unpacks them',zip:'packs files',unzip:'unpacks files',gzip:'packs a file',zstd:'packs or unpacks a file',xz:'packs or unpacks a file','7z':'packs or unpacks files',unrar:'unpacks files',
  rsync:'copies files that are new or changed',rclone:'copies files to or from cloud storage',restic:'makes and checks backups',borg:'makes and checks backups',duplicati:'makes backups',scp:'copies files from or to another computer','sftp-server':'gives files to another computer over ssh',curl:'downloads or uploads',wget:'downloads',
  md5sum:'reads whole files to calculate a checksum',sha1sum:'reads whole files to calculate a checksum',sha256sum:'reads whole files to calculate a checksum',b2sum:'reads whole files to calculate a checksum',b3sum:'reads whole files to calculate a checksum',
- ffmpeg:'converts or plays video and sound',ffprobe:'reads the details of a video',HandBrakeCLI:'converts video',mkvmerge:'puts video files together',exiftool:'reads the details of photos',
+ ffmpeg:'converts or copies video and sound',ffprobe:'reads the details of a video',HandBrakeCLI:'converts video',mkvmerge:'puts video files together',exiftool:'reads the details of photos',
  smartctl:'asks a disk for its health and temperature',hdparm:'asks a disk for its state or changes its settings',sdspin:'asks a disk whether it is spinning, or starts and stops it',btrfs:'checks or manages a btrfs disk',xfs_repair:'checks an XFS file system',
  smbd:'gives files to other computers over the network (SMB, used by Windows and Mac)',nfsd:'gives files to other computers over the network (NFS)',shfs:'handles the user shares of Unraid',mover:'moves files between the pools and the array, as set in the shares',move:'moves files between the pools and the array',
  dockerd:'runs the Docker containers, keeps their logs and downloads their updates',containerd:'runs the Docker containers',mc:'a file manager for the terminal',sqlite3:'reads or changes a database',mysqld:'a database',mariadbd:'a database',postgres:'a database','redis-server':'a database',mongod:'a database',
@@ -35,8 +35,8 @@ var PLUGINS={
  share_size:'Unraid adds up how much a share uses on each disk, after a click on Compute on the Shares tab.',disk_size:'Unraid adds up how much each share uses on a disk, after a click on Compute.',
  'recycle.bin':'It adds up the size of the deleted files, or removes old ones.','dynamix.docker.manager':'The Docker page of Unraid: it looks for updates of your containers, or changes them.'};
 // What the array does by itself.
-var ARRAY={'Parity check':'Unraid is comparing all disks of the array with the parity, from beginning to end. This keeps them awake until it has finished.','Read check':'Unraid is reading all data disks from beginning to end. This keeps them awake until it has finished.',
- 'Parity sync':'Unraid is reading all data disks to work out the parity. This keeps them awake until it has finished.','Disk rebuild':'Unraid is working out the contents of a replaced disk from all the others. This keeps them awake until it has finished.'};
+var ARRAY={'Parity check':'Unraid was reading all disks of the array, to compare them with the parity. This keeps them awake until it has finished.','Read check':'Unraid was reading all data disks from beginning to end. This keeps them awake until it has finished.',
+ 'Parity sync':'Unraid was reading all data disks to work out the parity. This keeps them awake until it has finished.','Disk rebuild':'Unraid was working out the contents of a replaced disk from all the others. This keeps them awake until it has finished.'};
 function re(s){return RX[s]||(RX[s]=new RegExp(s,'i'))}
 // The program of a command line, without its arguments: a backup of /appdata/sonarr is not Sonarr. For Python and the like, what it runs.
 function program(cmd){
@@ -68,16 +68,20 @@ function doing(app,cmds,progs,files){
 function acts(ops,write){
   if(!ops||!ops.length) return '';
   var has=function(s){return ops.some(function(o){return (' '+s+' ').indexOf(' '+o+' ')>=0})};
-  if(has('WRITE CREATE MKNOD MKDIR SYMLINK LINK FALLOCATE COPY_FILE_RANGE')) return 'writing files';
+  if(has('WRITE FALLOCATE COPY_FILE_RANGE')) return 'writing files';
+  if(has('CREATE MKNOD SYMLINK LINK')) return 'creating files';
+  if(has('MKDIR')) return 'creating folders';
   if(has('UNLINK RMDIR')) return has('UNLINK')?'deleting files':'deleting folders';
   if(has('RENAME RENAME2')) return 'renaming or moving files';
   if(has('SETATTR SETXATTR REMOVEXATTR')) return 'changing the date, owner or permissions of files';
-  return write?'changing files or folders':'reading';
+  // A name looked up says nothing about what it was for. META: what was read is not known.
+  return write?'changing files or folders':ops.every(function(o){return /^(LOOKUP|GETATTR|STATFS|ACCESS|FORGET)$/.test(o)})?'looking up a file or folder':'reading';
 }
 // The sentence of a rule that leaves it open, made as exact as the record allows.
 function sayOf(i,app,act){
+  if(act&&(act==='looking up a file or folder'?i.unclear||i.play:i.play&&i.file&&act!=='reading')) return app.app+' was '+act+'.';
   if(!i.unclear||!act) return i.say;
-  return act==='reading'?i.read||i.say:/^(writing|changing files)/.test(act)&&i.wrote||app.app+' was '+act+'.';
+  return act==='reading'?i.read||i.say:/^(writing|creating|changing files)/.test(act)&&i.wrote||app.app+' was '+act+'.';
 }
 function hit(s,l){return (l||[]).some(function(x){return re(s).test(x||'')})}
 // The job of a plugin, of Unraid or of another computer, see SpinupJobs.
@@ -121,7 +125,7 @@ function explain(x,progs){
   // Unraid's own mover, not a script of that name.
   var mover=t!=='container'&&(x.cmds?x.cmds.concat(x.parents||[]):[x.cmd,x.by]).some(function(c){return /(^|\s)\/usr\/local\/s?bin\/mover?(\.old)?(\s|$)/.test(c||'')});
   var basic=n==='basic commands', keyed=/^(ssh|cron|at|web|terminal|program)$/.test(t)&&!basic?n.split(', '):[], other=(progs||[]).concat(x.cmds?[]:[base(x.cmd)]).filter(function(p){return keyed.indexOf(p)<0});
-  var act=acts(x.ops,x.write), cmds=(x.cmds||[x.cmd]).filter(Boolean), app=appOf(t,n,cmds), is=app&&doing(app,cmds,progs||[],x.files), job=!app&&jobOf(t+':'+n,cmds.concat(x.parents||[],x.by||[]),x.files,x.write);
+  var act=acts(x.ops,x.write), cmds=(x.cmds||[x.cmd]).filter(Boolean), app=appOf(t,n,cmds), is=app&&doing(app,cmds,progs||[],x.files), job=!app&&jobOf(t+':'+n,cmds.concat(x.parents||[],!x.cmds&&x.by||[]),x.files,x.write);   // by = of the latest use, not of this wake-up
   what.push(...({vm:['Which program inside the virtual machine used the disk cannot be seen.'],
     web:keyed.concat(other).indexOf('emhttpd')>=0?[]:['Usually because one of its pages was open.'],system:['Unraid did its own work on the disk, or saved data for a program that was not seen.'],
     array:own(ARRAY,n)?[ARRAY[n]]:[],
@@ -140,14 +144,17 @@ function explain(x,progs){
   var list=(!x.cmds&&x.seen||[]).slice(0,5);
   if(list.some(function(s){return what[0]==='Last seen: '+s[0].replace(/^In the/,'in the')})||list.length&&app&&!is.known.length) what=[];
   if(app&&!what.length&&!list.length) what.push('What it was doing is not known.');
-  if(!app&&!share&&!(basic&&!x.cmds)&&!/^(vm|system|unknown|array)$/.test(t)&&does(keyed.concat(other))) what.push(does(keyed.concat(other),x.cmds?'':'Programs seen'));
+  if(!app&&!share&&!(basic&&!x.cmds)&&!/^(vm|system|unknown|array)$/.test(t)&&does(keyed.concat(other))){
+    var d=does(keyed.concat(other),x.cmds?'':'Programs seen'); if(x.cmds&&/^Program: cat /.test(d)) d=act==='writing files'?'Program: cat (writes a file).':act==='reading'?'Program: cat (reads a file).':d;
+    what.push(d);
+  }
   if((t==='plugin'||t==='script')&&own(PLUGINS,n)) what=[PLUGINS[n]];
   if(job) what=[(x.cmds||!job.when&&!job.file?'':'Last seen: ')+job.say];
   // Parity only works when something is written, so the last command was not all it did.
   if(t==='image'&&job&&!x.cmds&&T.names(x.awake_per_disk||{}).some(function(d){return /^parity/.test(d)})) what.push('It also wrote files to the array.');
   if(!app&&!what.length&&x.cmds&&act){   // nothing else is known: at least what the record shows
     var did=(x.ops||[]).join(' ');
-    if(act==='reading') act=/\bREAD\b/.test(did)?'reading files':/READDIR/.test(did)?'listing folders':/LOOKUP|GETATTR|STATFS/.test(did)?'looking up a file or folder':'';
+    if(act==='reading') act=/\bREAD\b/.test(did)?'reading files':/READDIR/.test(did)?'listing folders':'';
     if(act&&act!=='changing files or folders') what.push('It was '+act+'.');
   }
   if(x.cmds&&x.noio&&t!=='unknown'){   // only what asks the disk itself can wake it without reading
@@ -191,7 +198,8 @@ function explain(x,progs){
 }
 function html(x,progs){
   var e=explain(x,progs);
-  var s=e.list||[], l=s.length===1?' '+E(s[0][0].replace(/^I(t|n) /,'i$1 ')):s.map(function(s){return '<br>'+s[1]+'&times; '+E(s[0])}).join('');
+  var s=e.list||[], l=s.length===1?' '+E(s[0][0].replace(/^I(t|n) /,'i$1 ')):s.map(function(s){return '<br>'+s[1]+'&times; '+E(s[0])}).join(''), left=s.length>1?x.count-s.reduce(function(n,s){return n+s[1]},0):0;
+  if(left>0) l+='<br>'+left+'&times; something else, or not known';
   return e.what.length+e.todo.length||l?'<div class="dw-plain">'+E(e.what.join(' '))+(l?(e.what.length?'<br>':'')+'When it woke a disk:'+l:'')+(e.todo.length?'<br><b>What you can do:</b> '+E(e.todo.join(' ')):'')+'</div>':'';
 }
 window.SpinupWords={explain:explain,html:html,does:does,every:every,mainTime:mainTime,clock:clock,

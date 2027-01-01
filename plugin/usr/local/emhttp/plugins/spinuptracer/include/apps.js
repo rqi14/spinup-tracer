@@ -49,7 +49,7 @@ window.SpinupApps=[
   is:[
    {when:"^(\\S*/)?jellyfin(\\s|$)",file:"\\.(jpe?g|png|webp)$",say:"Someone was looking through the library in Jellyfin, or it was scanning. It read a picture, for example a cover that is stored next to your videos."},
    {when:"^(\\S*/)?jellyfin(\\s|$)",file:"\\.(mkv|mp4|m4v|avi|m?ts|m2ts|mov|wmv|webm|mpe?g|iso)$",say:"Jellyfin itself had a video open. That is most likely someone watching without conversion (Direct Play).",play:1},
-   {when:"^(\\S*/)?jellyfin(\\s|$)",say:"Jellyfin was reading for someone watching without conversion or only browsing, scanning the library, or saving or deleting files.",read:"Jellyfin was reading for someone watching without conversion or only browsing, or it was scanning the library.",wrote:"Jellyfin was saving files, for example pictures or details next to your videos.",unclear:1},
+   {when:"^(\\S*/)?jellyfin(\\s|$)",say:"Jellyfin was reading for someone watching without conversion or only browsing, scanning the library, or saving or deleting files.",read:"Jellyfin was reading files: somebody was watching or browsing, or it was scanning the library.",wrote:"Jellyfin was saving files, for example pictures or details next to your videos.",unclear:1},
    {when:"(^|/)ffmpeg -loglevel error ",say:"In the background, Jellyfin was making the small preview pictures you see when you move along the time bar (trickplay).",todo:"Dashboard > Libraries > Manage library: turn off \"Enable trickplay image extraction\". You lose the preview pictures: Jellyfin makes no new ones, and the task \"Generate Trickplay Images\" also deletes the existing ones, unless they are saved next to the videos."},
    {when:"(^|/)ffmpeg (-f \\S+ )?(-skip_frame nokey )?-ss \\S+ -i |-threads \\d+ -v quiet -vframes 1",say:"In the background, Jellyfin was taking a still picture out of a video, for a chapter or as its cover."},
    {when:"(^|/)ffmpeg -hide_banner (-threads \\d+ )?-loglevel ",say:"In the background, the Intro Skipper add-on of Jellyfin was examining a video to find its intro and credits.",todo:"Dashboard > Scheduled Tasks > \"Detect and Analyze Media Segments\": change its time. The add-on may also examine new videos when they are added; this does not change that."},
@@ -69,7 +69,7 @@ window.SpinupApps=[
   is:[
    {when:"^(\\S*/)?(dotnet \\S*/)?EmbyServer",file:"\\.(jpe?g|png|webp)$",say:"Someone was looking through the library in Emby, or it was scanning. It read a picture, for example a cover that is stored next to your videos.",todo:"Settings > Library, the \"...\" menu of the library: turn on \"Keep a cached copy of images in the server's metadata folder\". This takes more space there, and scans take longer."},
    {when:"^(\\S*/)?(dotnet \\S*/)?EmbyServer(\\.dll)?(\\s|$)",file:"\\.(mkv|mp4|m4v|avi|m?ts|m2ts|mov|wmv|webm|mpe?g|iso)$",say:"Emby itself had a video open. That is most likely someone watching without conversion (Direct Play).",play:1},
-   {when:"^(\\S*/)?(dotnet \\S*/)?EmbyServer(\\.dll)?(\\s|$)",say:"Emby was reading for someone watching without conversion or only browsing, scanning the library, or saving or deleting files.",read:"Emby was reading for someone watching without conversion or only browsing, or it was scanning the library.",wrote:"Emby was saving files, for example pictures or details next to your videos.",unclear:1},
+   {when:"^(\\S*/)?(dotnet \\S*/)?EmbyServer(\\.dll)?(\\s|$)",say:"Emby was reading for someone watching without conversion or only browsing, scanning the library, or saving or deleting files.",read:"Emby was reading files: somebody was watching or browsing, or it was scanning the library.",wrote:"Emby was saving files, for example pictures or details next to your videos.",unclear:1},
    {when:"-t 00:10:00\\.000 -ac 1 |-f chromaprint",say:"In the background, Emby was examining an episode to find its intro.",todo:"Scheduled Tasks > \"Detect Episode Intros\": choose a time when the disks are awake anyway."},
    {when:"-print_graphs_file |ffmpeg-(transcode|remux|directstream)-",say:"Emby was converting a video for someone who was playing it.",play:1},
    {when:" -skip_interval \\d",say:"In the background, Emby was making the preview pictures you see when you jump through a video."},
@@ -83,9 +83,9 @@ window.SpinupApps=[
  {app:"Sonarr",ctr:"(^|[^a-z0-9])(sonarr)([-_. ]?(app|server|web|docker|main|vpn|[0-9]|4k|uhd|hd|anime|tv|movies|develop|nightly))*$",prog:"(^|/)Sonarr(\\s|$)",
   tasks:{"RefreshSeries":"Refresh Series","RescanSeries":"Rescan Series","CleanUpRecycleBin":"Clean Up Recycle Bin"},
   // src/NzbDrone.Core/Tv/RefreshSeriesService.cs
-  change:{"RefreshSeries":"Settings > Media Management, click Show Advanced, then set \"Rescan Series Folder after Refresh\" to \"After Manual Refresh\". Files that something else adds, changes or deletes are then no longer noticed by themselves."},
+  change:{"RefreshSeries":"Settings > Media Management, click Show Advanced, then set \"Rescan Series Folder after Refresh\" to \"After Manual Refresh\". It then only notices what other programs add, change or delete when you refresh by hand."},
   is:[
-   {when:"(^|/)ffprobe(\\s|$)",say:"Sonarr was opening a video file to read its resolution, length and codec, usually because the file is new or changed.",todo:"Settings > Media Management, click Show Advanced, then under File Management turn off \"Analyse video files\". Sonarr then no longer knows the resolution and codec of new files. This only stops it for files that are already in your series folders: a new download is still examined once when it is brought in."},
+   {when:"(^|/)ffprobe(\\s|$)",say:"Sonarr was opening a video file to read its resolution, length and codec, usually because the file is new or changed.",todo:"Settings > Media Management, click Show Advanced, then under File Management turn off \"Analyse video files\". Sonarr then no longer examines files that are already in your series folders. A new download is still examined once, when it is brought in."},
    {file:"(^|/)sonarr_write_test\\.txt$",say:"Sonarr was testing whether it may write to a folder. It does this regularly for its recycling bin, and once when you add or change a folder."},
    {when:"(^|/)Sonarr(\\s|$)",file:"(^|/)\\.plexmatch$",say:"Sonarr was writing a small file that tells Plex which series this is. Plex may then scan that folder.",todo:"Settings > Metadata > Plex: turn off \"Series Plex Match File\". Plex then has to recognise the series by its folder name."},
    {when:"(^|/)Sonarr(\\s|$)",file:"\\.nfo$|(^|[-/])(poster|fanart|banner|thumb|clearlogo|landscape|season[^/]*)\\.(jpe?g|png)(\\.part)?$",say:"Sonarr was saving pictures or details next to your episodes, for a media player that reads them.",todo:"Settings > Metadata: turn off what your media player does not use. Sonarr then no longer saves these files."},
@@ -97,9 +97,9 @@ window.SpinupApps=[
  {app:"Radarr",ctr:"(^|[^a-z0-9])(radarr)([-_. ]?(app|server|web|docker|main|vpn|[0-9]|4k|uhd|hd|anime|tv|movies|develop|nightly))*$",prog:"(^|/)Radarr(\\s|$)",
   tasks:{"RefreshMovie":"Refresh Movie","RescanMovie":"Rescan Movie","CleanUpRecycleBin":"Clean Up Recycle Bin"},
   // src/NzbDrone.Core/Movies/RefreshMovieService.cs
-  change:{"RefreshMovie":"Settings > Media Management, click Show Advanced, then set \"Rescan Movie Folder after Refresh\" to \"After Manual Refresh\". Files that something else adds, changes or deletes are then no longer noticed by themselves."},
+  change:{"RefreshMovie":"Settings > Media Management, click Show Advanced, then set \"Rescan Movie Folder after Refresh\" to \"After Manual Refresh\". It then only notices what other programs add, change or delete when you refresh by hand."},
   is:[
-   {when:"(^|/)ffprobe(\\s|$)",say:"Radarr was opening a video file to read its resolution, length and codec, usually because the file is new or changed.",todo:"Settings > Media Management, click Show Advanced, then under File Management turn off \"Analyze video files\". Radarr then no longer knows the resolution and codec of new files. This only stops it for files that are already in your movie folders: a new download is still examined once when it is brought in."},
+   {when:"(^|/)ffprobe(\\s|$)",say:"Radarr was opening a video file to read its resolution, length and codec, usually because the file is new or changed.",todo:"Settings > Media Management, click Show Advanced, then under File Management turn off \"Analyze video files\". Radarr then no longer examines files that are already in your movie folders. A new download is still examined once, when it is brought in."},
    {file:"(^|/)radarr_write_test\\.txt$",say:"Radarr was testing whether it may write to a folder. It does this regularly for its recycling bin, and once when you add or change a folder."},
    {when:"(^|/)Radarr(\\s|$)",file:"\\.nfo$|(^|[-/])(poster|fanart|banner|thumb|clearlogo|landscape|season[^/]*)\\.(jpe?g|png)(\\.part)?$",say:"Radarr was saving pictures or details next to your movies, for a media player that reads them.",todo:"Settings > Metadata: turn off what your media player does not use. Radarr then no longer saves these files."},
    {when:"(^|/)Radarr(\\s|$)",say:"Radarr was checking your movie folders, looking for new releases, bringing in a finished download, or saving its own data.",read:"Radarr was checking your movie folders, or reading a finished download.",wrote:"Radarr was bringing in a finished download, or saving its own data.",unclear:1},
@@ -121,7 +121,7 @@ window.SpinupApps=[
  {app:"Bazarr",ctr:"(^|[^a-z0-9])(bazarr)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"/bazarr(/bin)?/(bazarr/)?(bazarr|main)\\.py",
   tasks:{"DiskIndex.sonarr":"Update All Episode Subtitles from Disk","DiskIndex.radarr":"Update All Movie Subtitles from Disk"},
   // frontend/src/pages/Settings/Scheduler
-  change:{"DiskIndex.sonarr":"Settings > Scheduler: set \"Update All Episode Subtitles from Disk\" to \"Weekly\" or \"Manually\". Subtitles that you add or remove yourself are then noticed later.","DiskIndex.radarr":"Settings > Scheduler: set \"Update All Movie Subtitles from Disk\" to \"Weekly\" or \"Manually\". Subtitles that you add or remove yourself are then noticed later."},
+  change:{"DiskIndex.sonarr":"Settings > Scheduler: set \"Update All Episode Subtitles from Disk\" to \"Weekly\" or \"Manually\". Subtitles that you add or remove yourself are then noticed later, or only when you start this by hand.","DiskIndex.radarr":"Settings > Scheduler: set \"Update All Movie Subtitles from Disk\" to \"Weekly\" or \"Manually\". Subtitles that you add or remove yourself are then noticed later, or only when you start this by hand."},
   is:[
    {when:"(^|/)(ffprobe|mediainfo)(\\s|$)",say:"Bazarr was looking inside a video for the subtitles it already contains, normally because the file is new or changed."},
    {when:"subsync_worker\\.py|(^|/)ffmpeg .*-loglevel fatal -nostdin -i ",say:"Bazarr was reading a video to adjust the timing of its subtitles."},
@@ -146,10 +146,10 @@ window.SpinupApps=[
   is:[
    {when:"(^|/)ffmpeg (.* )?-nostdin -nostats -i ",say:"Immich was converting a video while someone was watching it.",play:1},
    {when:"(^|/)ffmpeg (-skip_frame nointra|-sws_flags accurate_rnd)",say:"Immich was making the preview picture of a video, normally because it is new."},
-   {when:"(^|/)ffmpeg(\\s|$)",say:"Immich was converting a video so that every browser can play it, normally because it is new."},
+   {when:"(^|/)ffmpeg(\\s|$)",say:"Immich was converting a video so that most browsers can play it, normally because it is new."},
    {when:"(^|/)(ffprobe|exiftool)(\\s|$)",say:"Immich was reading or writing the details of a photo or video (date, place, size), normally because it is new."},
    {when:"(^|/)pg_dump(all)?(\\s|$)",say:"Immich was saving a safety copy of its database, which it does at a set time."},
-   {when:"^immich-api(\\s|$)",say:"Most likely someone was looking at photos, or a phone was uploading them, perhaps by itself."},
+   {when:"^immich-api(\\s|$)",say:"Most likely someone was looking at photos or videos, or a phone was uploading them, perhaps by itself.",read:"Most likely someone was looking at photos or videos in Immich.",wrote:"Most likely a phone or computer was uploading photos or videos, perhaps by itself.",unclear:1},
    {when:"^immich(\\s|$)",say:"In the background, Immich was processing new photos, saving its database, checking your files or scanning external libraries.",unclear:1},
   ]},
  {app:"Immich machine learning",ctr:"(^|[^a-z0-9])immich[-_. ]?machine[-_. ]?learning([-_. ]?[0-9])*$",prog:"immich_ml",
@@ -175,25 +175,25 @@ window.SpinupApps=[
  // https://github.com/qbittorrent/qBittorrent/blob/release-5.3.2/src/webui/www/private/views/preferences.html
  {app:"qBittorrent",ctr:"(^|[^a-z0-9])(qbittorrent|qbit)([-_. ]?(app|server|web|docker|main|vpn|[0-9]|nox|official))*$",prog:"(^|/)qbittorrent(-nox\\S*)?(\\s|$)",
   is:[
-   {file:"/BT_backup/.*\\.(fastresume|torrent)$",only:"/BT_backup/|\\.(conf|log|lock|dat)$",say:"qBittorrent was saving the progress of your torrents, which it does regularly while they are active. It did not need the downloaded files for this.",todo:"Keep its appdata folder on an SSD pool."},
-   {when:"(^|/)qbittorrent(-nox\\S*)?(\\s|$)",say:"qBittorrent was sharing files with other people, downloading, or checking a finished download.",read:"qBittorrent was sharing files with other people, or checking a finished download.",wrote:"qBittorrent was downloading.",unclear:1},
+   {file:"/BT_backup/.*\\.(fastresume|torrent)$",only:"/BT_backup/|\\.(conf|log|lock|dat)$",say:"qBittorrent was saving or loading the progress of your torrents. It did not need the downloaded files for this.",todo:"Keep its appdata folder on an SSD pool."},
+   {when:"(^|/)qbittorrent(-nox\\S*)?(\\s|$)",say:"qBittorrent was sharing files with other people, downloading, or checking a finished download.",read:"qBittorrent was sharing files with other people, or checking a finished download.",wrote:"qBittorrent was downloading, or saving its own data.",unclear:1},
   ]},
  // https://github.com/transmission/transmission/blob/4.1.5/web/src/prefs-dialog.js
  // https://github.com/transmission/transmission/blob/4.1.5/web/src/overflow-menu.js
  {app:"Transmission",ctr:"(^|[^a-z0-9])(transmission)([-_. ]?(app|server|web|docker|main|vpn|[0-9]|openvpn))*$",prog:"(^|/)transmission-daemon(\\s|$)|^transmission-da",
   is:[
-   {when:"transmission-da",say:"Transmission was sharing files with other people, downloading, or checking a download.",read:"Transmission was sharing files with other people, or checking a download.",wrote:"Transmission was downloading.",unclear:1},
+   {when:"transmission-da",say:"Transmission was sharing files with other people, downloading, or checking a download.",read:"Transmission was sharing files with other people, or checking a download.",wrote:"Transmission was downloading, or saving its own data.",unclear:1},
   ]},
  // https://github.com/deluge-torrent/deluge/blob/deluge-2.2.0/deluge/ui/web/js/deluge-all/preferences/QueuePage.js
  {app:"Deluge",ctr:"(^|[^a-z0-9])(deluge)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"(^|/)deluged(\\s|$)",
   is:[
-   {when:"(^|/)deluged(\\s|$)",say:"Deluge was sharing files with other people, downloading, or checking a download.",read:"Deluge was sharing files with other people, or checking a download.",wrote:"Deluge was downloading.",unclear:1},
+   {when:"(^|/)deluged(\\s|$)",say:"Deluge was sharing files with other people, downloading, or checking a download.",read:"Deluge was sharing files with other people, or checking a download.",wrote:"Deluge was downloading, or saving its own data.",unclear:1},
   ]},
  // https://github.com/sabnzbd/sabnzbd/blob/5.2.1/sabnzbd/skintext.py
  // https://github.com/sabnzbd/sabnzbd/blob/5.2.1/sabnzbd/constants.py
  {app:"SABnzbd",ctr:"(^|[^a-z0-9])(sabnzbd|sab)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"SABnzbd(\\.py)?",
   is:[
-   {when:"(^|/)(unrar|7zz?|par2)(\\s|$)",reads:1,say:"SABnzbd was repairing or unpacking a finished download.",todo:"Config > Folders: put \"Temporary Download Folder\" on an SSD. The finished files are still written to their own folder."},
+   {when:"(^|/)(unrar|7zz?|par2)(\\s|$)",reads:1,say:"SABnzbd was checking, repairing or unpacking a finished download.",todo:"Config > Folders: put \"Temporary Download Folder\" on an SSD. The finished files are still written to their own folder."},
    {when:"SABnzbd",say:"SABnzbd was downloading, checking or repairing a download, or moving a finished one to its folder.",unclear:1},
   ]},
  // https://github.com/nzbgetcom/nzbget/blob/v26.3/nzbget.conf
@@ -215,7 +215,7 @@ window.SpinupApps=[
    {when:"(^|/)(ffprobe|mediainfo|exiftool)(\\s|$)|/run-scanner-tool\\.js",say:"Tdarr was reading the details of a video to decide whether it needs work.",todo:"In the library's Source tab: turn off \"Hourly Scan (Find new)\" and raise \"Folder watch scan interval\". New files are then converted later."},
    {when:"(^|/)(ffmpeg|tdarr-ffmpeg|HandBrakeCLI)(\\s|$)",say:"In the background, Tdarr was converting a video or testing it for damage."},
    // https://docs.tdarr.io/docs/library-setup/source-options
-   {when:"Tdarr_(Server|Node)",say:"Tdarr was looking through your library folders or moving a converted file.",read:"Tdarr was looking through your library folders, or reading a file to copy it.",unclear:1,todo:"In the library's Source tab: turn on \"Folder watch: Use file system events\", and turn off \"Hourly Scan (Find new)\". Otherwise Tdarr looks through the whole library again and again. Files that come from another computer, or that are written past the user share, may then be missed."},
+   {when:"Tdarr_(Server|Node)",say:"Tdarr was looking through your library folders or moving a converted file.",read:"Tdarr was looking through your library folders, or reading a file to copy it.",unclear:1,todo:"In the library's Source tab: turn on \"Folder watch: Use file system events\", and turn off \"Hourly Scan (Find new)\". Tdarr then no longer looks through the whole library again and again, but it may miss files that come from another computer or are written directly to a disk."},
   ]},
  // https://github.com/Unmanic/unmanic-documentation/blob/master/docs/configuration/libraries/library_scanner.mdx
  // https://github.com/Unmanic/unmanic/blob/0.4.1/unmanic/config.py
@@ -237,7 +237,7 @@ window.SpinupApps=[
  // https://github.com/blakeblackshear/frigate/blob/v0.18.4/frigate/record/maintainer.py
  {app:"Frigate",ctr:"(^|[^a-z0-9])(frigate)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"(^|/)frigate[.:]|python3? .*-m frigate",
   is:[
-   {file:"(^|/)frigate\\.db(-wal|-shm|-journal)?$",say:"Frigate was saving its database, the list of what it recorded.",todo:"If the file is in the same share as the recordings: stop Frigate, move the file to its config folder on an SSD pool, and set database > path to /config/frigate.db in Frigate's config file. Without moving it, the list of old recordings is lost."},
+   {file:"(^|/)frigate\\.db(-wal|-shm|-journal)?$",say:"Frigate was saving its database, the list of what it recorded.",todo:"If the file is in the same share as the recordings: stop Frigate, move frigate.db and all files whose names begin with frigate.db- to its config folder on an SSD pool, and set database > path to /config/frigate.db in Frigate's config file. Without the move, Frigate starts with an empty list of recordings."},
    {when:"frigate\\.record|(^|/)ffmpeg -hide_banner -y -i ",say:"Frigate was saving camera recordings."},
    {when:"(^|/)ffmpeg(\\s|$)",say:"Frigate was receiving a camera picture or making a clip.",unclear:1},
    {when:"^nginx: worker",say:"Someone, or another app, was opening camera recordings or pictures."},
@@ -292,7 +292,7 @@ window.SpinupApps=[
  {app:"Paperless-ngx",ctr:"(^|[^a-z0-9])(paperless(-ngx)?)([-_. ]?(app|server|web|docker|main|vpn|[0-9]|webserver|ngx))*$",prog:"paperless\\.asgi",
   is:[
    {when:"document_consumer",say:"Paperless was watching its inbox folder for new documents."},
-   {when:"\\[celery beat\\]|paperless beat(\\s|$)",say:"Paperless was saving the timetable of its background jobs. It does not read your documents."},
+   {when:"\\[celery beat\\]|paperless beat(\\s|$)",say:"Paperless was saving the timetable of its background jobs. It did not need your documents for this."},
    {when:"manage\\.py document_exporter(\\s|$)",say:"Paperless was making a copy of all your documents (its export), started by a schedule or by hand."},
    {when:"manage\\.py (?!document_consumer)\\w",say:"Paperless was running one of its maintenance commands, started by a schedule, by hand, or because the container was starting."},
    {when:"--app paperless |\\[celeryd:",say:"Paperless was reading a new document, or doing its regular background work, such as fetching mail, learning how you sort documents, or checking them all.",unclear:1},
@@ -360,7 +360,7 @@ window.SpinupApps=[
   ]},
  {app:"MeTube",ctr:"(^|[^a-z0-9])(metube)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"(^|/)metube(\\s|$)",
   is:[
-   {file:"/\\.metube(/|$)",only:"/\\.metube(/|$)",say:"MeTube was saving its own lists (queue, history, subscriptions), which are in the download folder unless set otherwise.",todo:"Stop MeTube, move the folder .metube from your download folder to an SSD pool, and set STATE_DIR in the container settings to its new place. Without moving it, the queue and subscriptions are lost."},
+   {file:"/\\.metube(/|$)",only:"/\\.metube(/|$)",say:"MeTube was saving its own lists (queue, history, subscriptions), which are in the download folder unless set otherwise.",todo:"Stop MeTube, move the folder .metube from your download folder to an SSD pool, add a path to it in the container settings, for example /state, and set STATE_DIR to that. Without the move, MeTube starts with an empty queue and no subscriptions."},
    {when:"(^|/)ffmpeg(\\s|$)",say:"MeTube was saving a video from the internet, because someone asked for it or MeTube follows the channel or playlist."},
    {when:"app/main\\.py",say:"MeTube was saving a video from the internet, or someone had opened its page or a saved video.",unclear:1},
   ]},
@@ -440,7 +440,7 @@ window.SpinupApps=[
  {app:"rTorrent",ctr:"(^|[^a-z0-9])(rtorrent|rutorrent)([-_. ]?(rutorrent|flood|docker|vpn|[0-9]))*$",prog:"(^|/)rtorrent(\\s|$)",
   is:[
    {file:"(^|/)[0-9A-F]{40}\\.torrent(\\.\\w+)*$|(^|/)rtorrent\\.dht_cache(\\.new)?$",say:"rTorrent was saving its list of torrents, which it does regularly, even when nothing is downloading.",todo:"Keep its session folder (session.path.set in rTorrent's config file) on an SSD pool. Move the existing folder along."},
-   {when:"(^|/)rtorrent(\\s|$)",say:"rTorrent was sharing files with other people, downloading, or checking a download.",read:"rTorrent was sharing files with other people, or checking a download.",wrote:"rTorrent was downloading.",unclear:1},
+   {when:"(^|/)rtorrent(\\s|$)",say:"rTorrent was sharing files with other people, downloading, or checking a download.",read:"rTorrent was sharing files with other people, or checking a download.",wrote:"rTorrent was downloading, or saving its own data.",unclear:1},
   ]},
  // https://github.com/uroni/urbackup-server-docker/blob/master/entrypoint.sh
  {app:"UrBackup",ctr:"(^|[^a-z0-9])(urbackup)([-_. ]?(server|docker|[0-9]))*$",prog:"(^|/)urbackupsrv(\\s|$)",
@@ -521,7 +521,7 @@ window.SpinupApps=[
  // https://community.getchannels.com/t/comskip-error-in-docker-image/2953
  {app:"Channels DVR",ctr:"(^|[^a-z0-9])(channels[-_. ]?dvr)([-_. ]?(server|docker|tve|nvidia|[0-9]))*$",prog:"(^|/)channels-dvr(\\s|$)",
   is:[
-   {file:"/Metadata/.*frames\\.parquet(\\.meta\\.json)?$",say:"Channels DVR was checking its data on commercials in your recordings, which it does by itself at night."},
+   {file:"/Metadata/.*frames\\.parquet(\\.meta\\.json)?$",say:"Channels DVR was checking its data on commercials in your recordings, which it does in the background."},
    {when:"(^|/)comskip(\\s|$)",say:"In the background, Channels DVR was looking for commercials in a recording."},
    {when:"channels-dvr",say:"Channels DVR was recording, playing or looking after your recordings.",unclear:1},
   ]},
@@ -619,7 +619,7 @@ window.SpinupApps=[
   is:[
    {when:"(^|/)RAHasher(\\s|$)",say:"RomM was reading a game file to recognise the game."},
    {when:"(^|[\\s/])rq worker .*\\sscans(\\s|$)",say:"RomM was looking through your game folders, or saving covers and details of the games it found.",read:"RomM was looking through your game folders.",wrote:"RomM was saving covers or other details of your games.",unclear:1},
-   {when:"^nginx: worker",say:"Someone was using RomM: looking at the games, or downloading or playing one."},
+   {when:"^nginx: worker",say:"Most likely someone was using RomM: looking at the games, or downloading or playing one."},
    {when:"(^|[\\s/])(gunicorn|rq)(:|\\s|$)|(^|[\\s/])(sync_)?watcher\\.py",say:"RomM was showing your games to someone, or doing its own work in the background.",unclear:1},
   ]},
  // https://github.com/mylar3/mylar3/blob/master/mylar/PostProcessor.py
@@ -628,7 +628,7 @@ window.SpinupApps=[
  // https://github.com/mylar3/mylar3/blob/master/mylar/opds.py
  {app:"Mylar3",ctr:"(^|[^a-z0-9])(mylar3?)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"(^|[\\s/])Mylar\\.py(\\s|$)",
   is:[
-   {when:"comictagger\\.py",say:"Mylar3 was writing the details of a comic into its file, normally because it is new."},
+   {when:"comictagger\\.py",say:"Mylar3 was reading or writing the details inside a comic file, normally because it is new."},
    {when:"Mylar\\.py",say:"Mylar3 was checking your comic folders, opening a comic for a reader, bringing in a finished download, or saving its own data.",read:"Mylar3 was checking your comic folders, reading a finished download, or opening a comic for a reader.",wrote:"Mylar3 was bringing in a finished download, or saving its own data.",unclear:1},
   ]},
  // https://github.com/Casvt/Kapowarr/blob/main/backend/features/tasks.py
@@ -646,10 +646,10 @@ window.SpinupApps=[
   is:[
    {when:"(^|/)ffmpeg .*ebur128",say:"beets was measuring how loud a song is, so that all songs can be played at an even volume."},
    {when:"(^|/)ffmpeg .*-i ",say:"beets was converting a song."},
-   {when:"(^|[\\s/])beet( -\\S+( /\\S+)?)* (import|imp|im)(\\s|$)",say:"beets was bringing new music into your library, which somebody or a schedule had started."},
-   {when:"(^|[\\s/])beet( -\\S+( /\\S+)?)* (update|upd|up)(\\s|$)",say:"beets was checking the songs in your library for changes, which somebody or a schedule had started."},
+   {when:"(^|[\\s/])beet( -\\S+( /\\S+)?)* (import|imp|im)(\\s|$)",say:"beets was bringing new music into your library."},
+   {when:"(^|[\\s/])beet( -\\S+( /\\S+)?)* (update|upd|up)(\\s|$)",say:"beets was checking the songs in your library for changes."},
    {when:"(^|[\\s/])beet( -\\S+( /\\S+)?)* web(\\s|$)",say:"Someone was using the page of beets, for example to play a song, or it was starting.",unclear:1},
-   {when:"(^|[\\s/])beet(\\s|$)",say:"beets was working on your music library, which somebody or a schedule had started."},
+   {when:"(^|[\\s/])beet(\\s|$)",say:"beets was working on your music library."},
   ]},
  // https://github.com/ShokoAnime/ShokoServer/tree/master/Shoko.Server/Scheduling/Jobs/Shoko
  // https://github.com/ShokoAnime/ShokoServer/blob/master/Shoko.Server/MediaInfo/MediaInfoUtility.cs
@@ -690,7 +690,7 @@ window.SpinupApps=[
  // https://github.com/IrosTheBeggar/mStream/blob/master/src/backup/worker.mjs
  {app:"mStream",ctr:"(^|[^a-z0-9])(mstream)([-_. ]?(app|server|web|docker|main|vpn|music|[0-9]))*$",prog:"(^|[\\s/])mstream(/|\\s|$)",
   is:[
-   {when:"(^|/)rust-parser\\S* --waveform-scan|(^|/)ffmpeg .*-f u8 ",say:"mStream was reading a song to draw the picture of its sound that the player shows."},
+   {when:"(^|/)rust-parser\\S* --waveform-scan|(^|/)ffmpeg .*-f u8 ",say:"mStream was reading a song to draw its waveform, the curve of loud and quiet parts in the player."},
    {when:"(^|/)rust-parser\\S* --fingerprint",say:"In the background, mStream was listening to a song to recognise it."},
    {when:"(^|/)ffmpeg .*-f f32le ",say:"In the background, mStream was listening to a part of a song, for example to work out its tempo."},
    {when:"(^|/)rust-parser|/db/scanner\\.mjs|--mstream-worker=scanner",say:"mStream was looking through your music folders for new or changed songs."},
@@ -726,7 +726,7 @@ window.SpinupApps=[
   is:[
    {when:"(^|/)restic\\S* (-\\S+ ([^-\\s]\\S* )?)*backup(\\s|$)",say:"Backrest was making a backup."},
    {when:"(^|/)restic\\S* (-\\S+ ([^-\\s]\\S* )?)*check(\\s|$)",say:"Backrest was checking a backup folder for damage."},
-   {when:"(^|/)restic\\S* (-\\S+ ([^-\\s]\\S* )?)*(prune|forget)(\\s|$)",say:"Backrest was removing old backups."},
+   {when:"(^|/)restic\\S* (-\\S+ ([^-\\s]\\S* )?)*(prune|forget)(\\s|$)",say:"Backrest was removing old backups, or clearing up the space they used."},
    {when:"(^|/)restic\\S* (-\\S+ ([^-\\s]\\S* )?)*(restore|dump)(\\s|$)",say:"Backrest was getting files back from a backup."},
    {when:"(^|/)restic\\S* (-\\S+ ([^-\\s]\\S* )?)*stats(\\s|$)",say:"Backrest was measuring how much space a backup takes."},
    {when:"(^|/)restic\\S*(\\s|$)",say:"Backrest was looking something up in a backup folder, for example which backups there are.",unclear:1},
@@ -839,7 +839,7 @@ window.SpinupApps=[
  // https://github.com/LycheeOrg/Lychee/blob/master/docker-compose.yaml
  {app:"Lychee",ctr:"(^|[^a-z0-9])(lychee)([-_. ]?(app|api|server|web|worker|docker|main|[0-9]))*$",prog:"(?!)",
   is:[
-   {when:"(^|/)find /app/public/uploads ",say:"Lychee was starting. Each time it starts, it goes through all your photos to check their owner and permissions.",todo:"In the container settings, set SKIP_PERMISSIONS_CHECKS to yes."},
+   {when:"(^|/)find /app/public/uploads ",say:"Lychee was starting. Each time it starts, it goes through all your photos to check their owner and permissions.",todo:"If Lychee can read and save your photos, set SKIP_PERMISSIONS_CHECKS to yes in the container settings."},
    {when:"(^|/)(ffmpeg|ffprobe|exiftool)(\\s|$)",say:"Lychee was reading the details of a photo or video, or making a preview picture, normally because it is new."},
    {when:"artisan lychee:sync(\\s|$)",say:"Lychee was taking in photos from a folder. A script or somebody starts this."},
    {when:"artisan queue:work(\\s|$)",say:"In the background, Lychee was working on photos, for example making smaller copies of new ones.",unclear:1},
@@ -912,8 +912,8 @@ window.SpinupJobs=[
  {who:"^plugin:easybackup$",when:"/easybackup/job\\.php cleanup",say:"Easy Backup was removing old backups. It does this when a script or schedule that somebody made tells it to."},
  {who:"^plugin:easybackup$",when:"/easybackup/job\\.php backup",say:"Easy Backup was making a backup. A script, a schedule that somebody made, or a click on its page starts this."},
  // https://github.com/strike84/unraid-disk.space.management engine.php, run_handler.php, scripts/disk_space_management.sh
- {who:"^plugin:DiskSpaceManagement$",when:"(^|/)rsync ",say:"Disk Space Management was moving files from a disk that is nearly full to another one.",todo:"Settings > Disk Space Management: set \"Scheduler\" to \"Disabled\". Nearly full disks are then no longer emptied by themselves."},
- {who:"^plugin:DiskSpaceManagement$",when:"/disk_space_management\\.sh",say:"Disk Space Management was checking how full your disks are, and which folders it could move.",todo:"Settings > Disk Space Management: set \"Scheduler\" to \"Disabled\". Nearly full disks are then no longer emptied by themselves."},
+ {who:"^plugin:DiskSpaceManagement$",when:"(^|/)rsync ",say:"Disk Space Management was moving files from a disk that is nearly full to another one.",todo:"Settings > Disk Space Management: set \"Scheduler\" to \"Disabled\". Files are then no longer moved away from nearly full disks."},
+ {who:"^plugin:DiskSpaceManagement$",when:"/disk_space_management\\.sh",say:"Disk Space Management was checking how full your disks are, and which folders it could move.",todo:"Settings > Disk Space Management: set \"Scheduler\" to \"Disabled\". Files are then no longer moved away from nearly full disks."},
  // https://github.com/rizowski/unraid-docker-folders scripts/run-schedule.php, run-schedules.php
  {who:"^plugin:unraid-docker-folders-modern$",when:"(^|/)tar -?czf ",say:"Docker Folders was packing the data of a container into a backup. It does this by a schedule that somebody made on its page."},
  // https://github.com/jamesfreeman959/unraid-duc DiskUsageSettings.page, scripts/duc-index, scripts/apply-settings, include/api.php
@@ -936,12 +936,13 @@ window.SpinupJobs=[
  {when:"(^|/)snapraid (.* )?scrub(\\s|$)",say:"SnapRAID was reading a part of your files and the parity, to check them for damage."},
  {when:"(^|/)snapraid (.* )?fix(\\s|$)",say:"SnapRAID was repairing or restoring files. Somebody starts this by hand."},
  {when:"(^|/)snapraid (.* )?check(\\s|$)",say:"SnapRAID was reading all files and the parity, to check them for damage. Nothing is changed."},
- {when:"(^|/)snapraid (.* )?(diff|touch)(\\s|$)",say:"SnapRAID was looking through all folders for files that are new or changed."},
+ {when:"(^|/)snapraid (.* )?touch(\\s|$)",say:"SnapRAID was adjusting the dates of files that have none exact enough to tell them apart."},
+ {when:"(^|/)snapraid (.* )?diff(\\s|$)",say:"SnapRAID was looking through all folders for files that are new or changed."},
  {when:"^(\\S*/)?((perl|python3?|bash|sh)\\s+(-\\S+\\s+)*)?(\\S*/)?snapraid-cron(\\s|$)",say:"SnapRAID was doing its maintenance: it updates its parity and checks a part of your files."},
  // ncdu: a program for the terminal
  {when:"^(\\S*/)?((perl|python3?|bash|sh)\\s+(-\\S+\\s+)*)?(\\S*/)?ncdu(\\s|$)",say:"ncdu was adding up the sizes of all files in a folder. Somebody starts this by hand."},
  // https://rclone.org/commands; the plugin's /usr/sbin/rclone runs rcloneorig
- {when:"(^|/)rclone(orig)? (-\\S+ ([^-\\s]\\S* )?)*(sync|bisync|copy|copyto|move|moveto)(\\s|$)",say:"rclone was comparing two folders, usually one of yours and one in your cloud storage, and copying or moving files between them. A script or somebody starts this."},
+ {when:"(^|/)rclone(orig)? (-\\S+ ([^-\\s]\\S* )?)*(sync|bisync|copy|copyto|move|moveto)(\\s|$)",say:"rclone was comparing two folders, usually one of yours and one in your cloud storage, to copy, move or delete what is different."},
  {when:"(^|/)rclone(orig)? (-\\S+ ([^-\\s]\\S* )?)*(check|cryptcheck|hashsum|md5sum|sha1sum)(\\s|$)",say:"rclone was checking whether files are the same or intact. For that it may read them completely. A script or somebody starts this."},
  {when:"(^|/)rclone(orig)? (-\\S+ ([^-\\s]\\S* )?)*(rcd|serve)(\\s|$)",say:"rclone was running its web page or making files available to others. Who used it is not known."},
  // https://github.com/unraid/cache_dirs scripts/cache_dirs, FolderCaching.page; https://github.com/dlandon/cache.dirs (same folder and script name)
@@ -966,7 +967,7 @@ window.SpinupJobs=[
  // https://github.com/Commifreak/unraid-appdata.backup scripts/verify.php, scripts/restore.php (both versions of the plugin)
  {when:"/appdata\\.backup[^/]*/scripts/verify\\.php",say:"Appdata Backup was reading a whole backup to check that it is not damaged. Somebody started this on its Restore tab."},
  {when:"/appdata\\.backup[^/]*/scripts/restore\\.php",say:"Appdata Backup was putting back data from a backup. Somebody started this on its Restore tab."},
- {who:"^plugin:appdata\\.backup\\.beta$",when:"(^|/)tar .*--diff",say:"Appdata Backup was reading a finished archive again, to check that it matches the original files.",todo:"Settings > Backup/Restore Appdata BETA: set \"Verify Backup?\" to \"No\". The backup is then shorter, but a damaged archive goes unnoticed."},
+ {who:"^plugin:appdata\\.backup\\.beta$",when:"(^|/)tar .*--diff",say:"Appdata Backup was reading a finished archive again, to check that it matches the original files.",todo:"Settings > Backup/Restore Appdata BETA: set \"Verify Backup?\" to \"No\". The backup then takes less time, but a damaged archive may go unnoticed."},
  // https://github.com/unraid/appdata.cleanup.ng include/helpers.php, CleanUpAppdata.page
  {who:"^(web:|plugin:appdata\\.cleanup)",when:"(^|/)du -sb ['\"]?/mnt/",say:"A page of Unraid was adding up the size of a folder. Plugins that look for leftover appdata folders do this when somebody opens their page."},
  // ZFS Buddy Backup, scripts/rc.buddybackup, deps/syncoid, deps/restrict_zfs, deps/sanoid
@@ -1000,7 +1001,7 @@ window.SpinupJobs=[
  {who:"^(plugin:swapfile|script:rc\\.swapfile)$",say:"The SwapFile plugin was creating the swap file, or turning it on or off. It does this when the array starts or stops, or after a click on its page."},
  // RAM-Disk for Docker logs, event/starting; it puts these lines into Unraid's own scripts, so the cause is not the plugin
  {when:"(^|/)rsync -aH --delete --exclude=\\S*-json\\.log\\S* /var/lib/docker/containers/",say:"The plugin RAM-Disk for Docker logs was saving the settings of your containers from memory to the Docker storage. It does this every minute, because \"Force Integrity Sync\" is turned on."},
- {when:"(^|/)rsync -aH --delete .*/var/lib/docker/containers/? \\S*/containers(_backup)?/?(\\s|$)",say:"The plugin RAM-Disk for Docker logs was saving the logs of your containers from memory to the Docker storage. It does this again and again, every 30 minutes if nothing else is set."},
+ {when:"(^|/)rsync -aH --delete .*/var/lib/docker/containers/? \\S*/containers(_backup)?/?(\\s|$)",say:"The plugin RAM-Disk for Docker logs was saving the logs of your containers from memory to the Docker storage. It does this again and again."},
  // https://github.com/ruaan-deysel/unraid-management-agent daemon/services/collectors/zfs.go, unraid-management-agent.page
  {who:"^plugin:unraid-management-agent$",when:"(^|/)(zfs|zpool) (list|get|status)",say:"Unraid Management Agent looks up the state of your ZFS pools and snapshots again and again, for Home Assistant or another app. Part of that is on the disks.",todo:"Settings > Unraid Management Agent: set the interval of \"ZFS Pools\" to \"Disabled\". Your app then no longer shows the ZFS pools.",ask:1},
  // U-Manager Files, README.md, u-manager-files.page (the program itself is not open source)
@@ -1068,7 +1069,7 @@ window.SpinupJobs=[
  // https://github.com/unraid/dynamix/blob/master/source/cache-dirs/scripts/cache_dirs
  // https://github.com/masterwishx/ca.mover.tuning
  // https://github.com/Commifreak/unraid-appdata.backup
- {who:"^plugin:appdata\\.backup",when:"(^|/)tar .*--diff",say:"Appdata Backup was reading a finished archive again, to check that it matches the original files.",todo:"Settings > Backup/Restore Appdata: set \"Verify Backup?\" to \"No\". The backup is then shorter, but a damaged archive goes unnoticed."},
+ {who:"^plugin:appdata\\.backup",when:"(^|/)tar .*--diff",say:"Appdata Backup was reading a finished archive again, to check that it matches the original files.",todo:"Settings > Backup/Restore Appdata: set \"Verify Backup?\" to \"No\". The backup then takes less time, but a damaged archive may go unnoticed."},
  {who:"^plugin:appdata\\.backup",when:"(^|/)tar .*-c(\\s|$)",say:"Appdata Backup was packing the data of a container into an archive."},
  // https://github.com/unraid/dynamix/blob/master/source/system-autofan/scripts/autofan
  // https://github.com/olehj/disklocation
@@ -1094,13 +1095,13 @@ window.SpinupJobs=[
  // https://github.com/hernandito/unCommander
  {who:"^plugin:uncommander$",when:"/uncommander/scripts/(purge-trash|daily)",say:"unCommander was looking for old files in its trash folders. It looks at all shares and disks, also when its trash is turned off."},
  // https://github.com/unraid/webgui/blob/master/emhttp/plugins/dynamix/SyslogSettings.page
- {who:"^program:.*rsyslogd",file:"(^|/)syslog-[^/]+\\.log(\\.\\d+)?$",say:"Unraid was saving log messages, its own or those of other devices, to a file in one of your shares. That happens again with each new message.",todo:"Settings > Syslog Server: set \"Local syslog folder\" to a share that is only on an SSD pool, or \"Local syslog server\" to Disabled. Unraid then no longer collects these logs."},
+ {who:"^program:.*rsyslogd",file:"(^|/)syslog-[^/]+\\.log(\\.\\d+)?$",say:"Unraid was saving log messages, its own or those of other devices, to a file in one of your shares. That happens again with each new message.",todo:"Settings > Syslog Server: set \"Local syslog folder\" to a share that is only on an SSD pool. Or set \"Local syslog server\" to Disabled: Unraid then no longer collects these logs."},
  // https://forums.unraid.net/topic/145886-opening-dashboard-vms-pages-causing-array-disks-to-spin-up-if-you-have-stopped-vms/
  {who:"^(web:|program:.*(libvirtd|qemu-img)|plugin:dynamix\\.vm\\.manager$)",look:1,file:"\\.iso$",say:"Unraid was looking up an installation file (ISO) that belongs to a virtual machine. It does this when somebody opens the Dashboard or the VMs page, even if the virtual machine is off.",todo:"Edit the virtual machine and remove the ISO. It is normally only needed to install the system."},
  {who:"^(web:|program:.*(libvirtd|qemu-img)|plugin:dynamix\\.vm\\.manager$)",look:1,file:"(^|/)vdisk\\d+\\.(img|qcow2)$",say:"Unraid was looking up a file that belongs to a virtual machine. It does this when somebody opens the Dashboard or the VMs page, even if the virtual machine is off."},
  // what other computers do on a share
  {who:"^program:smbd$",file:"(^|/)FileHistory/|/Configuration/(Config|Catalog)[12]\\.(xml|edb)$",say:"A Windows computer was saving its backup (File History) to this share. It also looks at the older files of the backup, even when new ones go to an SSD pool.",todo:"On that computer: Control Panel > File History > Advanced settings: choose a longer time for \"Save copies of files\". You can then lose more work when something goes wrong."},
- {who:"^program:smbd$",file:"\\.(sparsebundle|backupbundle)(/|$)",say:"A Mac was using its Time Machine backup on this share. It can also do this between two backups.",todo:"On the Mac: System Settings > General > Time Machine > Options: choose a longer \"Back up frequency\". You can then lose more work when something goes wrong."},
+ {who:"^program:smbd$",file:"\\.(sparsebundle|backupbundle)(/|$)",say:"A Mac was most likely using its Time Machine backup on this share. It can also do this between two backups.",todo:"On the Mac: System Settings > General > Time Machine > Options: choose a longer \"Back up frequency\". You can then lose more work when something goes wrong."},
  // https://support.apple.com/en-us/102064
  {who:"^program:smbd$",file:"(^|/)\\.DS_Store$",say:"A Mac was showing a folder of this share. It keeps its own small file in each folder, with the way the folder is shown."},
  {who:"^program:smbd$",file:"(^|/)(desktop\\.ini|thumbs\\.db)$",say:"A Windows computer was showing a folder of this share. Windows looks for its own small helper files in each folder it shows."},
