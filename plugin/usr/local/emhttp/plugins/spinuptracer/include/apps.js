@@ -550,6 +550,154 @@ window.SpinupApps=[
   is:[
    {when:"(^|[\\s/])Tautulli\\.py(\\s|$)",say:"Tautulli keeps statistics about Plex and normally needs no media folders, so this was most likely its own database, log or backup.",todo:"Keep its appdata folder on an SSD pool."},
   ]},
+ // https://github.com/linuxserver/docker-calibre/blob/master/root/defaults/autostart
+ // https://github.com/kovidgoyal/calibre/blob/master/manual/gui.rst
+ // https://github.com/kovidgoyal/calibre/blob/master/src/calibre/db/backup.py
+ // https://github.com/kovidgoyal/calibre/blob/master/src/calibre/db/fts/pool.py
+ {app:"calibre",ctr:"(^|[^a-z0-9])(calibre)([-_. ]?(app|server|desktop|docker|main|vpn|[0-9]))*$",prog:"(^|/)calibre(-parallel|-server)?(\\s|$)",
+  is:[
+   {when:"calibre-parallel .*calibre\\.db\\.fts",say:"In the background, calibre was reading a book to make its text searchable."},
+   {when:"(^|/)calibre-parallel(\\s|$)",say:"calibre was working on a book, for example converting it or reading its title and author.",unclear:1},
+   {when:"(^|/)calibre(-server)?(\\s|$)",say:"calibre was opening, adding or changing books, or saving the details of a book next to it.",read:"calibre was opening your library or a book in it.",wrote:"calibre was saving a book, its details or its own data.",unclear:1},
+  ]},
+ // https://github.com/slskd/slskd/blob/master/docs/config.md
+ // https://github.com/slskd/slskd/blob/master/src/slskd/Application.cs
+ {app:"slskd",ctr:"(^|[^a-z0-9])(slskd)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"(^|/)slskd(\\s|$)",
+  is:[
+   {when:"(^|/)slskd(\\s|$)",say:"slskd was sending a file to someone, looking through the folders you share, downloading, or saving its own data.",read:"slskd was sending a file to someone, or looking through the folders you share.",wrote:"slskd was downloading, or saving its own data.",unclear:1},
+  ]},
+ // https://github.com/Kometa-Team/Kometa/blob/master/docs/config/settings.md
+ // https://github.com/Kometa-Team/Kometa/blob/master/modules/overlays.py
+ {app:"Kometa",ctr:"(^|[^a-z0-9])(kometa)([-_. ]?(docker|nightly|develop|[0-9]))*$",prog:"(^|[\\s/])kometa\\.py(\\s|$)",
+  is:[
+   {when:"kometa\\.py",say:"Kometa was using its settings or the pictures it keeps for your collections and posters, or saving its own data.",read:"Kometa was reading its settings, or the pictures it keeps for your collections and posters.",wrote:"Kometa was saving pictures for your collections and posters, or its own data.",unclear:1},
+  ]},
+ // https://github.com/jlesage/docker-makemkv/blob/master/README.md
+ // https://github.com/jlesage/docker-makemkv/blob/master/rootfs/opt/makemkv/bin/autodiscripper
+ {app:"MakeMKV",ctr:"(^|[^a-z0-9])(makemkv)([-_. ]?(docker|[0-9]))*$",prog:"(^|/)makemkv(con)?(\\s|$)",
+  is:[
+   {when:"(^|/)makemkvcon .*(mkv|backup) (disc|dev):",say:"MakeMKV was copying a DVD or Blu-ray to your disks."},
+   {when:"(^|/)makemkv(con)?(\\s|$)",say:"MakeMKV was opening a video or a copy of a disc, or saving a video.",read:"MakeMKV was opening a video or a copy of a disc, or showing your folders to someone.",wrote:"MakeMKV was saving a video, or its own data.",unclear:1},
+  ]},
+ // https://github.com/tubearchivist/tubearchivist/blob/develop/docker_assets/run.sh
+ // https://github.com/tubearchivist/tubearchivist/blob/develop/backend/video/views.py
+ // https://github.com/tubearchivist/tubearchivist/blob/develop/backend/video/src/index.py
+ // https://github.com/tubearchivist/tubearchivist/blob/develop/backend/task/src/task_config.py
+ {app:"TubeArchivist",ctr:"(^|[^a-z0-9])(tube[-_. ]?archivist)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"(^|[\\s/])backend_start\\.py(\\s|$)",
+  is:[
+   {when:"(^|/)ffmpeg .* -skip_frame nokey .*image2pipe",say:"Someone had opened a video in TubeArchivist. It was making the small preview pictures for the time bar."},
+   {when:"(^|/)ffprobe(\\s|$)",say:"TubeArchivist was reading the details of a video, normally because it is new."},
+   {when:"(^|[\\s/])celery(\\s|$)|(^|/)ffmpeg(\\s|$)",say:"In the background, TubeArchivist was saving a video, or checking or changing those it has saved.",read:"In the background, TubeArchivist was checking the videos it has saved.",wrote:"In the background, TubeArchivist was saving a video, or changing one it has saved.",unclear:1},
+   {when:"backend_start\\.py|multiprocessing",say:"Someone was watching a video in TubeArchivist, or using its page.",unclear:1},
+  ]},
+ // https://github.com/Difegue/LANraragi/blob/dev/lib/Shinobu.pm
+ // https://github.com/Difegue/LANraragi/blob/dev/lib/LANraragi/Utils/Minion.pm
+ {app:"LANraragi",ctr:"(^|[^a-z0-9])(lanraragi)([-_. ]?(app|server|web|docker|main|vpn|nightly|[0-9]))*$",prog:"/lanraragi(\\s|/|$)|(^|[\\s/])Shinobu\\.pm(\\s|$)",
+  is:[
+   {when:"Shinobu\\.pm",say:"LANraragi was looking for new or changed comics in your folder."},
+   {when:"lanraragi|launcher\\.pl",say:"LANraragi was opening a comic for a reader, making cover pictures, or saving a new comic.",read:"LANraragi was opening a comic, for a reader or to make pictures of its pages.",wrote:"LANraragi was saving pictures of pages, a new comic, or its own data.",unclear:1},
+  ]},
+ // https://github.com/rommapp/romm/tree/master/docker/s6-overlay/s6-rc.d
+ // https://github.com/rommapp/romm/blob/master/docker/nginx/templates/default.conf.template
+ // https://github.com/rommapp/romm/blob/master/backend/adapters/services/rahasher.py
+ {app:"RomM",ctr:"(^|[^a-z0-9])(romm)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"(?!)",
+  is:[
+   {when:"(^|/)RAHasher(\\s|$)",say:"RomM was reading a game file to recognise the game."},
+   {when:"(^|[\\s/])rq worker .*\\sscans(\\s|$)",say:"RomM was looking through your game folders, or saving covers and details of the games it found.",read:"RomM was looking through your game folders.",wrote:"RomM was saving covers or other details of your games.",unclear:1},
+   {when:"^nginx: worker",say:"Someone was using RomM: looking at the games, or downloading or playing one."},
+   {when:"(^|[\\s/])(gunicorn|rq)(:|\\s|$)|(^|[\\s/])(sync_)?watcher\\.py",say:"RomM was showing your games to someone, or doing its own work in the background.",unclear:1},
+  ]},
+ // https://github.com/mylar3/mylar3/blob/master/mylar/PostProcessor.py
+ // https://github.com/mylar3/mylar3/blob/master/mylar/updater.py
+ // https://github.com/mylar3/mylar3/blob/master/mylar/cmtagmylar.py
+ // https://github.com/mylar3/mylar3/blob/master/mylar/opds.py
+ {app:"Mylar3",ctr:"(^|[^a-z0-9])(mylar3?)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"(^|[\\s/])Mylar\\.py(\\s|$)",
+  is:[
+   {when:"comictagger\\.py",say:"Mylar3 was writing the details of a comic into its file, normally because it is new."},
+   {when:"Mylar\\.py",say:"Mylar3 was checking your comic folders, opening a comic for a reader, bringing in a finished download, or saving its own data.",read:"Mylar3 was checking your comic folders, reading a finished download, or opening a comic for a reader.",wrote:"Mylar3 was bringing in a finished download, or saving its own data.",unclear:1},
+  ]},
+ // https://github.com/Casvt/Kapowarr/blob/main/backend/features/tasks.py
+ // https://github.com/Casvt/Kapowarr/blob/main/backend/implementations/converters.py
+ {app:"Kapowarr",ctr:"(^|[^a-z0-9])(kapowarr)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"(^|[\\s/])Kapowarr\\.py(\\s|$)",
+  is:[
+   {when:"(^|/)rar_linux_64(\\s|$)",say:"Kapowarr was packing or unpacking a comic, normally because it is new or is being converted."},
+   {when:"Kapowarr\\.py|multiprocessing",say:"Kapowarr was checking your comic folders, bringing in a finished download, or saving its own data.",read:"Kapowarr was checking your comic folders, or reading a finished download.",wrote:"Kapowarr was bringing in a finished download, changing a comic, or saving its own data.",unclear:1},
+  ]},
+ // https://github.com/beetbox/beets/blob/master/docs/reference/cli.rst
+ // https://github.com/beetbox/beets/blob/master/beetsplug/web/__init__.py
+ // https://github.com/beetbox/beets/blob/master/beetsplug/replaygain.py
+ // https://github.com/beetbox/beets/blob/master/beetsplug/convert.py
+ {app:"beets",ctr:"(^|[^a-z0-9])(beets)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"(^|[\\s/])beet(\\s|$)",
+  is:[
+   {when:"(^|/)ffmpeg .*ebur128",say:"beets was measuring how loud a song is, so that all songs can be played at an even volume."},
+   {when:"(^|/)ffmpeg .*-i ",say:"beets was converting a song."},
+   {when:"(^|[\\s/])beet( -\\S+( /\\S+)?)* (import|imp|im)(\\s|$)",say:"beets was bringing new music into your library, which somebody or a schedule had started."},
+   {when:"(^|[\\s/])beet( -\\S+( /\\S+)?)* (update|upd|up)(\\s|$)",say:"beets was checking the songs in your library for changes, which somebody or a schedule had started."},
+   {when:"(^|[\\s/])beet( -\\S+( /\\S+)?)* web(\\s|$)",say:"Someone was using the page of beets, for example to play a song, or it was starting.",unclear:1},
+   {when:"(^|[\\s/])beet(\\s|$)",say:"beets was working on your music library, which somebody or a schedule had started."},
+  ]},
+ // https://github.com/ShokoAnime/ShokoServer/tree/master/Shoko.Server/Scheduling/Jobs/Shoko
+ // https://github.com/ShokoAnime/ShokoServer/blob/master/Shoko.Server/MediaInfo/MediaInfoUtility.cs
+ // https://github.com/ShokoAnime/ShokoServer/blob/master/Shoko.Server/API/v3/Controllers/FileController.cs
+ {app:"Shoko Server",ctr:"(^|[^a-z0-9])(shoko)([-_. ]?(anime|app|server|web|docker|main|vpn|[0-9]))*$",prog:"(^|/)Shoko\\.(CLI|Server)(\\s|$)",
+  is:[
+   {when:"(^|/)mediainfo(\\s|$)",say:"Shoko was reading the details of a video, normally because it is new or changed."},
+   {when:"(^|/)Shoko\\.(CLI|Server)(\\s|$)",say:"Shoko was looking through your folders, reading a video to recognise it or to play it, or moving a file.",read:"Shoko was looking through your folders, or reading a video to recognise it or to play it.",wrote:"Shoko was moving a file to another folder, or saving its own data.",unclear:1},
+  ]},
+ // https://github.com/SickGear/SickGear/blob/main/sickgear/show_updater.py
+ // https://github.com/SickGear/SickGear/blob/main/sickgear/auto_media_process.py
+ {app:"SickGear",ctr:"(^|[^a-z0-9])(sickgear)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"(^|[\\s/])sickgear\\.py(\\s|$)",
+  is:[
+   {when:"sickgear\\.py",say:"SickGear was checking your series folders, bringing in a finished download, or saving its own data.",read:"SickGear was checking your series folders, or looking for finished downloads.",wrote:"SickGear was bringing in a finished download, or saving its own data.",unclear:1},
+  ]},
+ // https://github.com/CouchPotato/CouchPotatoServer/blob/master/couchpotato/core/plugins/renamer.py
+ // https://github.com/CouchPotato/CouchPotatoServer/blob/master/couchpotato/core/plugins/manage.py
+ {app:"CouchPotato",ctr:"(^|[^a-z0-9])(couch[-_. ]?potato)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"(^|[\\s/])CouchPotato\\.py(\\s|$)",
+  is:[
+   {when:"CouchPotato\\.py",say:"CouchPotato was checking your movie folders, bringing in a finished download, or saving its own data.",read:"CouchPotato was checking your movie folders, or looking for finished downloads.",wrote:"CouchPotato was bringing in a finished download, or saving its own data.",unclear:1},
+  ]},
+ // https://github.com/airsonic-advanced/airsonic-advanced/blob/master/airsonic-main/src/main/java/org/airsonic/player/service/SettingsService.java
+ // https://github.com/airsonic-advanced/airsonic-advanced/blob/master/airsonic-main/src/main/java/org/airsonic/player/service/metadata/FFmpegParser.java
+ // https://github.com/airsonic-advanced/airsonic-advanced/blob/master/airsonic-main/src/main/java/org/airsonic/player/service/MediaScannerService.java
+ // https://github.com/airsonic/airsonic/blob/master/airsonic-main/src/main/java/org/airsonic/player/service/SettingsService.java
+ {app:"Airsonic",ctr:"(^|[^a-z0-9])(airsonic)([-_. ]?(advanced|app|server|web|docker|main|vpn|[0-9]))*$",prog:"(^|[\\s/])airsonic[^\\s/]*\\.war(\\s|$)",
+  is:[
+   {when:"(^|/)ffmpeg .*-f mjpeg ",say:"Airsonic was taking a still picture out of a video."},
+   {when:"(^|/)ffprobe(\\s|$)",say:"Airsonic was reading the details of a file, normally because it is new or changed."},
+   {when:"(^|/)ffmpeg .*(-f (mp3|wav|mp4|mpegts|s16be) |-hls_time )",say:"Airsonic was converting a song or video for someone who was playing it.",play:1},
+   {when:"airsonic|(^|/)java(\\s|$)",say:"Airsonic was playing something, looking through your music folders, or saving a podcast or its own data.",read:"Airsonic was playing something without conversion, or looking through your music folders.",wrote:"Airsonic was saving a podcast or its own data.",unclear:1},
+  ]},
+ // https://github.com/IrosTheBeggar/mStream/blob/master/src/db/task-queue.js
+ // https://github.com/IrosTheBeggar/mStream/blob/master/src/util/worker-process.js
+ // https://github.com/IrosTheBeggar/mStream/blob/master/src/api/transcode.js
+ // https://github.com/IrosTheBeggar/mStream/blob/master/src/db/waveform-lib.js
+ // https://github.com/IrosTheBeggar/mStream/blob/master/src/db/audio-analysis-lib.js
+ // https://github.com/IrosTheBeggar/mStream/blob/master/src/backup/worker.mjs
+ {app:"mStream",ctr:"(^|[^a-z0-9])(mstream)([-_. ]?(app|server|web|docker|main|vpn|music|[0-9]))*$",prog:"(^|[\\s/])mstream(/|\\s|$)",
+  is:[
+   {when:"(^|/)rust-parser\\S* --waveform-scan|(^|/)ffmpeg .*-f u8 ",say:"mStream was reading a song to draw the picture of its sound that the player shows."},
+   {when:"(^|/)rust-parser\\S* --fingerprint",say:"In the background, mStream was listening to a song to recognise it."},
+   {when:"(^|/)ffmpeg .*-f f32le ",say:"In the background, mStream was listening to a part of a song, for example to work out its tempo."},
+   {when:"(^|/)rust-parser|/db/scanner\\.mjs|--mstream-worker=scanner",say:"mStream was looking through your music folders for new or changed songs."},
+   {when:"/backup/worker\\.mjs|--mstream-worker=backup",say:"mStream was copying your music to the backup folder that is set in it."},
+   {when:"(^|/)ffmpeg .*(-acodec \\S+ -ab |-nostdin -ss .*-f mp3 )",say:"mStream was converting a song for someone who was listening or downloading."},
+   {when:"mstream|(^|/)ffmpeg(\\s|$)",say:"mStream was playing a song without conversion, saving a file, or doing its own work in the background.",unclear:1},
+  ]},
+ // https://github.com/gerbera/gerbera/blob/master/doc/config-import.rst
+ // https://github.com/gerbera/gerbera/blob/master/doc/transcoding.rst
+ {app:"Gerbera",ctr:"(^|[^a-z0-9])(gerbera)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"(^|/)gerbera(\\s|$)",
+  is:[
+   {when:"(^|/)(ffmpeg|c?vlc)(\\s|$)",say:"Gerbera was converting a file for someone who was playing it.",play:1},
+   {when:"(^|/)gerbera(\\s|$)",say:"Gerbera was sending a file to a TV or player, looking through your folders, or saving its own data.",read:"Gerbera was sending a file to a TV or player, or looking through your folders.",wrote:"Gerbera was saving its own data.",unclear:1},
+  ]},
+ // http://wiki.serviio.org/doku.php?id=library_scanning_mechanism
+ // https://serviio.org/features
+ // https://github.com/linuxserver-archive/docker-serviio
+ {app:"Serviio",ctr:"(^|[^a-z0-9])(serviio)([-_. ]?(app|server|web|docker|main|vpn|pro|[0-9]))*$",prog:"/serviio/(lib|config)/",
+  is:[
+   {when:"(^|/)ffmpeg(\\s|$)",say:"Serviio was working on a file, perhaps for someone who was playing it.",unclear:1},
+   {when:"serviio",say:"Serviio was sending a file to a TV or player, looking through your folders, or saving its own data.",read:"Serviio was sending a file to a TV or player, or looking through your folders.",wrote:"Serviio was saving its own data.",unclear:1},
+  ]},
 ];
 // Jobs of plugins, of Unraid and of other computers that a command, what started it, or a file tells apart. The first one counts.
 //   who = type and name of the cause, as in Top causes; none = any that is not one of the apps above. Without "when" and "file" it always counts.
