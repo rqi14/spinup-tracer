@@ -2,13 +2,13 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "spinuptracer">
 <!ENTITY author    "Spinup Tracer contributors">
-<!ENTITY version   "2027.01.01l">
+<!ENTITY version   "2027.01.01q">
 <!ENTITY launch    "Tools/SpinupTracer">
-<!ENTITY baseURL   "https://github.com/rqi14/spinup-tracer/releases/download/2027.01.01l">
+<!ENTITY baseURL   "https://github.com/rqi14/spinup-tracer/releases/download/2027.01.01q">
 <!ENTITY pluginURL "https://raw.githubusercontent.com/rqi14/spinup-tracer/test/spinuptracer.plg">
 <!ENTITY pkg       "spinuptracer-&version;-x86_64-1.txz">
 <!ENTITY pkgPath   "/boot/config/plugins/&name;/&pkg;">
-<!ENTITY MD5       "122ebf48534b732a36635e050e7f389d">
+<!ENTITY MD5       "becbd5437b0e6afce280d8dd27281676">
 ]>
 
 <PLUGIN name="&name;"
@@ -35,10 +35,10 @@
 - Better names: computers behind NFS, ssh and Samba, programs that have ended, containers without a name, VMs with spaces in their name.
 - Suggestions (experimental) also find programs that keep a disk awake for next to nothing, files of containers and VMs on array disks, and disks set to never spin down. Each one says what the downside is.
 - Fixed: some wake-ups were put down to the wrong program, and two scripts of the same interpreter were counted as one.
-- Fixed: Pause on Unraid 7.1 and 7.2, time while the server was suspended, and the lists on a phone.
+- Fixed: Pause on Unraid 7.1 and 7.2, tables that covered the line above them on Unraid 7.1, time while the server was suspended, and the lists on a phone.
 - More kinds of passwords are hidden in recorded commands, also in older records. It cannot know them all, so still look through a text before you post it.
 - "spinuptracer wait" no longer waits in a script that is kept below /mnt, because that would keep the array from stopping. Keep such a script on the flash drive.
-- Experimental, off by default: a timeline and numbers for Homepage, Prometheus and Grafana, without names of programs or files.
+- Experimental, off by default: a timeline and numbers for Homepage, Grafana, Prometheus, Home Assistant and others, without names of programs or files.
 - Experimental, off by default: file names and writing programs on ZFS. Tested only in a virtual machine, so please tell us how it went.
 
 ###2026.12.29y
