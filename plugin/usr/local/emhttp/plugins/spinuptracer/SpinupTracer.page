@@ -689,15 +689,17 @@ function causeDetail(x){
 var allWakes=null;
 function seenDoing(k){
   if(!allWakes) return [];
-  var keep=lastWakes, n={}, from=Date.now()/1000-causeDays*86400; lastWakes=allWakes;
+  var keep=lastWakes, n={}, other=false, from=Date.now()/1000-causeDays*86400; lastWakes=allWakes;
   try{(allWakes.wakes||[]).forEach(function(w){
     if(w.t<from||(allWakes.causes||{})[w.id]!==k||w.paused||!w.attribution) return;
-    var e=W.explain(causeOfWake(w)); if(e.app&&e.what[0]&&!/^(Around that time|It was within|This is a guess)/.test(e.what[0])) n[e.what[0]]=(n[e.what[0]]||0)+1;
+    var e=W.explain(causeOfWake(w)); if(!e.app&&e.what[0]&&!/^It was [a-z ]+\.$/.test(e.what[0])) other=true;
+    if(e.what[0]&&!/^(Around that time|It was within|This is a guess)/.test(e.what[0])) n[e.what[0]]=(n[e.what[0]]||0)+1;
   })}finally{lastWakes=keep}
+  if(other) return [];   // not an app we know, and its programs say more
   return T.names(n).map(function(s){return [s,n[s]]}).sort(function(a,b){return b[1]-a[1]});
 }
 function loadCause(x){
-  if(x.count&&/^(container|image|program|plugin)$/.test(x.type)&&(!allWakes||Date.now()-allWakes.got>60000)) call('/api/wakes',{limit:ALL}).then(function(w){w.got=Date.now();allWakes=w;renderCauses()},function(){});
+  if(x.count&&/^(container|image|program|plugin|nfs|smb)$/.test(x.type)&&(!allWakes||Date.now()-allWakes.got>60000)) call('/api/wakes',{limit:ALL}).then(function(w){w.got=Date.now();allWakes=w;renderCauses()},function(){});
   var id=x.example.id, k=id+' '+x.last, w=wakeCache[k]; if(!id||w&&!w.error&&!w.pending) return;   // numbers start again when the history was only in memory
   call('/api/wakes/'+id,{verbose:1}).then(function(w){wakeCache[k]=w},function(e){wakeCache[k]={error:e.message}}).then(renderCauses);
 }
