@@ -153,7 +153,7 @@ window.SpinupApps=[
    {when:"occ preview:",say:"Nextcloud was making preview pictures of your files, started by a schedule or by hand."},
    {when:"occ files:scan",say:"Nextcloud was looking through its folders for changed files, started by a schedule or by hand."},
    {when:"cron\\.php",say:"Nextcloud was doing its regular background work."},
-   {when:"(^|/)occ(\\s|$)",say:"Nextcloud was running one of its maintenance commands, started by a schedule or by hand. This is not somebody opening files."},
+   {when:"(^|/)occ(\\s|$)",say:"Nextcloud was running one of its maintenance commands, started by a schedule, by hand, or because the container was starting. This is not somebody opening files."},
    {when:"(^|/)(apache2|httpd|php-fpm|php)(\\s|$|:)",say:"Someone was using Nextcloud, or a phone or computer was syncing with it.",unclear:1},
   ]},
  // https://github.com/qbittorrent/qBittorrent/blob/release-5.3.2/src/webui/www/private/views/preferences.html
@@ -292,7 +292,7 @@ window.SpinupApps=[
   is:[
    {when:"(^|/)smartctl(\\s|$)",ask:1,say:"Netdata was asking your disks about their health."},
    {when:"(^|/)netdata(\\s|$)",say:"Netdata was saving its measurements, which it does all the time.",todo:"Keep the folder with its data (/var/cache/netdata) on an SSD pool, not on the array."},
-   {when:"\\.plugin(\\s|$)",say:"Netdata was measuring something on your server.",unclear:1},
+   {when:"\\.plugin(\\s|$)|/plugins\\.d/",say:"Netdata was measuring something on your server.",unclear:1},
   ]},
  {app:"LazyLibrarian",ctr:"(^|[^a-z0-9])(lazylibrarian)([-_. ]?(calibre|docker|[0-9]))*$",prog:"(^|/)LazyLibrarian\\.py(\\s|$)",
   is:[
@@ -524,6 +524,7 @@ window.SpinupJobs=[
  // https://github.com/unraid/dynamix/tree/master/source/file-integrity
  {who:"^plugin:dynamix\\.file\\.integrity$",when:"/dynamix\\.file\\.integrity/(integrity-check\\.sh|scripts/bunker -Vqj)",say:"File Integrity was doing its scheduled check: it reads all protected files of a disk and compares them with their checksums.",todo:"Settings > File Integrity > File Integrity Settings: change \"Disk verification schedule\". Damaged files are found later when it runs less often."},
  {who:"^plugin:dynamix\\.file\\.integrity$",when:"/dynamix\\.file\\.integrity/scripts/(watcher|bunker -(aq1|Aq1|Vq1))",say:"File Integrity was reading a new or changed file completely to calculate its checksum. It does this for each file that is written, also by the mover.",todo:"Settings > File Integrity > File Integrity Settings: set \"Automatically protect new and modified files\" to \"Disabled\". New files then have no checksum until you start \"Build\" yourself."},
+ {who:"^plugin:dynamix\\.file\\.integrity$",when:"/dynamix\\.file\\.integrity/scripts/bunker -[aeCiR]qx",say:"File Integrity was doing a job that somebody started on its page, for example Build or Export."},
  // https://github.com/unraid/dynamix/blob/master/source/cache-dirs/scripts/cache_dirs
  {who:"^plugin:dynamix\\.cache\\.dirs$",say:"Folder Caching reads the lists of files in your folders again and again, to keep them in memory. When a list is no longer there, it has to be read from the disk.",todo:"Settings > Folder Caching: set \"Folder caching function\" to \"Disabled\". Opening a folder can then wake a disk more often."},
  // https://github.com/masterwishx/ca.mover.tuning
@@ -535,7 +536,7 @@ window.SpinupJobs=[
  {who:"^plugin:dynamix\\.system\\.autofan$",say:"Fan Auto Control asks the disks for their temperature to set the speed of a fan. It does not read your files, and current versions leave sleeping disks alone.",ask:1},
  // https://github.com/olehj/disklocation
  {who:"^plugin:disklocation",when:"(^|/)hdparm (--direct )?-t ",say:"Disk Location was measuring how fast the disks can be read."},
- {who:"^plugin:disklocation",when:"(^|/)smartctl\\s+(-x --json|-l farm)",say:"Disk Location was asking every disk for its details, also the sleeping ones. This happens after a click on one of its buttons, not by its schedule.",ask:1},
+ {who:"^plugin:disklocation",when:"(^|/)smartctl\\s+(-x --json|-l farm)",say:"Disk Location was asking every disk for its details, also the sleeping ones. This usually happens after a click on one of its buttons.",ask:1},
  {who:"^plugin:disklocation",say:"Disk Location asks whether each disk is awake, and asks for its health only if it is. It does not read your files.",ask:1},
  // https://github.com/unraid/unassigned.devices
  {when:"(^|\\s)/tmp/unassigned\\.devices/scripts/",say:"This is a script that Unassigned Devices runs when a disk is connected or removed. Somebody set it for that disk."},
@@ -550,11 +551,12 @@ window.SpinupJobs=[
  // https://github.com/kubedzero/unraid-snmp
  {who:"^plugin:snmp$",when:"(^|/)smartctl\\s+-A /dev/",say:"Another computer or a monitoring program asked this server for the temperature of its disks. The plugin then asked each disk, which can wake it.",todo:"Settings > SNMP: set \"Enable Unsafe Temperature Checking\" to \"No\". Disks that always say they are asleep then show no temperature.",ask:1},
  // https://github.com/ich777/unraid-prometheus_smartctl_exporter
- {who:"^plugin:prometheus_smartctl_exporter$",say:"It asks your disks about their health again and again, for a dashboard such as Grafana. It does not read your files.",ask:1},
+ {who:"^plugin:prometheus_smartctl_exporter$",say:"It asks your disks about their health again and again, for a dashboard such as Grafana. It does not read your files, and it leaves sleeping disks alone.",ask:1},
  // https://github.com/unraid/webgui/blob/master/emhttp/plugins/dynamix/scripts/monitor
  {who:"^plugin:dynamix$",when:"(^|/)btrfs filesystem show [0-9a-f]{8}-",say:"Unraid was checking whether a btrfs pool is complete. If it cannot find the pool, it looks for it on all disks.",ask:1},
- {who:"^plugin:dynamix$",when:"(^|/)btrfs scrub start|/btrfs_scrub(\\s|$)",say:"Unraid was checking all files of a btrfs disk or pool for damage, at the time that is set for it."},
- {who:"^plugin:dynamix$",when:"(^|/)btrfs balance start|/btrfs_balance(\\s|$)",say:"Unraid was rearranging the data of a btrfs disk or pool, at the time that is set for it."},
+ {who:"^plugin:dynamix$",when:"(^|/)btrfs scrub start|/btrfs_scrub(\\s|$)",say:"Unraid was checking all files of a btrfs disk or pool for damage. It does this at the time that is set for it, or when somebody starts it."},
+ {who:"^plugin:dynamix$",when:"(^|/)zpool scrub |/zfs_scrub(\\s|$)",say:"Unraid was checking all files of a ZFS disk or pool for damage. It does this at the time that is set for it, or when somebody starts it."},
+ {who:"^plugin:dynamix$",when:"(^|/)btrfs balance start|/btrfs_balance(\\s|$)",say:"Unraid was rearranging the data of a btrfs disk or pool. It does this at the time that is set for it, or when somebody starts it."},
  // https://forums.unraid.net/topic/77621-every-minute-disk-activity-on-array-prevents-sleep-state/
  {who:"^(system:|unknown:|program:)",file:"/system/(docker/docker(-xfs)?\\.img|libvirt/libvirt\\.img)$",say:"Unraid was using the file in which it keeps your containers, or the settings of your virtual machines. It is on this disk, so the disk is used again and again.",todo:"Move the share system to an SSD pool, if there is room. Make a backup first: parity does not protect files on a pool. On the Shares tab, choose the pool as primary storage, the array as secondary storage and a mover action from the array to the pool. Turn off Docker and the VM manager in Settings, start the mover on the Main tab, and turn them on again when it has finished."},
  // https://github.com/hernandito/unCommander
@@ -576,6 +578,6 @@ window.SpinupJobs=[
  {when:"(^|/)borg (.* )?check(\\s|$)",say:"Borg was checking your backups for damage. For that it reads them."},
  {when:"(^|/)borg (.* )?(prune|compact)(\\s|$)",say:"Borg was removing old backups to free space."},
  {when:"(^|/)borg (.* )?create(\\s|$)",say:"Borg was making a backup."},
- {when:"(^|/)rclone(orig)? (.* )?mount\\s.*--cache-dir[= ]/mnt/(user0?|disk\\d+)/",say:"rclone shows your cloud storage as a folder, and keeps copies of the files in its cache folder, which is in one of your shares.",todo:"Set the cache folder of rclone (--cache-dir; in the rclone_mount script: RcloneCacheShare) to a folder on an SSD pool, if it is not on one already, then mount again."},
+ {when:"(^|/)rclone(orig)? (?=.*--cache-dir[= ]/mnt/(user0?|disk\\d+)/)(.* )?mount(\\s|$)",say:"rclone shows your cloud storage as a folder, and keeps copies of the files in its cache folder, which is in one of your shares.",todo:"Set the cache folder of rclone (--cache-dir; in the rclone_mount script: RcloneCacheShare) to a folder on an SSD pool, if it is not on one already, then mount again."},
  {when:"(^|/)rclone(orig)? (.* )?mount(\\s|$)",say:"rclone was showing your cloud storage as a folder."},
 ];

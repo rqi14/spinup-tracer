@@ -85,6 +85,8 @@ for(const [t,n,cmd,by,file,...want] of [
  ['plugin','appdata.backup','tar --diff -P -f /mnt/user/b/x.tar /mnt/cache/appdata/plex','','','reading a finished archive','Verify Backup?'],
  ['plugin','zfs.master','zpool list -v','','','ZFS datasets','Refresh Interval'],
  ['plugin','dynamix','/sbin/btrfs scrub start -B /mnt/disk1','','','for damage'],
+ ['plugin','dynamix','/usr/sbin/zpool scrub tank','','','a ZFS disk or pool for damage'],
+ ['plugin','dynamix.file.integrity','b3sum x','/bin/bash '+EMH+'dynamix.file.integrity/scripts/bunker -Cqx -b3 -n -f /x/disk1.export.hash','','somebody started on its page','!Settings >'],
  ['program','smbd','','','/mnt/disk1/b/FileHistory/x/PC/Data/C/a','File History'],
  ['program','smbd','','','/mnt/disk2/TM/Mac.sparsebundle/bands/1a','Time Machine'],
  ['program','smbd','','','desktop.ini','showing a folder'],
@@ -109,11 +111,35 @@ for(const [t,n,cmd,by,file,...want] of [
  ['container','immich_server','/usr/lib/postgresql/14/bin/pg_dump --dbname x','','','safety copy'],
  ['container','stash','ffmpeg -v error -y -ss 12 -i /data/a.mp4 -frames:v 1 -','','','preview pictures or a fingerprint'],
  ['container','UrBackup','urbackupsrv run','','','backing up a computer'],
+ // command lines as seen in the real programs
+ ['script','cloud','rclone --cache-dir=/mnt/user/c mount r: /mnt/x','','','cache folder','RcloneCacheShare'],
+ ['script','cloud','rclone mount --vfs-cache-mode full --cache-dir /mnt/cache/c r: /mnt/x --daemon','','','as a folder','!RcloneCacheShare'],
+ ['script','b','/usr/bin/python3 /usr/bin/borg check --verify-data /r/bo','','','Borg was checking'],
+ ['script','b','/usr/bin/python3 /usr/bin/borg create --stats /r/bo::a1 /d','','','Borg was making a backup'],
+ ['script','b','restic --repo=/r/re prune -q','','','removing old backups'],
+ ['script','b','restic -r /r/re check --read-data -q','','','for damage'],
+ ['container','kopia','kopia maintenance run --full','','/mnt/disk1/b/kopia.maintenance.f','between backups'],
+ ['container','x','/usr/local/crashplan/bin/CrashPlanService','','','CrashPlan was'],
+ ['container','x','/Roon/app/RoonServer/Appliance/RoonAppliance -watchdogport=40381','','','Roon was'],
+ ['container','x','/usr/lib/x86_64-linux-gnu/proxmox-backup/proxmox-backup-proxy','','','Proxmox Backup Server was'],
+ ['container','x','dotnet Sportarr.dll','','','Sportarr was'],
+ ['container','x','python3 /app/tautulli/Tautulli.py --datadir /config','','','Tautulli keeps'],
+ ['container','x','/app/qbittorrent-nox --webui-port=8080','','','qBittorrent was'],
+ ['container','x','rtorrent -o import=/etc/rtorrent/.rtlocal.rc','','','rTorrent was'],
+ ['container','x','node /usr/local/bin/cross-seed daemon','','','cross-seed was'],
+ ['container','x','/opt/venv/bin/python3 /opt/venv/bin/unmanic','','','Unmanic was'],
+ ['container','x','/lsiopy/bin/python3 /lsiopy/bin/deluged -c /config -d --loglevel=info','','','Deluge was'],
+ ['container','x','/usr/sbin/minidlnad -f /minidlna/minidlna.conf -P /minidlna/minidlna.pid -S','','','MiniDLNA was'],
+ ['container','x','duplicacy_web','','','Duplicacy was'],
+ ['container','netdata','/usr/libexec/netdata/plugins.d/otel-plugin worker ledger --socket /run/x','','','was measuring something'],
+ ['container','nextcloud','php /app/www/public/occ app:list','','','the container was starting','!Someone was using'],
 ]) is(t+' '+n+' '+(file||cmd),{type:t,name:n,cmds:cmd?[cmd]:[],parents:by?[by]:[],files:file?[file]:[]},t==='program'?[n]:[],...want);
 // Nothing was read: only who asks the disk itself is named, and it stays a guess.
 const smart=(t,n,cmd,by)=>({type:t,name:n,noio:true,cmds:[cmd],parents:by||[]});
 is('the Unraid API',smart('plugin','unraid-api','smartctl -a -j /dev/sdb',['/bin/sh -c smartctl -a -j /dev/sdb;','node /usr/local/unraid-api/dist/main.js']),['smartctl'],'Home Assistant','This is a guess');
 is('Scrutiny asks',smart('container','scrutiny','smartctl --xall --json /dev/sdb'),['smartctl'],'Scrutiny was asking','This is a guess','COLLECTOR_CRON_SCHEDULE');
+is('the smartctl exporter asks',smart('container','smartctl-exporter','smartctl --json --scan'),['smartctl'],'exporter was asking','This is a guess');
+is('Dash. asks',smart('container','dashdot','smartctl -a -j /dev/sda',['node server/dist/index.cjs']),['smartctl'],'Dash. was','This is a guess');
 is('Glances asks',smart('container','glances','smartctl -d sat --all /dev/sda'),['smartctl'],'Glances was asking','This is a guess');
 is('Telegraf in some container',smart('container','mystack','/usr/sbin/smartctl --info --health --attributes --tolerance=verypermissive -n never --format=brief /dev/sda'),['smartctl'],'Telegraf was asking');
 is('a plugin that only ran',smart('plugin','dynamix.cache.dirs','find x'),['find'],'This is a guess','!Folder Caching');
