@@ -261,6 +261,8 @@ function about(x,bare){   // bare: without the plain words
 
 // How long the use s kept the disk awake: the spin-down delay of that time.
 function holdOf(u,s){return s[1]<u.hold_since?u.hold_was:u.hold}
+// What ran, behind a title. With the word: "Container backup cat" would read as a name.
+function ran(l){return (l||[]).length?'(program'+(l.length>1?'s':'')+': '+l.join(', ')+')':''}
 // Who kept the disk awake at time t; u = answer of /api/holders. The ones using it at that moment come first, then the
 // ones whose last use is most recent. The system works for the programs, so it is only named when it is the only one.
 // Returns [{who, type, programs, cmd, runs, by, file, spans, s: the period of use at t}].
@@ -276,7 +278,7 @@ function heldAt(u,t){
   l.sort(function(a,b){return a.rank-b.rank||a.ago-b.ago});
   // Two of the same name, such as commands from one computer: the programs tell one from the other.
   var twice=l.filter(function(x){return l.some(function(y){return y!==x&&y.who===x.who})});
-  twice.forEach(function(x){if((x.programs||[]).length) x.who+=' ('+x.programs.join(', ')+')'});
+  twice.forEach(function(x){if((x.programs||[]).length) x.who+=' '+ran(x.programs)});
   return l;
 }
 function holdLine(u,t){
@@ -487,6 +489,6 @@ function attach(root,tl,tz,opts){
   if(typeof window.addEventListener==='function') window.addEventListener('blur',hideTip);
 }
 
-window.SpinupTimeline={tips:tips,noCause:noCause,shade:shade,esc:esc,about:about,count:count,names:names,stateHtml:stateHtml,call:call,span:span,when:when,at:atLocal,awakeShare:awakeShare,nameCol:nameCol,WD:WD,fmt:fmt,parts:parts,tzOff:tzOff,dayStart:dayStart,rangeText:rangeText,segLines:segLines,tickLines:tickLines,
+window.SpinupTimeline={tips:tips,ran:ran,noCause:noCause,shade:shade,esc:esc,about:about,count:count,names:names,stateHtml:stateHtml,call:call,span:span,when:when,at:atLocal,awakeShare:awakeShare,nameCol:nameCol,WD:WD,fmt:fmt,parts:parts,tzOff:tzOff,dayStart:dayStart,rangeText:rangeText,segLines:segLines,tickLines:tickLines,
   busyMask:busyMask,hit:hit,hitLines:hitLines,holdLine:holdLine,close:closePanel,barHtml:barHtml,axisHtml:axisHtml,rowsHtml:rowsHtml,attach:attach};
 })();

@@ -615,7 +615,7 @@ document.getElementById('dw-w-view').addEventListener('click',function(ev){
   wView.view=b.getAttribute('data-view'); shown=8; wSave(); uiSave(); wShow(); fLoad();
 });
 function arrowOf(open){return '<span class="dw-arrow'+(open?' dw-down':'')+'"><i></i></span>'}
-function progs(x){return (x.programs||[]).length?' '+mut(E(x.programs.join(', '))):''}   // what ran, after the title
+function progs(x){var p=T.ran(x.programs); return p?' '+mut(E(p)):''}   // after the title
 function noCause(x){return !x.shown.who&&x.attribution&&!x.paused&&!x.pending}
 function bare(x){return !x.pending&&(x.paused||!x.attribution)}   // nothing more is known: nothing to open
 function bareText(x){return T.noCause(x.shown.summary)}

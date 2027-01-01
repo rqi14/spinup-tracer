@@ -71,9 +71,7 @@ func (m *Monitor) textState(st map[string]any) string {
 					op = "written"
 				}
 				who := l.Who
-				if len(l.Programs) > 0 {
-					who += " (" + strings.Join(l.Programs, ", ") + ")"
-				}
+				who += whatRan(l.Programs)
 				putf(&b, "  last %s by %s at %s%s", op, who, m.ts(l.T), ifs(l.File, ": "))
 			}
 			b.WriteByte('\n')
@@ -109,9 +107,7 @@ func (m *Monitor) textWakes(ws []Wake, verbose bool) string {
 	for _, w := range ws {
 		putf(&b, "#%d  %s  %s  ", w.ID, m.ts(w.T), w.Disk)
 		who, programs, summary := w.words()
-		if len(programs) > 0 {
-			who += " (" + strings.Join(programs, ", ") + ")"
-		}
+		who += whatRan(programs)
 		if who != "" {
 			putf(&b, "%s | ", who)
 		}
@@ -297,4 +293,15 @@ func (m *Monitor) textTimeline(tl TimelineResult) string {
 		}
 	}
 	return b.String()
+}
+
+// whatRan is what stands behind a title, with the word: "Container backup cat" would read as a name.
+func whatRan(programs []string) string {
+	switch len(programs) {
+	case 0:
+		return ""
+	case 1:
+		return " (program: " + programs[0] + ")"
+	}
+	return " (programs: " + strings.Join(programs, ", ") + ")"
 }
