@@ -20,7 +20,16 @@ var DOES={
  zfs:'checks or manages ZFS disks',zpool:'checks or manages ZFS disks',hddtemp:'asks a disk for its temperature',lsblk:'lists the disks',libvirtd:'runs the virtual machines','qemu-img':'looks at or changes the disk file of a virtual machine',virtiofsd:'gives files to a virtual machine',
  clamscan:'reads whole files to look for viruses',influxd:'a database',kopia:'makes and checks backups',duplicacy:'makes and checks backups',borgmatic:'makes and checks backups',aria2c:'downloads'};
 // Plugins whose one job is known.
-var PLUGINS={'ca.mover.tuning':'It looks for files to move between the pools and the array, and moves them.','dynamix.file.integrity':'It checks that files are intact: it reads whole files and keeps a checksum of each.',
+var PLUGINS={
+ 'compose.manager':'It was starting, stopping or updating containers that are set up with Docker Compose, or reading their settings. Whether somebody did this or it ran by itself is not known.',
+ 'simple-mover':'It moves files from a pool to the array, at the time set for it or when somebody starts it.',
+ 'cache-mover':'It copies files that are being used from the array to a pool, and later removes those copies.',
+ easybackup:'It makes backups of your virtual machines, containers and the Unraid flash drive, or looks through the backups it already has.',
+ duc:'It adds up the sizes of all files and folders, and shows them in a chart.',
+ 'borg-backup-ui':'It makes, checks or restores backups with Borg, or looks up which backups there are.',
+ 'appdata.cleanup.plus':'It looks for folders left behind by containers you removed, or deletes them.',
+ 'appdata.backup.beta':'It makes, checks or restores a backup of your containers.',
+ 'ca.mover.tuning':'It looks for files to move between the pools and the array, and moves them.','dynamix.file.integrity':'It checks that files are intact: it reads whole files and keeps a checksum of each.',
  'fix.common.problems':'It looks for mistakes in your settings. For that it also looks into your shares.','appdata.backup':'It makes, checks or restores a backup of your containers.',
  unbalanced:'It moves or copies files between your disks. Somebody starts this by hand.','ca.update.applications':'It looks for updates of your containers or plugins and installs them, at the times you set.',
  share_size:'Unraid adds up how much a share uses on each disk, after a click on Compute on the Shares tab.',disk_size:'Unraid adds up how much each share uses on a disk, after a click on Compute.',

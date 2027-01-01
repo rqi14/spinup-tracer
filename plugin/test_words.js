@@ -19,7 +19,7 @@ is('ssh',{type:'ssh',name:'tar, cat',remotes:['ssh (192.0.2.9)']},[],'!another c
 is('a share',{type:'program',name:'smbd',remotes:['alice@laptop']},['smbd'],'!smbd');
 is('a share, an address twice',{type:'program',name:'nfsd',remotes:['192.0.2.4','192.0.2.4:845']},[],'!nfsd');
 is('a plugin',{type:'plugin',name:'some.plugin',cmd:'/bin/bash /x'},[],'!bash');
-is('a plugin with one job',{type:'plugin',name:'ca.mover.tuning',cmds:['rsync -a x y']},['rsync'],'moves them','!rsync');
+is('a plugin with one job',{type:'plugin',name:'ca.mover.tuning',cmds:['rsync -a x y']},['rsync'],'moving files','!rsync');
 is('a guess',{type:'container',name:'jellyfin',noio:true,cmds:['/usr/lib/jellyfin-ffmpeg/ffmpeg -i x']},['ffmpeg'],'This is a guess','!Jellyfin was');
 is('nothing known but that it wrote',{type:'container',name:'thing',cmds:['python x.py'],write:true},['python'],'!python');
 is('nothing was read',{type:'unknown',name:'',noio:true,cmds:[]},[],'no reading or writing was seen','!Scrutiny');
@@ -81,7 +81,7 @@ for(const [t,n,cmd,by,file,...want] of [
  ['plugin','dynamix.file.integrity','b3sum x','/bin/bash '+EMH+'dynamix.file.integrity/scripts/bunker -Vqj -b3 -n -L /mnt/disk1','','scheduled check','Disk verification schedule'],
  ['plugin','dynamix.file.integrity','b3sum x','/bin/bash '+EMH+'dynamix.file.integrity/scripts/bunker -Aq1 -b3 -f x','','new or changed file','Automatically protect'],
  ['plugin','dynamix.file.integrity','setfattr x','/bin/bash '+EMH+'dynamix.file.integrity/scripts/bunker -aq -b3 -L','','It checks that files are intact','!Settings >'],
- ['plugin','dynamix.cache.dirs','find /mnt/disk1/m -noleaf','','','again and again','Folder caching function'],
+ ['plugin','dynamix.cache.dirs','find /mnt/disk1/m -noleaf','','','again and again','turn off'],
  ['plugin','ca.mover.tuning','find /mnt/disk1/appdata -type f','/bin/bash '+EMH+'ca.mover.tuning/age_mover start','','even when there is nothing to move'],
  ['plugin','appdata.backup','tar --diff -P -f /mnt/user/b/x.tar /mnt/cache/appdata/plex','','','reading a finished archive','Verify Backup?'],
  ['plugin','zfs.master','zpool list -v','','','ZFS datasets','Refresh Interval'],
@@ -207,6 +207,10 @@ is('Glances asks',smart('container','glances','smartctl -d sat --all /dev/sda'),
 is('Telegraf in some container',smart('container','mystack','/usr/sbin/smartctl --info --health --attributes --tolerance=verypermissive -n never --format=brief /dev/sda'),['smartctl'],'Telegraf was asking');
 is('a plugin that only ran',smart('plugin','dynamix.cache.dirs','find x'),['find'],'This is a guess','!Folder Caching');
 is('turbo write',{type:'unknown',name:'',cmds:[],turbo:true},[],'use all disks for every write','md_write_method');
+const J=require('./test_jobs.js');
+for(const [l,noio] of [[J.rows],[J.asked,true]]) for(const [type,name,cmd,by,file,...want] of l){
+  const x={type,name,noio,cmds:cmd?[cmd]:[],parents:by?[by.slice(0,200)]:[],files:file?[file]:[]}; is((noio?'asked: ':'')+type+' '+name+' '+(cmd||by),x,[],...want);
+}
 for(const j of window.SpinupJobs){for(const r of [j.who,j.when,j.file]) if(r) new RegExp(r,'i'); if(!j.say||!j.who&&!j.when){bad++; console.log('FAIL job '+j.say)}}
 for(const a of window.SpinupApps){   // every expression is valid, and quick with a long name that nearly fits
   const t=Date.now(); for(const r of [a.ctr,a.prog,...a.is.flatMap(i=>[i.when,i.file].filter(Boolean))]) new RegExp(r,'i').test(a.app.toLowerCase()+'1'.repeat(60)+'!');

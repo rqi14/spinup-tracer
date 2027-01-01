@@ -318,7 +318,7 @@ window.SpinupApps=[
   ]},
  {app:"Calibre-Web",ctr:"(^|[^a-z0-9])(calibre[-_. ]?web)([-_. ]?(automated|docker|[0-9]))*$",prog:"/calibre-web(-automated)?/cps\\.py(\\s|$)",
   is:[
-   {when:"cps\\.py",say:"Calibre-Web was reading your book library, for someone who opened it or for its own work.",unclear:1},
+   {when:"cps\\.py",say:"Calibre-Web was reading or changing your book library, for someone who opened it or for its own work.",unclear:1},
   ]},
  // https://filebrowserquantum.com/en/docs/features/indexing/
  {app:"FileBrowser Quantum",ctr:"(^|[^a-z0-9])(file[-_. ]?browser[-_. ]?quantum)([-_. ]?(docker|[0-9]))*$",prog:"(?!)",
@@ -552,9 +552,165 @@ window.SpinupApps=[
 // Jobs of plugins, of Unraid and of other computers that a command, what started it, or a file tells apart. The first one counts.
 //   who = type and name of the cause, as in Top causes; none = any that is not one of the apps above. Without "when" and "file" it always counts.
 window.SpinupJobs=[
+ // https://github.com/unraid/fix.common.problems include/tests.php (hdparm -W on all disks, hdparm -N on parity), scripts/scan.php; skipped for sleeping disks with this setting
+ {who:"^plugin:fix\\.common\\.problems$",when:"(^|/)hdparm -[WN] /dev/",say:"Fix Common Problems was asking each disk about one of its settings, as part of its scan. It did not read your files.",todo:"Settings > Fix Common Problems: set \"Avoid spinning up disks for tests\" to \"Skip tests on spun down disks\".",ask:1},
+ // https://github.com/unraid/fix.common.problems DockerSafeNewPerms.page, scripts/newperms.php
+ {who:"^plugin:fix\\.common\\.problems$",when:"/fix\\.common\\.problems/scripts/newperms\\.(php|sh)",say:"Docker Safe New Permissions, a tool of Fix Common Problems, was setting the permissions of all files in your shares. Somebody starts this by hand."},
+ // https://github.com/Commifreak/unraid-appdata.backup src/include/http.php, src/scripts/restore.php, verify.php
+ // https://github.com/alturismo/unraid-cache-mover scripts/cache_mover3 (Cache Cleaner), cache_mover1 and cache_mover2
+ {who:"^plugin:cache-mover$",when:"/cache-mover/scripts/cache_mover3",say:"Cache Mover was looking for copies on the pool that are old enough to be removed. For that it compares them with the files on the array. It does this at the time set for it."},
+ {who:"^plugin:cache-mover$",when:"(^|/)rsync ",say:"Cache Mover was copying a file that is being used, or its folder, from the array to a pool. It does this by itself when a file stays open for some time."},
+ {who:"^plugin:cache-mover$",when:"(^|/)find /mnt/disk",say:"Cache Mover was looking on all array disks for a film or episode that is being played, to copy it to a pool."},
+ // https://github.com/alturismo/unraid-simple-mover simple-mover.page, scripts/simple_mover.sh, simple_mover_I.sh
+ {who:"^plugin:simple-mover$",when:"(^|/)rsync (.* )?--dry-run(\\s|$)",say:"Simple Mover was comparing a share on a pool with the array, without moving anything: it is set to a test run. It does this at the time set for it, or when somebody starts it."},
+ {who:"^plugin:simple-mover$",when:"(^|/)rsync ",say:"Simple Mover was moving files from a pool to the array. It does this at the time set for it, or when somebody starts it."},
+ // https://github.com/EideardVMR/unraid-easybackup src/job.php
+ {who:"^plugin:easybackup$",when:"/easybackup/job\\.php cleanup",say:"Easy Backup was removing old backups. It does this when a script or schedule that somebody made tells it to."},
+ {who:"^plugin:easybackup$",when:"/easybackup/job\\.php backup",say:"Easy Backup was making a backup. A script, a schedule that somebody made, or a click on its page starts this."},
+ // https://github.com/strike84/unraid-disk.space.management engine.php, run_handler.php, scripts/disk_space_management.sh
+ {who:"^plugin:DiskSpaceManagement$",when:"(^|/)rsync ",say:"Disk Space Management was moving files from a disk that is nearly full to another one. It does this at the time set for it, or when somebody starts it.",todo:"Settings > Disk Space Management: set \"Scheduler\" to \"Disabled\". Nearly full disks are then no longer emptied by themselves."},
+ {who:"^plugin:DiskSpaceManagement$",when:"/disk_space_management\\.sh",say:"Disk Space Management was checking how full your disks are, and which folders it could move. It does this at the time set for it, or when somebody starts it.",todo:"Settings > Disk Space Management: set \"Scheduler\" to \"Disabled\". Nearly full disks are then no longer emptied by themselves."},
+ // https://github.com/rizowski/unraid-docker-folders scripts/run-schedule.php, run-schedules.php
+ {who:"^plugin:unraid-docker-folders-modern$",when:"(^|/)tar -?czf ",say:"Docker Folders was packing the data of a container into a backup. It does this by a schedule that somebody made on its page."},
+ // https://github.com/jamesfreeman959/unraid-duc DiskUsageSettings.page, scripts/duc-index, scripts/apply-settings, include/api.php
+ {who:"^plugin:duc$",when:"/duc-index cron",say:"Disk Usage was adding up the sizes of all files and folders in your shares, as it does at the time set for it. For that it has to wake the disks.",todo:"Settings > Disk Usage > Settings: set \"Schedule\" to \"Disabled (manual only)\". The sizes shown are then those of the last time somebody started it."},
+ {who:"^plugin:duc$",when:"/duc-index manual",say:"Disk Usage was adding up the sizes of all files and folders in your shares, because somebody started it on its page."},
+ // https://github.com/Mainfrezzer/unraid-scrubber event/started
+ {who:"^plugin:scrubber$",say:"BTRFS Scrubber was checking a pool for damage, because the server was not shut down properly the last time. It does this by itself when the array starts."},
+ // https://github.com/alexphillips-dev/Appdata-Cleanup-Plus scripts/scheduled-purge.php, include/helpers.php (/etc/cron.daily)
+ {who:"^plugin:appdata\\.cleanup\\.plus$",when:"/scripts/scheduled-purge\\.php",say:"Appdata Cleanup Plus was deleting folders that somebody had set aside to be deleted on a certain day. It looks for them once a day."},
+ // https://github.com/chodeus/ZFS-Master-NG scripts/alerts.php, schedule.php, replicate.php, replica-serve.php, rewrite.php, ZFSMasterSettings.page
+ {who:"^plugin:zfs\\.master$",when:"/zfs\\.master/scripts/alerts\\.php",say:"ZFS Master was checking the health of your ZFS pools, as it does at the time set for it. It did not read your files.",todo:"Settings > ZFS Master NG: set \"Pool Health Alerts\" to \"Off\". You then get no message when a pool has a problem.",ask:1},
+ {who:"^plugin:zfs\\.master$",when:"/zfs\\.master/scripts/schedule\\.php (now|called) ",say:"ZFS Master was making or removing snapshots, or copying them. Somebody or a script started one of its schedules."},
+ {who:"^plugin:zfs\\.master$",when:"/zfs\\.master/scripts/schedule\\.php",say:"ZFS Master was making or removing snapshots, or copying them, by a schedule that somebody made on its page."},
+ {who:"^plugin:zfs\\.master$",when:"/zfs\\.master/scripts/replicate\\.php",say:"ZFS Master was copying a ZFS dataset to another place. Somebody or one of its schedules started this."},
+ {who:"^plugin:zfs\\.master$",when:"/zfs\\.master/scripts/replica-serve\\.php",say:"Another server was sending a copy of its ZFS data to this one, or looking up which copies are here."},
+ {who:"^plugin:zfs\\.master$",when:"/zfs\\.master/scripts/rewrite\\.php",say:"ZFS Master was writing the files of a dataset or folder again, so that changed settings also apply to old files. Somebody starts this by hand."},
+ // https://github.com/desertwitch/SnapRAID-on-unRAID dwsnapSettings.page, /usr/bin/snapraid-cron, /usr/bin/snapraid-runner. No who: the cause is script:snapraid-cron or script:snapraid-runner.
+ {when:"(^|/)snapraid (.* )?sync(\\s|$)",say:"SnapRAID was reading new and changed files and updating its parity with them. For that it needs all its disks."},
+ {when:"(^|/)snapraid (.* )?scrub(\\s|$)",say:"SnapRAID was reading a part of your files and the parity, to check them for damage."},
+ {when:"(^|/)snapraid (.* )?fix(\\s|$)",say:"SnapRAID was repairing or restoring files. Somebody starts this by hand."},
+ {when:"(^|/)snapraid (.* )?check(\\s|$)",say:"SnapRAID was reading all files and the parity, to check them for damage. Nothing is changed."},
+ {when:"(^|/)snapraid (.* )?(diff|touch)(\\s|$)",say:"SnapRAID was looking through all folders for files that are new or changed."},
+ {when:"(^|/)snapraid-cron(\\s|$)",say:"SnapRAID was doing its maintenance: it updates its parity and checks a part of your files. It does this at the time set for it, or when somebody starts it."},
+ // ncdu: a program for the terminal
+ {when:"(^|/)ncdu(\\s|$)",say:"ncdu was adding up the sizes of all files in a folder. Somebody starts this by hand."},
+ // https://rclone.org/commands; the plugin's /usr/sbin/rclone runs rcloneorig
+ {when:"(^|/)rclone(orig)? (-\\S+ ([^-\\s]\\S* )?)*(sync|bisync|copy|copyto|move|moveto)(\\s|$)",say:"rclone was comparing two folders, usually one of yours and one in your cloud storage, and copying or moving files between them. A script or somebody starts this."},
+ {when:"(^|/)rclone(orig)? (-\\S+ ([^-\\s]\\S* )?)*(check|cryptcheck|hashsum|md5sum|sha1sum)(\\s|$)",say:"rclone was checking whether files are the same or intact. For that it may read them completely. A script or somebody starts this."},
+ {when:"(^|/)rclone(orig)? (-\\S+ ([^-\\s]\\S* )?)*(rcd|serve)(\\s|$)",say:"rclone was running its web page or making files available to others. Who used it is not known."},
+ // https://github.com/unraid/cache_dirs scripts/cache_dirs, FolderCaching.page; https://github.com/dlandon/cache.dirs (same folder and script name)
+ {who:"^plugin:dynamix\\.cache\\.dirs$",say:"Folder Caching reads the lists of files in your folders again and again, to keep them in memory. When a list is no longer there, it may have to be read from the disk.",todo:"Settings > Folder Caching: turn off \"Folder Caching\". Opening a folder can then wake a disk more often."},
+ // https://github.com/dkaser/unraid-fileactivity scripts/rc.file.activity, FileActivitySettings.page, locales/en_US.json; inotifywait = the version before
+ {when:"(^|/)fileactivity-watcher(\\s|$)|/file\\.activity/.*inotifywait",say:"File Activity was going through your folders, which it does once when it starts watching them: when the array starts, or after a change of its settings.",todo:"Tools > File Activity > Settings: set \"Enable File Activity Monitoring\" to \"No\". You then no longer see which files were used."},
+ {who:"^plugin:file\\.activity$",when:"inotifywait",say:"File Activity was going through all folders, which it does once when it starts watching them."},
+ // https://github.com/unraid/dynamix/blob/master/source/system-autofan/scripts/autofan
+ {who:"^plugin:dynamix\\.system\\.autofan$",say:"Fan Auto Control asks the disks for their temperature to set the speed of a fan. It does not read your files, and current versions leave sleeping disks alone."},
+ // https://github.com/olehj/disklocation pages/benchmark.php, pages/page_benchmark.php
+ {when:"/disklocation/pages/benchmark\\.php auto",say:"Disk Location was measuring how fast the disks can be read. It does this by itself once a month.",todo:"On the page of Disk Location, tab Benchmark: untick \"Run monthly auto benchmark\". You can still start it there yourself."},
+ {who:"^(plugin:disklocation|web:)",when:"(^|/)hdparm (--direct )?-t ",say:"Disk Location was measuring how fast the disks can be read, because somebody pressed \"Start benchmark\" on its page."},
+ // https://github.com/olehj/disklocation pages/cronjob.php, pages/hddcheck.php
+ {who:"^plugin:disklocation",when:"/cronjob\\.php start syslogread|(^|/)smartctl\\s+-x --json --quietmode=silent",say:"Disk Location asked a disk for its health, because Unraid had done the same a few minutes before. The disk was already awake then, so something else woke it first.",ask:1},
+ {who:"^(plugin:disklocation|web:)",when:"(^|/)smartctl\\s+(.*)?-l farm",say:"Disk Location was asking every disk for its details, also the sleeping ones. It does this after a click on one of its buttons, and when the server has just started.",ask:1},
+ {who:"^plugin:disklocation",when:"(^|/)smartctl\\s+-x --json",say:"Disk Location was asking every disk for its details, also the sleeping ones. It does this after a click on one of its buttons, and when the server has just started.",ask:1},
+ // https://github.com/olehj/disklocation pages/locate.php, scripts/smartlocate
+ {when:"(^|/)smartlocate\\s",say:"Disk Location was making the light of a disk blink, because somebody pressed \"Locate\" on its page. For that it asks the disk something again and again until it is stopped.",ask:1},
+ {who:"^plugin:disklocation",say:"Disk Location asks whether each disk is awake, and asks for its health only if it is. It does not read your files."},
+ // https://github.com/unraid/unassigned.devices.preclear scripts/rc.diskinfo; not part of a preclear, its page starts it
+ {who:"^(plugin:unassigned\\.devices|web:|program:|script:)",when:"/rc\\.diskinfo(\\s|$)|(^|/)smartctl --info --attributes ",say:"The Preclear plugin was looking up the details of the disks that are not in the array or a pool. It does this while its page is open.",ask:1},
+ // https://github.com/Commifreak/unraid-appdata.backup scripts/verify.php, scripts/restore.php (both versions of the plugin)
+ {when:"/appdata\\.backup[^/]*/scripts/verify\\.php",say:"Appdata Backup was reading a whole backup to check that it is not damaged. Somebody started this on its Restore tab."},
+ {when:"/appdata\\.backup[^/]*/scripts/restore\\.php",say:"Appdata Backup was putting back data from a backup. Somebody started this on its Restore tab."},
+ {who:"^plugin:appdata\\.backup\\.beta$",when:"(^|/)tar .*--diff",say:"Appdata Backup was reading a finished archive again, to check that it matches the original files.",todo:"Settings > Backup/Restore Appdata BETA: set \"Verify Backup?\" to \"No\". The backup is then shorter, but a damaged archive goes unnoticed."},
+ // https://github.com/unraid/appdata.cleanup.ng include/helpers.php, CleanUpAppdata.page
+ {who:"^(web:|plugin:appdata\\.cleanup)",when:"(^|/)du -sb ['\"]?/mnt/",say:"A page of Unraid was adding up the size of a folder. Plugins that look for leftover appdata folders do this when somebody opens their page."},
+ // ZFS Buddy Backup, scripts/rc.buddybackup, deps/syncoid, deps/restrict_zfs, deps/sanoid
+ {when:"/rc\\.buddybackup(\\.php)? restore_snapshot",say:"ZFS Buddy Backup was putting back data from a backup. Somebody started this."},
+ {when:"/buddybackup/deps/restrict_zfs",say:"ZFS Buddy Backup on another server was connected to this one, to store its backup here or to look at it."},
+ {when:"/rc\\.buddybackup(\\.php)? (send_backup|send_local_backup|create_snapshot_and_send)|/buddybackup/deps/syncoid",say:"ZFS Buddy Backup was copying your data to another server or another pool. It does this at the time that is set for it, or when somebody starts it."},
+ {who:"^plugin:buddybackup$",say:"ZFS Buddy Backup checks every minute whether it is time to make a snapshot or remove an old one. For that it reads the list of ZFS snapshots, and part of that list is on the disks.",ask:1},
+ // https://github.com/jimsalterjrs/sanoid; the plugin itself sets no schedule
+ {when:"(^|/)sanoid(\\s|$)",say:"Sanoid was making ZFS snapshots or removing old ones, by a schedule that somebody made."},
+ {when:"(^|/)syncoid(\\s|$)",say:"Syncoid was copying ZFS data to another pool or server. A script, a schedule or somebody starts this."},
+ // Checkmk agent, /usr/bin/check_mk_agent
+ {who:"check_mk_agent",when:"(^|/)(zfs get|zpool (status|list)) ?",say:"A Checkmk server asked this server how it is doing, which it does again and again. For that the agent reads the list of ZFS datasets, and part of that list is on the disks.",ask:1},
+ // https://github.com/unraid/dynamix source/file-manager nchan/file_manager; its commands run on in the background, without the plugin above them
+ {who:"^(program:|web:|plugin:dynamix)",when:"(^|/)rsync -ahPIX.*--out-format=%f --info=flist0,misc0,stats0,name1,progress2",say:"Files were being copied or moved in the file manager of Unraid's web interface. Somebody started this there."},
+ {who:"^(program:|web:|plugin:dynamix)",when:"(^|/)find .* -name ['\"]?\\*['\"]? -print -delete",say:"Files were being deleted in the file manager of Unraid's web interface. Somebody started this there."},
+ {when:"/nchan/file_manager(\\s|$)",say:"The file manager of Unraid's web interface was doing a job that somebody started, such as copying, moving, deleting or searching."},
+ // the same plugin, include/Browse.php and include/Control.php; Browse.php is also part of Unraid
+ {who:"^(web:|plugin:dynamix)",when:"(^|/)stat -L -c['\"]?%F\\|%U|(^|/)getfattr .*-n system\\.LOCATIONS|(^|/)rsync --stats -naI ",say:"Somebody opened a folder in the file browser of Unraid's web interface, or was about to copy or delete something there."},
+ // https://github.com/ich777/unraid-lxc-plugin lxc_scripts/lxc-autobackup, lxc-autosnapshot, lxc-startup.sh, include/Container.php
+ {when:"(^|/)lxc-autobackup\\s(.*\\s)?(-r|--restore)(\\s|$)",say:"The LXC plugin was putting back an LXC container from a backup. Somebody started this."},
+ {when:"(^|/)lxc-autobackup\\s",say:"The LXC plugin was making a backup of an LXC container. Somebody started this, or a script that runs on a schedule."},
+ {when:"(^|/)lxc-autosnapshot\\s",say:"The LXC plugin was making a snapshot of an LXC container. Somebody started this, or a script that runs on a schedule."},
+ {when:"/lxc-startup\\.sh|(^|/)lxc-autostart(\\s|$)",say:"The LXC plugin was starting your LXC containers, which it does when the array starts."},
+ {who:"^(web:|plugin:lxc$)",when:"(^|/)lxc-(ls|info|snapshot)(\\s|$)",say:"Somebody opened the LXC page of Unraid, or changed something there. It then looks up your LXC containers and their snapshots."},
+ // Encrypted Drive Manager, scripts/manage_events.sh, luks_info_viewer.sh, luks_management.sh, luks_headers_backup.sh
+ {who:"^plugin:encrypted-drive-manager$",say:"Encrypted Drive Manager was reading or changing the encryption details at the start of a disk. Somebody opened its page or pressed a button there.",ask:1},
+ // https://github.com/SimonFair/Snapshots include/snapping.php, include/lib.php
+ {who:"^plugin:snapshots$",when:"/snapshots/include/snapping\\.php",say:"The Snapshots plugin was making or removing a snapshot, or copying one to another place. It does this at the time that is set for it, or when somebody starts it."},
+ {who:"^(web:|plugin:snapshots$)",when:"(^|/)btrfs (subvolume list\\s+-s?pu?[a-z]*R|property get )",say:"Somebody opened the page of the Snapshots plugin. It then looks for snapshots on every btrfs disk."},
+ // SwapFile, scripts/rc.swapfile
+ {who:"^plugin:swapfile$",say:"The SwapFile plugin was creating the swap file, or turning it on or off. It does this when the array starts or stops, or after a click on its page."},
+ // RAM-Disk for Docker logs, event/starting; it puts these lines into Unraid's own scripts, so the cause is not the plugin
+ {when:"(^|/)rsync -aH --delete .*/var/lib/docker/containers/? \\S*/containers(_backup)?/?(\\s|$)",say:"The plugin RAM-Disk for Docker logs was saving the logs of your containers from memory to the Docker storage. It does this again and again, every 30 minutes if nothing else is set."},
+ // https://github.com/ruaan-deysel/unraid-management-agent daemon/services/collectors/zfs.go, unraid-management-agent.page
+ {who:"^plugin:unraid-management-agent$",when:"(^|/)(zfs|zpool) (list|get|status)",say:"Unraid Management Agent looks up the state of your ZFS pools and snapshots again and again, for Home Assistant or another app. Part of that is on the disks.",todo:"Settings > Unraid Management Agent: set the interval of \"ZFS Pools\" to \"Disabled\". Your app then no longer shows the ZFS pools.",ask:1},
+ // U-Manager Files, README.md, u-manager-files.page (the program itself is not open source)
+ {when:"/umfiles(\\s|$)",say:"U-Manager Files gives the U-Manager app and your browser access to your files. Usually somebody was looking at a folder or using a file there."},
+ // https://github.com/oetiker/znapzend, started by unRAID6-ZnapZend.plg
+ {when:"(^|/)znapzend([\\s:]|$)",say:"ZnapZend was making or removing ZFS snapshots, or copying them to another place. It does this by itself, as set in its backup plan."},
+ // https://github.com/pkolaczk/fclones
+ {when:"(^|/)fclones\\s+group(\\s|$)",say:"fclones was looking for duplicate files. For that it goes through whole folders and reads files that may be the same. Somebody started this, or a script."},
+ {when:"(^|/)fclones\\s+(remove|link|dedupe|move)(\\s|$)",say:"fclones was removing, linking or moving duplicate files. Somebody started this, or a script."},
+ // https://www.gnu.org/software/ddrescue/, packed by the plugin ddrescue
+ {when:"(^|/)ddrescue\\s",say:"ddrescue was copying a disk or a file, which is usually done to save data from a failing disk. Somebody starts this by hand, and it can take days."},
+ // https://github.com/trapexit/mergerfs
+ {when:"(^|/)mergerfs(\\s|$)",who:"^program:",say:"mergerfs shows several folders or disks as one. Some program used a file there; which one is not known."},
+ // https://github.com/masterwishx/ca.mover.tuning (also the older one of hugenbd); share_mover = the "Move Now" button of a share.
+ // No "who": both scripts call themselves "mover", and after a click the plugin is no longer seen as the cause.
+ {when:"/ca\\.mover\\.tuning/share_mover",say:"Mover Tuning was moving the files of one share. Somebody started this with the button \"Move Now\" of that share."},
+ {who:"^plugin:ca\\.mover\\.tuning$",when:"(^|/)rsync .*(--archive|-a)|/unraid/move(\\s|$)|(^|/)cp -a --remove-destination",say:"Mover Tuning was moving files between the array and a pool. It does this at the time that is set for it, or when somebody starts it."},
+ {when:"/ca\\.mover\\.tuning/age_mover",say:"Mover Tuning was looking for files to move, or moving them. For shares that move from the array to a pool, it goes through their folders on every array disk, even when there is nothing to move."},
+ // https://github.com/unraid/recycle.bin scripts/rc.recycle.bin, scripts/inotify.recycle.activity
+ {who:"^plugin:recycle\\.bin$",when:"rc\\.recycle\\.bin cron",say:"Recycle Bin was removing deleted files that are older than the set number of days. It does this by itself.",todo:"Settings > Recycle Bin: set \"Remove Aged Files on Schedule\" to \"Weekly\". Deleted files then take up space a few days longer."},
+ {who:"^plugin:recycle\\.bin$",when:"rc\\.recycle\\.bin (purge|empty|share)",say:"Recycle Bin was removing deleted files, because somebody clicked one of its buttons."},
+ {who:"^(plugin:recycle\\.bin|script:inotify\\.recycle\\.activity)$",when:"/scripts/inotify\\.recycle\\.activity",say:"Recycle Bin was going through the folders with deleted files, to keep a log of what is deleted. It does this each time it starts, for example with the array.",todo:"Settings > Recycle Bin: set \"Log Deleted Files\" to \"No\". You then no longer see in the log which files were deleted."},
+ {who:"^plugin:recycle\\.bin$",when:"rc\\.recycle\\.bin (start|restart|buttonstart|update|refresh)",say:"Recycle Bin was looking for its folders on all disks. It does this when it starts, and when somebody changes its settings or presses a button."},
+ // https://github.com/unraid/dynamix source/file-integrity: scripts/watcher (find only when folders are excluded; inotifywait -d leaves its parents), scripts/corzation
+ {when:"(^|/)inotifywait .*/var/run/hash\\.pipe\\.",say:"File Integrity was going through all folders of a disk, to notice new and changed files from then on. It does this when the array starts and when its settings are saved.",todo:"Settings > File Integrity > File Integrity Settings: set \"Automatically protect new and modified files\" to \"Disabled\". New files then have no checksum until you start \"Build\" yourself."},
+ {who:"^(plugin:dynamix\\.file\\.integrity|script:watcher|program:)",when:"(^|/)find /mnt/disk\\d+ -mindepth 1 -type d -printf",say:"File Integrity was going through all folders of a disk, to notice new and changed files from then on. It does this when the array starts and when its settings are saved.",todo:"Settings > File Integrity > File Integrity Settings: set \"Automatically protect new and modified files\" to \"Disabled\". New files then have no checksum until you start \"Build\" yourself."},
+ {who:"^plugin:dynamix\\.file\\.integrity$",when:"/dynamix\\.file\\.integrity/scripts/corzation",say:"File Integrity was doing a job that somebody started on its page."},
+ // https://github.com/olehj/disklocation (branch devel) disklocation-devel.plg, pages/benchmark.php, pages/cronjob.php
+ // https://github.com/unraid/unassigned.devices scripts/rc.unassigned, scripts/get_ud_stats
+ {when:"/rc\\.unassigned (mount|umount)(\\s|$)",say:"Unassigned Devices was connecting or disconnecting a disk or network share. It does this when the array starts or stops, when a disk is plugged in, or after a click on the Main tab."},
+ {who:"^plugin:unassigned\\.devices$",when:"/get_ud_stats df_status",say:"Unassigned Devices was looking up how full its disks are. It does this while the Main tab is open, and leaves sleeping disks alone."},
+ // https://github.com/unraid/unassigned.devices include/fsck.php; runs inside the web server. Unraid's own checks come from plugin:dynamix.
+ {who:"^web:",when:"(^|/)(xfs_repair -[ne]|btrfs scrub start|zpool scrub|fsck\\.\\w+)(\\s|$)",say:"Somebody started a check of a disk for errors, on the Main tab."},
+ // https://github.com/IkerSaint/ZFS-Master-Unraid nchan/zfs_master
+ {who:"^plugin:zfs\\.master$",say:"ZFS Master reads the list of your ZFS datasets and snapshots again and again while the Main tab is open. Part of that list is on the disks, so they have to spin.",todo:"Settings > ZFS Master (or ZFS Master NG): set \"Refresh Interval\" to \"No refresh\". The list on the Main tab is then only updated when you press its refresh button.",ask:1},
+ // https://github.com/JTok/unraid.vmbackup : runscript.php copies its script to /tmp/vmbackup/scripts/<config>/user-script.sh, so the cause is "script:user-script.sh"
+ {when:"/tmp/vmbackup/scripts/|/vmbackup/runscript\\.php run_backup",say:"VM Backup was making a backup of your virtual machines, or removing old backups. It does this at the time that is set for it, or when somebody starts it."},
+ // https://github.com/sasa-fajkovic/unraid-rsync scripts/runner.php
+ {who:"^plugin:unraid\\.rsync$",when:"/runner\\.php .*--trigger=schedule",say:"Unraid Rsync was copying new and changed files to another place. This is a job that runs by itself at a set time."},
+ {who:"^plugin:unraid\\.rsync$",when:"/runner\\.php .*--trigger=manual",say:"Unraid Rsync was copying new and changed files to another place. Somebody started this job by hand."},
+ // https://github.com/Teknicallity/easy-rsync scripts/rsync_backup.php: the same command for its schedule and its button
+ {who:"^plugin:easy\\.rsync$",say:"Easy Rsync was copying new and changed files to your backup. It does this at the time that is set for it, or when somebody starts it."},
+ // https://github.com/mstrhakr/compose_plugin scripts/backup_cron.sh, scripts/compose.sh, include/AutoUpdateRunner.php
+ {who:"^plugin:compose\\.manager$",when:"/scripts/backup_cron\\.sh",say:"Compose Manager was making a backup of its project files. It does this by itself at a set time."},
+ // https://github.com/Lazaros-Chalkidis/unraid-filesviewer include/filesviewer_worker.php; its timed script (filesviewer_recycle_cron.php) only looks at disks that are awake
+ {who:"^plugin:filesviewer$",when:"/filesviewer_worker\\.php",say:"Files Viewer was doing a job on your files, for example copying, moving, searching or deleting. Somebody started this on its page."},
+ // https://github.com/donimax/unraid-check-mk-agent : xinetd runs it when the Checkmk server asks; df, zfs get, zpool status
+ {when:"(^|/)check_mk(_caching)?_agent(\\s|$)",say:"Your Checkmk server asked this server how it is doing, for example how full its disks are. It asks this again and again, and does not read your files."},
+ // https://github.com/johnpwhite/unraid-plg-aicliagents src/scripts/storage/backup_home.sh, scripts/storage/*.sh, scripts/aicli-shell.sh
+ {who:"^plugin:unraid-aicliagents$",when:"(^|/)rsync -a (--numeric-ids|--dry-run --checksum) ",say:"AI CLI Agents was making or checking a backup of the files of its agents, or putting one back. It does this at the time that is set for it, or when somebody starts it."},
+ {who:"^(plugin:unraid-aicliagents$|system:|unknown:|program:)",file:"/(home|agent)_[^/]+\\.sqsh$",say:"AI CLI Agents was using the files in which it keeps its agents and their data. They are on this disk.",todo:"Settings > AI CLI Agents: at \"Where homes are stored\" and \"Where agents are stored\", press \"Change\" and choose an SSD pool."},
+ {who:"^plugin:unraid-aicliagents$",say:"AI CLI Agents runs AI helpers such as Claude Code on this server. One of them was working, or the plugin was looking after its own files."},
+ // https://github.com/desertwitch/nwipe-unRAID : started in a terminal; it reads disk details with smartctl before anything is erased
+ {when:"(^|/)nwipe(-bin)?(\\s|$)",say:"Somebody started nwipe, a program that erases whole disks. At the start it looks up the details of all disks.",ask:1},
  // https://github.com/unraid/recycle.bin
  {who:"^plugin:recycle\\.bin$",when:"/recycle\\.bin/scripts/get_trashsizes|(^|/)du -sc /mnt/RecycleBin/",say:"Recycle Bin was adding up the size of the deleted files, which it does again and again in the background.",todo:"Settings > Recycle Bin: set \"Update Recycle Bin Size in Background\" to \"No\". Opening the Recycle Bin page can then wake the disks instead."},
- {who:"^plugin:recycle\\.bin$",when:"rc\\.recycle\\.bin (cron|purge|empty|share)",say:"Recycle Bin was removing deleted files that are older than the set number of days, or somebody emptied it."},
  // https://github.com/unraid/fix.common.problems
  {who:"^plugin:fix\\.common\\.problems$",when:"/scripts/extendedTest\\.php",say:"Fix Common Problems was running its Extended Test, which looks at every file and folder in your shares. Somebody starts this by hand."},
  {who:"^plugin:fix\\.common\\.problems$",file:"(^|/)\\d{6,}\\.tmp$",say:"Fix Common Problems wrote a small file to each disk, to test whether it can be written to, and deleted it again.",todo:"Settings > Fix Common Problems: set \"Avoid spinning up disks for tests\" to \"Skip tests on spun down disks\"."},
@@ -563,32 +719,24 @@ window.SpinupJobs=[
  {who:"^plugin:dynamix\\.file\\.integrity$",when:"/dynamix\\.file\\.integrity/scripts/(watcher|bunker -(aq1|Aq1|Vq1))",say:"File Integrity was reading a new or changed file completely to calculate its checksum. It does this for each file that is written, also by the mover.",todo:"Settings > File Integrity > File Integrity Settings: set \"Automatically protect new and modified files\" to \"Disabled\". New files then have no checksum until you start \"Build\" yourself."},
  {who:"^plugin:dynamix\\.file\\.integrity$",when:"/dynamix\\.file\\.integrity/scripts/bunker -[aeCiR]qx",say:"File Integrity was doing a job that somebody started on its page, for example Build or Export."},
  // https://github.com/unraid/dynamix/blob/master/source/cache-dirs/scripts/cache_dirs
- {who:"^plugin:dynamix\\.cache\\.dirs$",say:"Folder Caching reads the lists of files in your folders again and again, to keep them in memory. When a list is no longer there, it has to be read from the disk.",todo:"Settings > Folder Caching: set \"Folder caching function\" to \"Disabled\". Opening a folder can then wake a disk more often."},
  // https://github.com/masterwishx/ca.mover.tuning
- {who:"^plugin:ca\\.mover\\.tuning$",when:"/ca\\.mover\\.tuning/age_mover",say:"Mover Tuning was looking for files to move, or moving them. For shares that move from the array to a pool, it goes through their folders on every array disk, even when there is nothing to move."},
  // https://github.com/Commifreak/unraid-appdata.backup
  {who:"^plugin:appdata\\.backup",when:"(^|/)tar .*--diff",say:"Appdata Backup was reading a finished archive again, to check that it matches the original files.",todo:"Settings > Backup/Restore Appdata: set \"Verify Backup?\" to \"No\". The backup is then shorter, but a damaged archive goes unnoticed."},
  {who:"^plugin:appdata\\.backup",when:"(^|/)tar .*-c(\\s|$)",say:"Appdata Backup was packing the data of a container into an archive."},
  // https://github.com/unraid/dynamix/blob/master/source/system-autofan/scripts/autofan
- {who:"^plugin:dynamix\\.system\\.autofan$",say:"Fan Auto Control asks the disks for their temperature to set the speed of a fan. It does not read your files, and current versions leave sleeping disks alone.",ask:1},
  // https://github.com/olehj/disklocation
- {who:"^plugin:disklocation",when:"(^|/)hdparm (--direct )?-t ",say:"Disk Location was measuring how fast the disks can be read."},
- {who:"^plugin:disklocation",when:"(^|/)smartctl\\s+(-x --json|-l farm)",say:"Disk Location was asking every disk for its details, also the sleeping ones. This usually happens after a click on one of its buttons.",ask:1},
- {who:"^plugin:disklocation",say:"Disk Location asks whether each disk is awake, and asks for its health only if it is. It does not read your files.",ask:1},
  // https://github.com/unraid/unassigned.devices
  {when:"(^|\\s)/tmp/unassigned\\.devices/scripts/",say:"This is a script that Unassigned Devices runs when a disk is connected or removed. Somebody set it for that disk."},
  {who:"^plugin:unassigned\\.devices\\.preclear$",say:"The Preclear plugin was testing a disk or writing zeros to all of it. Somebody starts this by hand, and it can take days."},
  // https://github.com/dlandon/file.activity
- {who:"^plugin:file\\.activity$",when:"inotifywait",say:"File Activity was going through all folders, which it does once when it starts watching them."},
  // https://github.com/IkerSaint/ZFS-Master-Unraid
- {who:"^plugin:zfs\\.master$",say:"ZFS Master reads the list of your ZFS datasets and snapshots for the Main tab. Part of that list is on the disks, so they have to spin.",todo:"Settings > ZFS Master: set \"Refresh Interval\" to \"No refresh\". The list on the Main tab is then only updated when you press its refresh button.",ask:1},
  // https://github.com/unraid/api; the disk list comes from https://github.com/sebhildebrandt/systeminformation (lib/filesystem.js)
  {who:"^plugin:unraid-api$",when:"(^|/)smartctl (-a -j|-H) ",say:"Another app or device, for example the Unraid integration of Home Assistant or a dashboard, asked Unraid for its list of disks. Unraid then checks the health of every disk, and that wakes sleeping ones.",ask:1},
  {who:"^plugin:unraid-api$",say:"The part of Unraid that answers apps and dashboards, such as the Unraid integration of Home Assistant.",ask:1},
  // https://github.com/kubedzero/unraid-snmp
  {who:"^plugin:snmp$",when:"(^|/)smartctl\\s+-A /dev/",say:"Another computer or a monitoring program asked this server for the temperature of its disks. The plugin then asked each disk, which can wake it.",todo:"Settings > SNMP: set \"Enable Unsafe Temperature Checking\" to \"No\". Disks that always say they are asleep then show no temperature.",ask:1},
  // https://github.com/ich777/unraid-prometheus_smartctl_exporter
- {who:"^plugin:prometheus_smartctl_exporter$",say:"It asks your disks about their health again and again, for a dashboard such as Grafana. It does not read your files, and it leaves sleeping disks alone.",ask:1},
+ {who:"^plugin:prometheus_smartctl_exporter$",say:"It asks your disks about their health again and again, for a dashboard such as Grafana. It does not read your files, and it leaves sleeping disks alone."},
  // https://github.com/unraid/webgui/blob/master/emhttp/plugins/dynamix/scripts/monitor
  {who:"^plugin:dynamix$",when:"(^|/)btrfs filesystem show [0-9a-f]{8}-",say:"Unraid was checking whether a btrfs pool is complete. If it cannot find the pool, it looks for it on all disks.",ask:1},
  {who:"^plugin:dynamix$",when:"(^|/)btrfs scrub start|/btrfs_scrub(\\s|$)",say:"Unraid was checking all files of a btrfs disk or pool for damage. It does this at the time that is set for it, or when somebody starts it."},
