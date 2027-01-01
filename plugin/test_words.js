@@ -5,7 +5,7 @@ for(const f of ['timeline','apps','words']) vm.runInContext(fs.readFileSync(dir+
 const W=window.SpinupWords; let bad=0;
 function is(what,x,progs,...want){   // each a part of the text, "!" in front: must not be in it
   const cut=s=>s&&s.slice(0,200); x=Object.assign({},x,x.cmd&&{cmd:cut(x.cmd)},x.cmds&&{cmds:x.cmds.map(cut)});   // as recorded, see shortCmd
-  const e=W.explain(x,progs), t=e.what.join(' ')+' | '+e.todo.join(' ');
+  const e=W.explain(x,progs), t=e.what.join(' ')+' | '+(e.list||[]).map(s=>s[0]).join(' ')+' | '+e.todo.join(' ');
   const miss=want.filter(w=>w[0]==='!'?t.includes(w.slice(1)):!t.includes(w)); if(miss.length) bad++;
   console.log((miss.length?'FAIL ':'ok   ')+what+(miss.length?'\n       wanted '+JSON.stringify(miss)+'\n       in '+t:''));
 }
@@ -57,13 +57,15 @@ is('SABnzbd that only wrote',c('sabnzbd','',{cmds:['7zz x y'],write:true}),[],'u
 const job={name:'RefreshLibrary',at:'03:15',days:1,start:1,end:2}, own='/jellyfin/jellyfin';
 is('a task was running',c('jellyfin','',{cmds:[own],runs:[job,job,{name:'CleanLogs',every:60}]}),[],'Jellyfin was reading','Around that time Jellyfin ran its task "Scan Media Library". That may be the reason.','!CleanLogs');
 is('a task was running, but somebody was watching',c('jellyfin','',{cmds:['/usr/lib/jellyfin-ffmpeg/ffmpeg -analyzeduration 200M -probesize 1G -i x'],runs:[job]}),[],'someone who was playing','!Around that time');
-is('what is set',c('jellyfin',own,{tasks:[job]}),[],'Scheduled in Jellyfin: "Scan Media Library" (daily at 03:15).');
+is('what is set',c('jellyfin',own,{tasks:[job],hours:at(3)}),[],'at the hour at which Jellyfin has scheduled "Scan Media Library" (daily at 03:15).');
+is('set, but at another hour',c('jellyfin',own,{tasks:[job],hours:at(21)}),[],'!Scan Media Library');
+is('set for a time past midnight',c('plex','x',{tasks:[{name:'Butler',at:'23:00',to:'04:00',days:1}],hours:at(1)}),[],'between 23:00 and 04:00');
 is('by its schedule',c('radarr','',{cmds:['/app/radarr/bin/Radarr'],runs:[{name:'RefreshMovie',every:1440,sched:true}]}),[],'ran its task "Refresh Movie", as scheduled (every day).');
 const butler=[{name:'Butler',at:'23:00',to:'04:00',days:1}], pms=k=>c('plex','',{cmds:['/usr/lib/plexmediaserver/Plex Media Server'],tasks:butler,clock:k});
 is('Plex in its maintenance, past midnight',pms('01:20'),[],'within the time that is set for "Scheduled Tasks" (daily between 23:00 and 04:00)');
 is('Plex, outside of it',pms('12:20'),[],'!within the time');
-is('Bazarr, by hand only',c('bazarr','python /app/bazarr/bin/bazarr/main.py',{tasks:[{name:'DiskIndex.sonarr'}]}),[],'!Scheduled in');
-is('several tasks at one time',c('jellyfin',own,{tasks:[job,{name:'KeyframeExtraction',at:'03:15',days:1},{name:'AudioNormalization',every:1440}]}),[],'"Scan Media Library", "Keyframe Extractor" (daily at 03:15); "Audio Normalization" (every day).');
+is('Bazarr, by hand only',c('bazarr','python /app/bazarr/bin/bazarr/main.py',{tasks:[{name:'DiskIndex.sonarr'}]}),[],'!scheduled');
+is('several tasks at one time',c('jellyfin',own,{tasks:[job,{name:'KeyframeExtraction',at:'03:15',days:1},{name:'AudioNormalization',every:1440}],hours:at(3)}),[],'"Scan Media Library", "Keyframe Extractor" (daily at 03:15).','!Audio Norm');
 is('files on two disks',c('sonarr','x',{apps:{disk1:'appdata',disk2:'system'}}),[],'disk1 (share appdata), disk2 (share system)','these disks');
 is('the advice of the app as well',c('jellyfin','/usr/lib/jellyfin-ffmpeg/ffmpeg -loglevel error -i x',{apps:{disk1:'appdata'}}),[],'share appdata','trickplay image extraction');
 if(!/recording was paused/.test(window.SpinupTimeline.noCause('tracing was paused; not attributed'))||!/in a moment/.test(window.SpinupTimeline.noCause('just woke up, the cause follows in a moment'))){bad++; console.log('FAIL why there is no cause')}
@@ -237,6 +239,10 @@ is('deleted over the network',{type:'program',name:'nfsd',cmds:['nfsd'],ops:['UN
 is('Jellyfin, cut-off ffprobe',{type:'container',name:'jellyfin',cmd:'/usr/lib/jellyfin-ffmpeg/ffprobe -analyzeduration 200M -probesize 1G -i'},[],'reading the details of a file');
 is('a tool from the image of an app',{type:'image',name:'linuxserver/jellyfin',cmd:'/usr/lib/jellyfin-ffmpeg/ffprobe -v error -count_packets -select_streams v:0 x'},[],'A whole video was read','!Jellyfin');
 is('from its wake-ups',{type:'container',name:'jellyfin',cmd:'/usr/bin/jellyfin',seen:[['Jellyfin was deleting files.',3]]},[],'Jellyfin was deleting files.','!Last seen');
+is('awake for one thing, woke it for another',{type:'container',name:'jellyfin',cmd:'/usr/lib/jellyfin-ffmpeg/ffprobe -analyzeduration 200M -probesize 1G -i x',seen:[['Jellyfin was deleting files.',1]]},[],'Last seen: Jellyfin was reading the details of a file','Jellyfin was deleting files.');
+is('last seen, but too far down the list',{type:'container',name:'jellyfin',cmd:'/usr/lib/jellyfin-ffmpeg/ffprobe -analyzeduration 200M -probesize 1G -i x',seen:['a','b','c','d','e','Jellyfin was reading the details of a file, normally because it is new or changed.'].map(s=>[s,1])},[],'Last seen: Jellyfin was reading the details');
+is('NFS and its wake-ups',{type:'nfs',name:'192.0.2.9',cmd:'nfsd',seen:[['It was reading files.',18],['It was listing folders.',4]]},[],'It was reading files. It was listing folders.');
+is('a container nobody knows, and its wake-ups',{type:'container',name:'thing',cmd:'python x.py',seen:[['It was looking up a file or folder.',2]]},[],'looking up a file');
 is('turbo by a plugin',{type:'unknown',name:'',cmds:[],turbo:'Auto Turbo'},[],'Auto Turbo is on','Settings > TurboWrite');
 is('turbo by the mover',{type:'unknown',name:'',cmds:[],turbo:'Mover Tuning'},[],'If files were being moved','Force turbo write during mover');
 is('turbo write',{type:'unknown',name:'',cmds:[],turbo:true},[],'use all disks for every write','md_write_method');

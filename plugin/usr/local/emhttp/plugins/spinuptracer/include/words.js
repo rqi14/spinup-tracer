@@ -135,8 +135,10 @@ function explain(x,progs){
   if(app&&app.own&&x.from&&cmds.length&&cmds.every(function(c){return /^ff(mpeg|probe)$/.test(base(c))})&&!hit(app.prog,x.from))
     if(x.from.length) what=['A script or another program was using the video tools inside this container. '+app.app+' itself did not start this.'],is={known:[],unclear:[]};
     else if(!is.known.length&&(!is.unclear.length||is.unclear[0].any)) what=['The video tools inside this container were working on a video. What started them was not recorded.'],is={known:[],unclear:[]};
-  // What it was seen doing in its wake-ups says more than the last command: seen = [[sentence, how often], ...].
-  var seen=!x.cmds&&x.seen||[], list=seen.length>1?seen:[]; if(seen.length) what=list.length?[]:[seen[0][0]];
+  // What it was doing in its wake-ups: list = [[sentence, how often], ...]. The last command tells what it did while the disks were
+  // awake already, often for much longer, so it is said as well when it was something else.
+  var list=(!x.cmds&&x.seen||[]).slice(0,5);
+  if(list.some(function(s){return what[0]==='Last seen: '+s[0].replace(/^In the/,'in the')})||list.length&&app&&!is.known.length) what=[];
   if(app&&!what.length&&!list.length) what.push('What it was doing is not known.');
   if(!app&&!share&&!(basic&&!x.cmds)&&!/^(vm|system|unknown|array)$/.test(t)&&does(keyed.concat(other))) what.push(does(keyed.concat(other),x.cmds?'':'Programs seen'));
   if((t==='plugin'||t==='script')&&own(PLUGINS,n)) what=[PLUGINS[n]];
@@ -162,8 +164,12 @@ function explain(x,progs){
         else if(win.length) what.push('It was within the time that is set for '+q(win)+' ('+win[0].set+').');
       }
     }else{
-      set.forEach(function(k){if(k.set) (by[k.set]=by[k.set]||[]).push(k)});
-      if(T.names(by).length) what.push('Scheduled in '+app.app+': '+T.names(by).map(function(s){return q(by[s])+' ('+s+')'}).join('; ')+'.'+(app.part?' '+app.part:''));
+      // Only what starts at an hour at which it woke a disk: the rest explains nothing.
+      set.forEach(function(k){
+        var h=parseInt(k.at,10), hit=false, end=k.to?parseInt(k.to,10):h; if(!k.set||!k.at) return;
+        for(var n=0;n<24;n++,h=(h+1)%24){hit=hit||(x.hours||[])[h]>0; if(h===end) break}
+        if(hit) (by[k.set]=by[k.set]||[]).push(k)});
+      if(T.names(by).length) what.push('It woke disks at the hour at which '+app.app+' has scheduled '+T.names(by).map(function(s){return q(by[s])+' ('+s+')'}).join(', ')+'.');
     }
   }
   if(!x.cmds&&x.noio&&t!=='unknown') what.push('Its latest wake-up is a guess: it ran just before the disk started, but was not seen using it.');
@@ -185,8 +191,8 @@ function explain(x,progs){
 }
 function html(x,progs){
   var e=explain(x,progs);
-  var l=(e.list||[]).slice(0,5).map(function(s){return '<br>'+s[1]+'&times; '+E(s[0])}).join('');
-  return e.what.length+e.todo.length||l?'<div class="dw-plain">'+(l?'When it woke a disk:'+l+(e.what.length?'<br>':''):'')+E(e.what.join(' '))+(e.todo.length?'<br><b>What you can do:</b> '+E(e.todo.join(' ')):'')+'</div>':'';
+  var s=e.list||[], l=s.length===1?' '+E(s[0][0].replace(/^I(t|n) /,'i$1 ')):s.map(function(s){return '<br>'+s[1]+'&times; '+E(s[0])}).join('');
+  return e.what.length+e.todo.length||l?'<div class="dw-plain">'+E(e.what.join(' '))+(l?(e.what.length?'<br>':'')+'When it woke a disk:'+l:'')+(e.todo.length?'<br><b>What you can do:</b> '+E(e.todo.join(' ')):'')+'</div>':'';
 }
 window.SpinupWords={explain:explain,html:html,does:does,every:every,mainTime:mainTime,clock:clock,
   appOf:appOf,
