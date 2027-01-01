@@ -4,6 +4,7 @@ const window={}, ctx=vm.createContext({window,document:{addEventListener(){}},co
 for(const f of ['timeline','apps','words']) vm.runInContext(fs.readFileSync(dir+f+'.js','utf8'),ctx,{filename:f});
 const W=window.SpinupWords; let bad=0;
 function is(what,x,progs,...want){   // each a part of the text, "!" in front: must not be in it
+  const cut=s=>s&&s.slice(0,200); x=Object.assign({},x,x.cmd&&{cmd:cut(x.cmd)},x.cmds&&{cmds:x.cmds.map(cut)});   // as recorded, see shortCmd
   const e=W.explain(x,progs), t=e.what.join(' ')+' | '+e.todo.join(' ');
   const miss=want.filter(w=>w[0]==='!'?t.includes(w.slice(1)):!t.includes(w)); if(miss.length) bad++;
   console.log((miss.length?'FAIL ':'ok   ')+what+(miss.length?'\n       wanted '+JSON.stringify(miss)+'\n       in '+t:''));
@@ -118,7 +119,7 @@ for(const [t,n,cmd,by,file,...want] of [
  ['script','b','/usr/bin/python3 /usr/bin/borg create --stats /r/bo::a1 /d','','','Borg was making a backup'],
  ['script','b','restic --repo=/r/re prune -q','','','removing old backups'],
  ['script','b','restic -r /r/re check --read-data -q','','','for damage'],
- ['container','kopia','kopia maintenance run --full','','/mnt/disk1/b/kopia.maintenance.f','between backups'],
+ ['container','kopia','kopia maintenance run --full','','/mnt/disk1/b/kopia.maintenance.f','tidying up its backup folder'],
  ['container','x','/usr/local/crashplan/bin/CrashPlanService','','','CrashPlan was'],
  ['container','x','/Roon/app/RoonServer/Appliance/RoonAppliance -watchdogport=40381','','','Roon was'],
  ['container','x','/usr/lib/x86_64-linux-gnu/proxmox-backup/proxmox-backup-proxy','','','Proxmox Backup Server was'],
@@ -151,7 +152,51 @@ for(const [t,n,cmd,by,file,...want] of [
  ['container','stash','stash','','/mnt/disk1/media/Big Test (2010)/Big Test (2010).mkv','someone watching without conversion'],
  ['container','netdata','/usr/libexec/netdata/plugins.d/otel-plugin worker ledger --socket /run/x','','','was measuring something'],
  ['container','nextcloud','php /app/www/public/occ app:list','','','the container was starting','!Someone was using'],
+ // Seen in the real apps
+ ['container','kopia','kopia server start --address 0.0.0.0:51515','','/mnt/disk1/b/kopia.repository.f','between backups'],
+ ['container','kopia','kopia snapshot create /media/dl','','/mnt/disk1/b/kopia.maintenance.f','making a backup.'],
+ ['container','kopia','kopia restore k0f288c2a /tmp/r','','','getting files back'],
+ ['container','kopia','kopia snapshot verify --verify-files-percent=100','','','can be read'],
+ ['container','duplicacy','/config/bin/duplicacy_linux_x64_3.2.5 -log check -storage backup -a','','','your backups are complete'],
+ ['container','duplicacy','/config/bin/duplicacy_linux_x64_3.2.5 -log prune -keep 0:1 -storage backup','','','removing old backups'],
+ ['container','duplicacy','/config/bin/duplicacy_linux_x64_3.2.5 -log restore -r 1 -storage backup','','','was working on your backups'],
+ ['container','minio','/usr/bin/minio server /data','','/mnt/disk1/s3/.minio.sys/tmp/f68fee07-dce6-47ea-8dd4-8e58020e7324x1798780285110974681/part.10','sent to it','!all the time'],
+ ['container','minio','/usr/bin/minio server /data','','/mnt/disk1/s3/.minio.sys/buckets/.usage.json/xl.meta','even when nobody uses it'],
+ ['container','nextcloud','php occ db:add-missing-indices','','','maintenance commands','!Someone was using'],
+ ['container','nextcloud','php occ preview:cleanup','','','maintenance commands'],
+ ['container','nextcloud','php occ preview:generate-all','','','making preview pictures'],
+ ['container','paperless-ngx','python3 manage.py document_exporter ../export','','','a copy of all your documents'],
+ ['container','paperless-ngx','python3 manage.py migrate --skip-checks --no-input','','','maintenance commands'],
+ ['container','paperless-ngx','python3 manage.py document_consumer --skip-checks','','','its inbox folder'],
+ ['container','paperless-ngx','[celeryd: celery@f78:ForkPoolWorker-1]','','','how you sort documents'],
+ ['container','homeassistant','python3 -m homeassistant --config /config','','/mnt/disk1/appdata/ha/home-assistant_v2.db-wal','saving its history, which'],
+ ['container','homeassistant','python3 -m homeassistant --config /config','','/mnt/disk1/appdata/ha/backups/Custom_backup_2026.12.4_2027-01-01_05.28_41418554.tar','a backup of itself'],
+ ['container','homeassistant','python3 -m homeassistant --config /config','','/mnt/disk1/media/rec.mp4.tmp','camera recording'],
+ ['container','pbs','/usr/lib/x86_64-linux-gnu/proxmox-backup/proxmox-backup-proxy','','/mnt/disk1/pbs/host/a/2027-01-01T05:23:09Z/catalog.pcat1.tmp_didx','sent to it'],
+ ['container','zoneminder','/usr/sbin/apache2 -k start','','','looking at camera recordings'],
+ ['container','urbackup','urbackupsrv run','','/mnt/disk1/urbackup/PC1/270101-0101/C/Users/a/Thumbs.db','backing up a computer'],
+ ['container','urbackup','urbackupsrv run','','/mnt/disk1/appdata/urbackup/backup_server.db-wal','its own database'],
+ ['container','unraid-config-guardian','python src/health_check.py','','','again and again'],
+ ['container','metube','python3 app/main.py','','/mnt/disk1/dl/.metube/queue','its own lists'],
+ ['container','metube','python3 app/main.py','','','had opened its page'],
+ ['container','ersatztv','/usr/local/bin/ffprobe -hide_banner -print_format json -show_format -show_streams -show_chapters -i /media/movies/a.mkv','','','details of a file','!playing'],
+ ['container','clamav','clamd --foreground','','/mnt/disk1/appdata/clamav/daily.cld','known viruses'],
+ ['container','clamav','clamd --foreground','','/mnt/disk1/media/a.mkv','reading your files'],
+ ['container','seafile','/opt/seafile/seafile-server-11.0.13/seafile/bin/seaf-fsck -c /opt/seafile/ccnet','','','for damage'],
+ ['container','seafile','python3 /opt/seafile/seafile-server-11.0.13/seahub/thirdpart/bin/gunicorn seahub.wsgi:application','','','showing or storing files'],
+ ['container','filebrowser','./filebrowser','','','search list'],
+ ['container','filebrowser','filebrowser --config=/config/settings.json','','','for someone','!search list'],
+ ['container','rtorrent','rtorrent','','/mnt/disk1/appdata/rtorrent/.session/B3BC6C0E0CE669FD385FF7089CF44516CB1ACCDD.torrent.rtorrent','its list of torrents'],
+ ['container','tautulli','python Tautulli.py --datadir /config','','','statistics about Plex'],
+ ['container','medusa','python start.py --nolaunch --datadir /config','','','your series folders'],
+ ['program','mystack','python3 qbit_manage.py -r','','','your download folders'],
+ ['container','tdarr','/app/Tdarr_Node/runtime/Tdarr_Node_Runtime /app/Tdarr_Node/srcug/rust/scanner-tool-runner/run-scanner-tool.js','','','details of a video'],
+ ['container','media_preview_generator','/usr/lib/jellyfin-ffmpeg/ffmpeg -loglevel info -skip_frame:v nokey -i /media/movies/a.mkv','','','examining a video'],
+ ['container','media_preview_generator','/usr/bin/python3 /usr/local/bin/gunicorn --bind 0.0.0.0:8080 --worker-class gthread','','','looking for videos'],
 ]) is(t+' '+n+' '+(file||cmd),{type:t,name:n,cmds:cmd?[cmd]:[],parents:by?[by]:[],files:file?[file]:[]},t==='program'?[n]:[],...want);
+// A file of the app itself explains nothing when other files were used as well.
+is('qBittorrent, a download too',{type:'container',name:'qbittorrent',cmds:['/usr/bin/qbittorrent-nox'],files:['/mnt/disk1/a/BT_backup/ab.fastresume','/mnt/disk1/dl/Big.mkv']},[],'sharing files with','!did not need');
+is('Nextcloud, a photo too',{type:'container',name:'nextcloud',cmds:['php-fpm: pool www'],files:['/mnt/disk1/nc/a/files/p.jpg','/mnt/disk1/nc/nextcloud.log']},[],'Someone was using','!did not need');
 // Nothing was read: only who asks the disk itself is named, and it stays a guess.
 const smart=(t,n,cmd,by)=>({type:t,name:n,noio:true,cmds:[cmd],parents:by||[]});
 is('the Unraid API',smart('plugin','unraid-api','smartctl -a -j /dev/sdb',['/bin/sh -c smartctl -a -j /dev/sdb;','node /usr/local/unraid-api/dist/main.js']),['smartctl'],'Home Assistant','This is a guess');

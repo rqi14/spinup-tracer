@@ -45,7 +45,7 @@ function appOf(type,name,cmds){
 }
 // What the app was doing. A bare "ffmpeg" says too little: it takes the command line. {known: [...], unclear: [...]}
 function doing(app,cmds,progs,files){
-  var r={known:[],unclear:[]}, f=app.is.find(function(i){return i.file&&hit(i.file,files)&&(!i.when||cmds.length&&cmds.every(function(c){return re(i.when).test(c)}))});
+  var r={known:[],unclear:[]}, f=app.is.find(function(i){return i.file&&hit(i.file,files)&&(!i.only||files.every(function(f){return re(i.only).test(f)}))&&(!i.when||cmds.length&&cmds.every(function(c){return re(i.when).test(c)}))});
   if(f){r.known.push(f); return r}
   (cmds.length?cmds:progs.filter(function(p){return !/^ff(mpeg|detect)$/.test(p)})).forEach(function(c){
     var i=c&&app.is.find(function(i){return i.when&&!i.file&&re(i.when).test(c)}), l=i&&(i.unclear?r.unclear:r.known);
