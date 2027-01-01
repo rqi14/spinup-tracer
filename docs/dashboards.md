@@ -1,8 +1,8 @@
-# Homepage, Prometheus and Grafana
+# Homepage, Prometheus, Grafana and other programs
 
 Experimental: names and options may still change.
 
-Turn on **For Homepage, Prometheus, Grafana** in the settings of Spinup Tracer and click **Apply**. The port (8479) and a random key appear there.
+Turn on **API for Homepage, Grafana and others** in the settings of Spinup Tracer and click **Apply**. The port (8479) and a random key appear there.
 
 **What others can see.** With the key: times, numbers, disk names and whether a disk is asleep. No names of programs, files or users. Nothing can be changed. Without the key there is only an empty page.
 
@@ -114,3 +114,41 @@ In Grafana, import [grafana.json](grafana.json): when each disk was asleep, its 
 | `spinuptracer_lost_events_total` | Events that were lost before they could be read |
 
 The totals start at 0 when the plugin restarts.
+
+## Anything else
+
+Three addresses, for whatever can read one of them:
+
+| Address | What it gives |
+|---|---|
+| `http://<server>:8479/api/summary` | The numbers as JSON, with the fields [above](#homepage-numbers-only). `?hours=` sets the period. |
+| `http://<server>:8479/metrics` | The same kind of numbers in the format of Prometheus, see [Prometheus and Grafana](#prometheus-and-grafana). |
+| `http://<server>:8479/widget#key=<key>` | The timeline as a web page, for an iframe. It takes the [options](#homepage-the-timeline) of the Homepage timeline. |
+
+The first two need the key in a header, either `X-API-Key: <key>` or `Authorization: Bearer <key>`. To try it:
+
+```bash
+curl -H "X-API-Key: <key>" http://<server>:8479/api/summary
+```
+
+### Home Assistant
+
+In `configuration.yaml`, then restart Home Assistant:
+
+```yaml
+rest:
+  - resource: http://<server>:8479/api/summary
+    headers:
+      X-API-Key: <key>
+    scan_interval: 60
+    sensor:
+      - name: Unraid disks asleep 24 h
+        value_template: "{{ value_json.asleep_pct }}"
+        unit_of_measurement: "%"
+      - name: Unraid disks awake now
+        value_template: "{{ value_json.disks_awake }}"
+      - name: Unraid disk1
+        value_template: "{{ (value_json.disks | selectattr('name', 'eq', 'disk1') | first).state }}"
+```
+
+For the timeline, add a Webpage card with the `/widget` address. If you open Home Assistant over https, that address needs https too: put the port behind your reverse proxy.

@@ -38,7 +38,7 @@
 - Fixed: Pause on Unraid 7.1 and 7.2, tables that covered the line above them on Unraid 7.1, time while the server was suspended, and the lists on a phone.
 - More kinds of passwords are hidden in recorded commands, also in older records. It cannot know them all, so still look through a text before you post it.
 - "spinuptracer wait" no longer waits in a script that is kept below /mnt, because that would keep the array from stopping. Keep such a script on the flash drive.
-- Experimental, off by default: a timeline and numbers for Homepage, Prometheus and Grafana, without names of programs or files.
+- Experimental, off by default: a timeline and numbers for Homepage, Grafana, Prometheus, Home Assistant and others, without names of programs or files.
 - Experimental, off by default: file names and writing programs on ZFS. Tested only in a virtual machine, so please tell us how it went.
 
 ###2026.12.29y

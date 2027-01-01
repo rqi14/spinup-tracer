@@ -334,8 +334,8 @@ Compact is one line per disk. Automatic is compact with more than 6 disks. A dis
 </blockquote>
 <p><b>Other dashboards</b></p>
 <dl>
-<dt>For Homepage, Prometheus, Grafana (experimental):</dt>
-<dd><select name="API" aria-label="API for Homepage, Prometheus, Grafana" size="1" class="narrow">
+<dt>API for Homepage, Grafana and others (experimental):</dt>
+<dd><select name="API" aria-label="API for Homepage, Grafana and others" size="1" class="narrow">
 <?=mk_option($st_api, "disable", "No")?>
 <?=mk_option($st_api, "enable", "Yes")?>
 </select></dd>
@@ -382,6 +382,14 @@ Prometheus collects the numbers, Grafana shows them. Paste the copied text under
 
     static_configs:
       - targets: ["<?=htmlspecialchars($st_ip)?>:<?=htmlspecialchars($st_api_port)?>"]</pre>
+<dl>
+<dt>Other programs:</dt>
+<dd><span><input type="button" value="Copy example" onclick="dwCopy(this,'dw-curl')"> <a href="https://github.com/rqi14/spinup-tracer/blob/main/docs/dashboards.md#anything-else" target="_blank" rel="noopener">Home Assistant and others</a></span></dd>
+</dl>
+<blockquote class="inline_help">
+Copies a command that fetches the numbers as JSON. Any program that can read JSON from an address with a key can use them.
+</blockquote>
+<pre id="dw-curl" hidden>curl -H "X-API-Key: <?=htmlspecialchars($st_api_key)?>" http://<?=htmlspecialchars($st_ip)?>:<?=htmlspecialchars($st_api_port)?>/api/summary</pre>
 <dl>
 <?php endif; ?>
 </dl>
