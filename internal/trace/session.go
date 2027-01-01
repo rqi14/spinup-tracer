@@ -45,6 +45,9 @@ const (
 	fillPercent  = 25
 	argvEvent    = "/argv" // see argvProbe
 	openEvent    = "/open" // see openProbe
+	unlinkEvent  = "/unlink"
+	rmdirEvent   = "/rmdir"
+	renameEvent  = "/rename"
 	queueEvent   = "/fuse_queue"
 	doneEvent    = "/fuse_done"
 	maxArgs      = 6
@@ -237,6 +240,10 @@ func (s *Session) configure(devs []uint32, btrfs []Btrfs, dirs []string, pools [
 	if f := openFilter(dirs); f != "" {
 		probes = append(probes, openProbe(s.group))
 		filters[s.group+openEvent] = f
+		for ev, fn := range goneProbes {
+			probes = append(probes, "p:"+s.group+ev+" "+fn+" path=+0(+0(%si)):string")
+			filters[s.group+ev] = f
+		}
 	}
 	if len(pools) > 0 {
 		s.l.zfs = pools
@@ -611,6 +618,10 @@ func openProbe(group string) string {
 	return "p:" + group + openEvent + " do_filp_open path=+0(+0(%si)):string"
 }
 
+// goneProbes do the same for what is deleted or renamed: that leaves no file to ask for its name afterwards. All three
+// functions have the struct filename as their second argument, as do_filp_open.
+var goneProbes = map[string]string{unlinkEvent: "do_unlinkat", rmdirEvent: "do_rmdir", renameEvent: "do_renameat2"}
+
 // openFilter keeps only files below dirs, where the tracked disks are mounted: the kernel drops all others at once.
 func openFilter(dirs []string) string {
 	var p []string
@@ -644,7 +655,7 @@ func editProbes(root, line string) error {
 }
 
 func removeProbes(root, group string) { // an error only says that there was none
-	for _, e := range []string{argvEvent, openEvent, queueEvent, doneEvent, zfsReadEvent, zfsWriteEvent, zfsTxEvent} {
+	for _, e := range []string{argvEvent, openEvent, unlinkEvent, rmdirEvent, renameEvent, queueEvent, doneEvent, zfsReadEvent, zfsWriteEvent, zfsTxEvent} {
 		_ = editProbes(root, "-:"+group+e)
 	}
 }

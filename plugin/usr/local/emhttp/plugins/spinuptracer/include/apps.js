@@ -5,6 +5,7 @@
  *   file = instead of "when": it used a file of this name, which says more than any command; ask = it asks the disk itself, so no reading is ever seen
  *   only = with "file": not when a file was used that does not match this
  *   prog "(?!)" = none of its own, known only by the name of the container
+ *   read, wrote = with unclear: what to say instead when the record shows that it only read, or wrote
  *   play = somebody was using it; unclear = the record cannot tell, and "say" says so; reads = todo is about reading, not writing
  *   part = what is missing from its tasks
  *   tasks = what it does by itself, for those who allow reading its schedule: its name in the settings -> what the page of the app calls it
@@ -23,8 +24,8 @@ window.SpinupApps=[
    {when:"Plex Media Scanner -C -f ",say:"In the background, Plex was examining a video to find its credits.",todo:"Settings > Server > Library: set \"Generate credits video markers\" to \"never\" or \"as a scheduled task\". With \"never\", new videos have no button to skip the credits."},
    {when:"Plex Transcoder -y -threads 0 -skip_frame noref -ss ",say:"In the background, Plex was taking pictures from the end of a video to find its credits."},
    {when:"Plex Media Scanner.* (--server-action index|--index|-b)(\\s|$)|Plex Transcoder.*( -skip_frame:v nokey |/Contents/Indexes/)",say:"In the background, Plex was making the preview pictures you see when you jump through a video.",todo:"Settings > Server > Library: set \"Generate video preview thumbnails\" to \"never\". New videos then have no such pictures."},
-   {when:"Plex Media Scanner.* --chapter-thumbs-only(\\s|$)",say:"In the background, Plex was making the pictures of the chapters.",todo:"Settings > Server > Library: set \"Generate chapter thumbnails\" to \"never\". New videos then have no pictures of their chapters."},
-   {when:"Plex Media Scanner.* --analyze-loudness(\\s|$)|Plex Transcoder.* -af loudnorm=",say:"In the background, Plex was measuring how loud a file is.",todo:"Settings > Server > Library: set \"Analyze audio tracks for loudness\" to \"never\" or \"as a scheduled task\". With \"never\", new songs are not played at an even volume."},
+   {when:"Plex Media Scanner.* (--chapter-thumbs-only|--server-action chapterThumbs)(\\s|$)",say:"In the background, Plex was making the pictures of the chapters.",todo:"Settings > Server > Library: set \"Generate chapter thumbnails\" to \"never\". New videos then have no pictures of their chapters."},
+   {when:"Plex Media Scanner.* (--analyze-loudness|--server-action (chapterThumbs,)?analyzeLoudness)(\\s|$)|Plex Transcoder.* -af loudnorm=",say:"In the background, Plex was measuring how loud a file is.",todo:"Settings > Server > Library: set \"Analyze audio tracks for loudness\" to \"never\" or \"as a scheduled task\". With \"never\", new songs are not played at an even volume."},
    {when:"Plex Transcoder -i .* -ac 1 -ar 16000 -acodec pcm_s16le(\\s|$)",say:"In the background, Plex was analysing your music to find similar songs.",todo:"Settings > Server > Library: set \"Analyze audio tracks for sonic features\" to \"never\" or \"as a scheduled task\". With \"never\", new songs are left out of mixes of similar music."},
    {when:"Plex Media Fingerprinter .*\\.(flac|mp3|m4[ab]|aac|alac|ogg|opus|wma|wav|aiff?|ape|dsf)$",say:"Plex was listening to a song to recognise it, normally because it is new."},
    {when:"Plex Transcoder.*/Transcode/Detection/|Plex Media Fingerprinter",say:"In the background, Plex was listening to the sound of a video to find its intro or speech, or to a song to recognise it."},
@@ -35,7 +36,7 @@ window.SpinupApps=[
    {when:"Plex Transcoder.* (-segment_list|-manifest_name|-f ssegment|-f dash)(\\s|$)",say:"Plex was converting a video or song while someone was playing it.",play:1},
    {when:"Plex Transcoder",say:"Plex was converting a file for someone watching, or to look for intros or speech in the background.",unclear:1},
    {when:"Plex Media Serv|^PMS ",file:"\\.(mkv|mp4|m4v|avi|m?ts|m2ts|mov|wmv|webm|mpe?g|iso)$",say:"Plex itself had a video open. That is most likely someone watching without conversion (Direct Play).",play:1},
-   {when:"Plex Media Serv|^PMS ",say:"Plex was reading, often for someone watching without conversion (Direct Play) or only browsing, or it was saving or deleting files.",unclear:1},
+   {when:"Plex Media Serv|^PMS ",say:"Plex was reading, often for someone watching without conversion (Direct Play) or only browsing, or it was saving or deleting files.",read:"Plex was reading, often for someone watching without conversion (Direct Play) or only browsing.",wrote:"Plex was saving files.",unclear:1},
   ]},
  // https://github.com/jellyfin/jellyfin/blob/v12.4/MediaBrowser.MediaEncoding/Encoder/MediaEncoder.cs
  // https://github.com/jellyfin/jellyfin/blob/v12.4/MediaBrowser.Controller/MediaEncoding/EncodingHelper.cs
@@ -47,7 +48,7 @@ window.SpinupApps=[
   is:[
    {when:"^(\\S*/)?jellyfin(\\s|$)",file:"\\.(jpe?g|png|webp)$",say:"Someone was looking through the library in Jellyfin, or it was scanning. It read a picture, for example a cover that is stored next to your videos."},
    {when:"^(\\S*/)?jellyfin(\\s|$)",file:"\\.(mkv|mp4|m4v|avi|m?ts|m2ts|mov|wmv|webm|mpe?g|iso)$",say:"Jellyfin itself had a video open. That is most likely someone watching without conversion (Direct Play).",play:1},
-   {when:"^(\\S*/)?jellyfin(\\s|$)",say:"Jellyfin was reading for someone watching without conversion or only browsing, scanning the library, or saving or deleting files.",unclear:1},
+   {when:"^(\\S*/)?jellyfin(\\s|$)",say:"Jellyfin was reading for someone watching without conversion or only browsing, scanning the library, or saving or deleting files.",read:"Jellyfin was reading for someone watching without conversion or only browsing, or it was scanning the library.",wrote:"Jellyfin was saving files, for example pictures or details next to your videos.",unclear:1},
    {when:"(^|/)ffmpeg -loglevel error ",say:"In the background, Jellyfin was making the small preview pictures you see when you move along the time bar (trickplay).",todo:"Dashboard > Libraries > Manage library: turn off \"Enable trickplay image extraction\". You lose the preview pictures: Jellyfin makes no new ones, and the task \"Generate Trickplay Images\" also deletes the existing ones, unless they are saved next to the videos."},
    {when:"(^|/)ffmpeg (-f \\S+ )?(-skip_frame nokey )?-ss \\S+ -i |-threads \\d+ -v quiet -vframes 1",say:"In the background, Jellyfin was taking a still picture out of a video, for a chapter or as its cover."},
    {when:"(^|/)ffmpeg -hide_banner (-threads \\d+ )?-loglevel ",say:"In the background, the Intro Skipper add-on of Jellyfin was examining a video to find its intro and credits.",todo:"Dashboard > Scheduled Tasks > \"Detect and Analyze Media Segments\": change its time. The add-on may also examine new videos when they are added; this does not change that."},
@@ -55,7 +56,7 @@ window.SpinupApps=[
    {when:"(^|/)ffmpeg (-nostdin -y -i |-dump_attachment)",say:"Jellyfin was pulling subtitles or fonts out of a video. This often happens when someone starts it, but an add-on can do it too.",unclear:1},
    {when:"ffprobe -fflags \\+genpts -v error -skip_frame nokey",say:"Jellyfin was indexing a video so that it can be cut into pieces for playing. Either someone started it or the task \"Keyframe Extractor\" ran.",unclear:1},
    {when:"(^|/)ffmpeg -analyzeduration \\S+ -probesize ",say:"Jellyfin was converting a video or song for someone who was playing it.",play:1},
-   {when:"ffprobe .*-print_format json",say:"Jellyfin was reading the details of a file, normally because it is new or changed."},
+   {when:"ffprobe (-analyzeduration |.*-print_format json)",say:"Jellyfin was reading the details of a file, normally because it is new or changed."},
    {when:"(^|/)ffmpeg -async 1 ",say:"Jellyfin was recording a TV programme."},
    {when:"(^|/)ffmpeg(\\s|$)",say:"Jellyfin was working on a video, perhaps for someone watching.",unclear:1},
   ]},
@@ -67,7 +68,7 @@ window.SpinupApps=[
   is:[
    {when:"^(\\S*/)?(dotnet \\S*/)?EmbyServer",file:"\\.(jpe?g|png|webp)$",say:"Someone was looking through the library in Emby, or it was scanning. It read a picture, for example a cover that is stored next to your videos.",todo:"Settings > Library, the \"...\" menu of the library: turn on \"Keep a cached copy of images in the server's metadata folder\". This takes more space there, and scans take longer."},
    {when:"^(\\S*/)?(dotnet \\S*/)?EmbyServer(\\.dll)?(\\s|$)",file:"\\.(mkv|mp4|m4v|avi|m?ts|m2ts|mov|wmv|webm|mpe?g|iso)$",say:"Emby itself had a video open. That is most likely someone watching without conversion (Direct Play).",play:1},
-   {when:"^(\\S*/)?(dotnet \\S*/)?EmbyServer(\\.dll)?(\\s|$)",say:"Emby was reading for someone watching without conversion or only browsing, scanning the library, or saving or deleting files.",unclear:1},
+   {when:"^(\\S*/)?(dotnet \\S*/)?EmbyServer(\\.dll)?(\\s|$)",say:"Emby was reading for someone watching without conversion or only browsing, scanning the library, or saving or deleting files.",read:"Emby was reading for someone watching without conversion or only browsing, or it was scanning the library.",wrote:"Emby was saving files, for example pictures or details next to your videos.",unclear:1},
    {when:"-t 00:10:00\\.000 -ac 1 |-f chromaprint",say:"In the background, Emby was examining an episode to find its intro.",todo:"Scheduled Tasks > \"Detect Episode Intros\": choose a time when the disks are awake anyway."},
    {when:"-print_graphs_file |ffmpeg-(transcode|remux|directstream)-",say:"Emby was converting a video for someone who was playing it.",play:1},
    {when:" -skip_interval \\d",say:"In the background, Emby was making the preview pictures you see when you jump through a video."},
@@ -85,7 +86,7 @@ window.SpinupApps=[
    {file:"(^|/)sonarr_write_test\\.txt$",say:"Sonarr was testing whether it may write to a folder. It does this regularly for its recycling bin, and once when you add or change a folder."},
    {when:"(^|/)Sonarr(\\s|$)",file:"(^|/)\\.plexmatch$",say:"Sonarr was writing a small file that tells Plex which series this is. Plex may then scan that folder.",todo:"Settings > Metadata > Plex: turn off \"Series Plex Match File\". Plex then has to recognise the series by its folder name."},
    {when:"(^|/)Sonarr(\\s|$)",file:"\\.nfo$|(^|[-/])(poster|fanart|banner|thumb|clearlogo|landscape|season[^/]*)\\.(jpe?g|png)(\\.part)?$",say:"Sonarr was saving pictures or details next to your episodes, for a media player that reads them.",todo:"Settings > Metadata: turn off what your media player does not use. Sonarr then no longer saves these files."},
-   {when:"(^|/)Sonarr(\\s|$)",say:"Sonarr was checking your series folders, looking for new releases, bringing in a finished download, or saving its own data.",unclear:1},
+   {when:"(^|/)Sonarr(\\s|$)",say:"Sonarr was checking your series folders, looking for new releases, bringing in a finished download, or saving its own data.",read:"Sonarr was checking your series folders, or reading a finished download.",wrote:"Sonarr was bringing in a finished download, or saving its own data.",unclear:1},
   ]},
  // https://github.com/Radarr/Radarr/blob/v7.1.2.11103/src/NzbDrone.Core/Localization/Core/en.json
  // https://github.com/Radarr/Radarr/blob/v7.1.2.11103/src/NzbDrone.Core/Jobs/TaskManager.cs
@@ -96,7 +97,7 @@ window.SpinupApps=[
    {when:"(^|/)ffprobe(\\s|$)",say:"Radarr was opening a video file to read its resolution, length and codec, usually because the file is new or changed.",todo:"Settings > Media Management, click Show Advanced, then under File Management turn off \"Analyze video files\". Radarr then no longer knows the resolution and codec of new files. This only stops it for files that are already in your movie folders: a new download is still examined once when it is brought in."},
    {file:"(^|/)radarr_write_test\\.txt$",say:"Radarr was testing whether it may write to a folder. It does this regularly for its recycling bin, and once when you add or change a folder."},
    {when:"(^|/)Radarr(\\s|$)",file:"\\.nfo$|(^|[-/])(poster|fanart|banner|thumb|clearlogo|landscape|season[^/]*)\\.(jpe?g|png)(\\.part)?$",say:"Radarr was saving pictures or details next to your movies, for a media player that reads them.",todo:"Settings > Metadata: turn off what your media player does not use. Radarr then no longer saves these files."},
-   {when:"(^|/)Radarr(\\s|$)",say:"Radarr was checking your movie folders, looking for new releases, bringing in a finished download, or saving its own data.",unclear:1},
+   {when:"(^|/)Radarr(\\s|$)",say:"Radarr was checking your movie folders, looking for new releases, bringing in a finished download, or saving its own data.",read:"Radarr was checking your movie folders, or reading a finished download.",wrote:"Radarr was bringing in a finished download, or saving its own data.",unclear:1},
   ]},
  // https://github.com/Lidarr/Lidarr/blob/v3.1.6.5079/src/NzbDrone.Core/Localization/Core/en.json
  // https://github.com/Lidarr/Lidarr/blob/v3.1.6.5079/src/NzbDrone.Core/Jobs/TaskManager.cs
@@ -107,7 +108,7 @@ window.SpinupApps=[
    {when:"(^|/)fpcalc(\\s|$)",say:"Lidarr was listening to a part of a music file to recognise the song.",todo:"Settings > Media Management, click Show Advanced, then set \"Allow Fingerprinting\" to \"Never\". Lidarr then recognises badly named songs less well."},
    {file:"(^|/)lidarr_write_test\\.txt$",say:"Lidarr was testing whether it may write to a folder. It does this regularly for its recycling bin, and once when you add or change a folder."},
    {when:"(^|/)Lidarr(\\s|$)",file:"\\.(flac|mp3|m4[ab]|aac|ogg|opus|wma|wav|aiff?|ape|dsf)$",say:"Lidarr was reading or writing the details of a music file (artist, album, title), normally because it is new or changed."},
-   {when:"(^|/)Lidarr(\\s|$)",say:"Lidarr was checking your music folders, bringing in a finished download, or saving its own data.",unclear:1},
+   {when:"(^|/)Lidarr(\\s|$)",say:"Lidarr was checking your music folders, bringing in a finished download, or saving its own data.",read:"Lidarr was checking your music folders, or reading a finished download.",wrote:"Lidarr was bringing in a finished download, or saving its own data.",unclear:1},
   ]},
  // https://github.com/morpheus65535/bazarr/blob/v1.6.3/frontend/src/pages/Settings/Scheduler/index.tsx
  // https://github.com/morpheus65535/bazarr/blob/v1.6.3/frontend/src/Router/index.tsx
@@ -122,7 +123,7 @@ window.SpinupApps=[
    {file:"(^|/)\\.bazarr_write_test$",say:"Bazarr was testing whether it may write to your media folder. It does this again and again by itself."},
    {when:"bazarr/(bazarr|main)\\.py|/bazarr\\.py",file:"\\.(mkv|mp4|avi|m4v|ts|wmv|mov|webm)$",say:"Bazarr was reading a part of a video to search for its subtitles.",todo:"Settings > Subtitles: turn on \"Skip video file hash calculation\". Bazarr may then judge less well which subtitles fit."},
    {when:"bazarr/(bazarr|main)\\.py|/bazarr\\.py",file:"\\.(srt|ass|ssa|sub|vtt)$",say:"Bazarr was reading subtitle files next to your videos. This also happens when Sonarr or Radarr refresh their lists."},
-   {when:"bazarr",say:"Bazarr was looking for subtitle files next to your videos, or saving its own data.",unclear:1},
+   {when:"bazarr",say:"Bazarr was looking for subtitle files next to your videos, or saving its own data.",read:"Bazarr was looking for subtitle files next to your videos.",wrote:"Bazarr was saving subtitles, or its own data.",unclear:1},
   ]},
  // https://github.com/Prowlarr/Prowlarr/blob/v3.2.1.5871/README.md
  // https://github.com/Prowlarr/Prowlarr/blob/v3.2.1.5871/src/NzbDrone.Core/Jobs/TaskManager.cs
@@ -168,18 +169,18 @@ window.SpinupApps=[
  {app:"qBittorrent",ctr:"(^|[^a-z0-9])(qbittorrent|qbit)([-_. ]?(app|server|web|docker|main|vpn|[0-9]|nox|official))*$",prog:"(^|/)qbittorrent(-nox\\S*)?(\\s|$)",
   is:[
    {file:"/BT_backup/.*\\.(fastresume|torrent)$",only:"/BT_backup/|\\.(conf|log|lock|dat)$",say:"qBittorrent was saving the progress of your torrents, which it does regularly while they are active. It did not need the downloaded files for this.",todo:"Keep its appdata folder on an SSD pool."},
-   {when:"(^|/)qbittorrent(-nox\\S*)?(\\s|$)",say:"qBittorrent was sharing files with other people, downloading, or checking a finished download.",unclear:1},
+   {when:"(^|/)qbittorrent(-nox\\S*)?(\\s|$)",say:"qBittorrent was sharing files with other people, downloading, or checking a finished download.",read:"qBittorrent was sharing files with other people, or checking a finished download.",wrote:"qBittorrent was downloading.",unclear:1},
   ]},
  // https://github.com/transmission/transmission/blob/4.1.5/web/src/prefs-dialog.js
  // https://github.com/transmission/transmission/blob/4.1.5/web/src/overflow-menu.js
  {app:"Transmission",ctr:"(^|[^a-z0-9])(transmission)([-_. ]?(app|server|web|docker|main|vpn|[0-9]|openvpn))*$",prog:"(^|/)transmission-daemon(\\s|$)|^transmission-da",
   is:[
-   {when:"transmission-da",say:"Transmission was sharing files with other people, downloading, or checking a download.",unclear:1},
+   {when:"transmission-da",say:"Transmission was sharing files with other people, downloading, or checking a download.",read:"Transmission was sharing files with other people, or checking a download.",wrote:"Transmission was downloading.",unclear:1},
   ]},
  // https://github.com/deluge-torrent/deluge/blob/deluge-2.2.0/deluge/ui/web/js/deluge-all/preferences/QueuePage.js
  {app:"Deluge",ctr:"(^|[^a-z0-9])(deluge)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"(^|/)deluged(\\s|$)",
   is:[
-   {when:"(^|/)deluged(\\s|$)",say:"Deluge was sharing files with other people, downloading, or checking a download.",unclear:1},
+   {when:"(^|/)deluged(\\s|$)",say:"Deluge was sharing files with other people, downloading, or checking a download.",read:"Deluge was sharing files with other people, or checking a download.",wrote:"Deluge was downloading.",unclear:1},
   ]},
  // https://github.com/sabnzbd/sabnzbd/blob/5.2.1/sabnzbd/skintext.py
  // https://github.com/sabnzbd/sabnzbd/blob/5.2.1/sabnzbd/constants.py
@@ -344,7 +345,7 @@ window.SpinupApps=[
   ]},
  {app:"Medusa",ctr:"(^|[^a-z0-9])(medusa)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"/medusa/(start|SickBeard)\\.py(\\s|$)",
   is:[
-   {when:"/medusa/|(^|[\\s/])start\\.py(\\s|$)",say:"Medusa was checking your series folders, bringing in a finished download, or saving its own data.",unclear:1},
+   {when:"/medusa/|(^|[\\s/])start\\.py(\\s|$)",say:"Medusa was checking your series folders, bringing in a finished download, or saving its own data.",read:"Medusa was checking your series folders, or reading a finished download.",wrote:"Medusa was bringing in a finished download, or saving its own data.",unclear:1},
   ]},
  {app:"MeTube",ctr:"(^|[^a-z0-9])(metube)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"(^|/)metube(\\s|$)",
   is:[
@@ -369,7 +370,7 @@ window.SpinupApps=[
  {app:"Readarr",ctr:"(^|[^a-z0-9])(readarr)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"(^|/)Readarr(\\s|$)",
   is:[
    {file:"(^|/)readarr_write_test\\.txt$",say:"Readarr was testing whether it may write to a folder. It does this regularly for its recycling bin, and once when you add or change a folder."},
-   {when:"(^|/)Readarr(\\s|$)",say:"Readarr was checking your book folders, bringing in a finished download, or saving its own data.",unclear:1},
+   {when:"(^|/)Readarr(\\s|$)",say:"Readarr was checking your book folders, bringing in a finished download, or saving its own data.",read:"Readarr was checking your book folders, or reading a finished download.",wrote:"Readarr was bringing in a finished download, or saving its own data.",unclear:1},
   ]},
  // https://github.com/influxdata/telegraf/blob/master/plugins/inputs/smart/smart.go
  {app:"Telegraf",ctr:"(^|[^a-z0-9])(telegraf|grafana[-_. ]?unraid[-_. ]?stack)([-_. ]?(docker|[0-9]))*$",prog:"(^|/)telegraf(\\s|$)",
@@ -423,7 +424,7 @@ window.SpinupApps=[
  {app:"rTorrent",ctr:"(^|[^a-z0-9])(rtorrent|rutorrent)([-_. ]?(rutorrent|flood|docker|vpn|[0-9]))*$",prog:"(^|/)rtorrent(\\s|$)",
   is:[
    {file:"(^|/)[0-9A-F]{40}\\.torrent(\\.\\w+)*$|(^|/)rtorrent\\.dht_cache(\\.new)?$",say:"rTorrent was saving its list of torrents, which it does regularly, even when nothing is downloading.",todo:"Keep its session folder (session.path.set in rTorrent's config file) on an SSD pool. Move the existing folder along."},
-   {when:"(^|/)rtorrent(\\s|$)",say:"rTorrent was sharing files with other people, downloading, or checking a download.",unclear:1},
+   {when:"(^|/)rtorrent(\\s|$)",say:"rTorrent was sharing files with other people, downloading, or checking a download.",read:"rTorrent was sharing files with other people, or checking a download.",wrote:"rTorrent was downloading.",unclear:1},
   ]},
  // https://github.com/uroni/urbackup-server-docker/blob/master/entrypoint.sh
  {app:"UrBackup",ctr:"(^|[^a-z0-9])(urbackup)([-_. ]?(server|docker|[0-9]))*$",prog:"(^|/)urbackupsrv(\\s|$)",
@@ -493,7 +494,7 @@ window.SpinupApps=[
   is:[
    {file:"(^|/)whisparr_write_test\\.txt$",say:"Whisparr was testing whether it may write to a folder. It does this regularly for its recycling bin, and once when you add or change a folder."},
    {when:"(^|/)ffprobe(\\s|$)",say:"Whisparr was opening a video file to read its resolution, length and codec, usually because the file is new or changed."},
-   {when:"(^|/)Whisparr(\\s|$)",say:"Whisparr was checking your video folders, looking for new releases, bringing in a finished download, or saving its own data.",unclear:1},
+   {when:"(^|/)Whisparr(\\s|$)",say:"Whisparr was checking your video folders, looking for new releases, bringing in a finished download, or saving its own data.",read:"Whisparr was checking your video folders, or reading a finished download.",wrote:"Whisparr was bringing in a finished download, or saving its own data.",unclear:1},
   ]},
  // https://github.com/Sportarr/Sportarr/issues/296
  {app:"Sportarr",ctr:"(^|[^a-z0-9])(sportarr)([-_. ]?(app|docker|[0-9]))*$",prog:"(^|\\s|/)Sportarr\\.dll(\\s|$)",
@@ -552,6 +553,9 @@ window.SpinupApps=[
 // Jobs of plugins, of Unraid and of other computers that a command, what started it, or a file tells apart. The first one counts.
 //   who = type and name of the cause, as in Top causes; none = any that is not one of the apps above. Without "when" and "file" it always counts.
 window.SpinupJobs=[
+ // https://ffmpeg.org/ffprobe.html -count_frames, -count_packets; the same for every program that starts it
+ {when:"(^|/)ffprobe .*-count_(packets|frames)",say:"A whole video was read to count its pictures. Converting tools do this to check that the new file is complete."},
+ {when:"(^|/)ffmpeg .*-f null",say:"A whole video was read without saving anything. This is done to check it for errors, or to measure something."},
  // https://github.com/unraid/fix.common.problems include/tests.php (hdparm -W on all disks, hdparm -N on parity), scripts/scan.php; skipped for sleeping disks with this setting
  {who:"^plugin:fix\\.common\\.problems$",when:"(^|/)hdparm -[WN] /dev/",say:"Fix Common Problems was asking each disk about one of its settings, as part of its scan. It did not read your files.",todo:"Settings > Fix Common Problems: set \"Avoid spinning up disks for tests\" to \"Skip tests on spun down disks\".",ask:1},
  // https://github.com/unraid/fix.common.problems DockerSafeNewPerms.page, scripts/newperms.php

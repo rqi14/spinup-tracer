@@ -50,6 +50,8 @@ function appOf(type,name,cmds){
   // A database beside an app is not the app, though named after it.
   if(box&&/postgres|maria|mysql|redis|valkey|mongo|(^|[-_])db([-_]|$)/i.test(name)||cmds.length&&cmds.every(function(c){return /^\S*(postgres|mariadbd|mysqld|redis-server|valkey-server)\b/.test(c)})) return null;
   if(box&&/(^|[^a-z])(for|to|mcp|simple|huntarr)[-_. ]/i.test(name)) return null;   // a helper for the app
+  // A container made for one command, from the image of an app that has the tool in it.
+  if(type==='image'&&cmds.length&&cmds.every(function(c){return /(^|\/)(ffprobe .*-count_(packets|frames)|ffmpeg .*-f null)/.test(c)})) return null;
   return box&&APPS.find(function(a){return re(a.ctr).test(name)})||APPS.find(function(a){return cmds.map(program).concat(box?[]:name).some(function(c){return re(a.prog).test(c)})})||null;
 }
 // What the app was doing. A bare "ffmpeg" says too little: it takes the command line. {known: [...], unclear: [...]}
@@ -61,6 +63,21 @@ function doing(app,cmds,progs,files){
     if(l&&!l.some(function(y){return y.say===i.say})) l.push(i);
   });
   return r;
+}
+// What the recorded operations show, whatever the program: ops = their names, write = it changed something. '' = nothing recorded.
+function acts(ops,write){
+  if(!ops||!ops.length) return '';
+  var has=function(s){return ops.some(function(o){return (' '+s+' ').indexOf(' '+o+' ')>=0})};
+  if(has('WRITE CREATE MKNOD MKDIR SYMLINK LINK FALLOCATE COPY_FILE_RANGE')) return 'writing files';
+  if(has('UNLINK RMDIR')) return has('UNLINK')?'deleting files':'deleting folders';
+  if(has('RENAME RENAME2')) return 'renaming or moving files';
+  if(has('SETATTR SETXATTR REMOVEXATTR')) return 'changing the date, owner or permissions of files';
+  return write?'changing files or folders':'reading';
+}
+// The sentence of a rule that leaves it open, made as exact as the record allows.
+function sayOf(i,app,act){
+  if(!i.unclear||!act) return i.say;
+  return act==='reading'?i.read||i.say:/^(writing|changing files)/.test(act)&&i.wrote||app.app+' was '+act+'.';
 }
 function hit(s,l){return (l||[]).some(function(x){return re(s).test(x||'')})}
 // The job of a plugin, of Unraid or of another computer, see SpinupJobs.
@@ -104,18 +121,22 @@ function explain(x,progs){
   // Unraid's own mover, not a script of that name.
   var mover=t!=='container'&&(x.cmds?x.cmds.concat(x.parents||[]):[x.cmd,x.by]).some(function(c){return /(^|\s)\/usr\/local\/s?bin\/mover?(\.old)?(\s|$)/.test(c||'')});
   var basic=n==='basic commands', keyed=/^(ssh|cron|at|web|terminal|program)$/.test(t)&&!basic?n.split(', '):[], other=(progs||[]).concat(x.cmds?[]:[base(x.cmd)]).filter(function(p){return keyed.indexOf(p)<0});
-  var cmds=(x.cmds||[x.cmd]).filter(Boolean), app=appOf(t,n,cmds), is=app&&doing(app,cmds,progs||[],x.files), job=!app&&jobOf(t+':'+n,cmds.concat(x.parents||[],x.by||[]),x.files);
+  var act=acts(x.ops,x.write), cmds=(x.cmds||[x.cmd]).filter(Boolean), app=appOf(t,n,cmds), is=app&&doing(app,cmds,progs||[],x.files), job=!app&&jobOf(t+':'+n,cmds.concat(x.parents||[],x.by||[]),x.files);
   what.push(...({vm:['Which program inside the virtual machine used the disk cannot be seen.'],
     web:keyed.concat(other).indexOf('emhttpd')>=0?[]:['Usually because one of its pages was open.'],system:['Unraid did its own work on the disk, or saved data for a program that was not seen.'],
     array:own(ARRAY,n)?[ARRAY[n]]:[],
     unknown:x.noio&&x.cmds?['The disk started, but no reading or writing was seen.']:[]}[t]||[]));
-  if(app) what=(is.known.length?is.known.slice(0,3):is.unclear.slice(0,1)).map(function(i){return i.say}), what.length&&!x.cmds&&(what[0]='Last seen: '+what[0].replace(/^In the/,'in the'));   // Top causes: one entry stands for many uses
+  if(app) what=(is.known.length?is.known.slice(0,3):is.unclear.slice(0,1)).map(function(i){return sayOf(i,app,act)}), what.length&&!x.cmds&&(what[0]='Last seen: '+what[0].replace(/^In the/,'in the'));   // Top causes: one entry stands for many uses
   // One entry of Top causes stands for many uses: what was seen last is only an example.
   if(basic&&!x.cmds) what.push('Many small commands, such as rm, mkdir, mv and cp, counted together.'+(t==='program'?' What started them is not known.':''));
-  if(app&&!what.length) what.push('This is '+app.app+'. What it was doing is not known.');
+  if(app&&!what.length&&act&&act!=='reading') what.push(app.app+' was '+act+'.');
+  // What it was seen doing in its wake-ups says more than the last command: seen = [[sentence, how often], ...].
+  var seen=!x.cmds&&x.seen||[], list=seen.length>1?seen:[]; if(seen.length) what=list.length?[]:[seen[0][0]];
+  if(app&&!what.length&&!list.length) what.push('What it was doing is not known.');
   if(!app&&!share&&!(basic&&!x.cmds)&&!/^(vm|system|unknown|array)$/.test(t)&&does(keyed.concat(other))) what.push(does(keyed.concat(other),x.cmds?'':'Programs seen'));
   if((t==='plugin'||t==='script')&&own(PLUGINS,n)) what=[PLUGINS[n]];
   if(job) what=[(x.cmds||!job.when&&!job.file?'':'Last seen: ')+job.say];
+  if(!app&&!what.length&&/^(deleting|renaming|changing the date)/.test(act)) what.push('It was '+act+'.');   // the file is not in the record then
   if(x.cmds&&x.noio&&t!=='unknown'){   // only what asks the disk itself can wake it without reading
     var ask=job||app&&is.known.length===1&&is.known[0];
     return {what:(ask&&ask.ask?[ask.say]:[]).concat('This is a guess: it ran just before the disk started, but was not seen using it.'),todo:ask&&ask.ask&&ask.todo?[ask.todo]:[]};
@@ -149,16 +170,18 @@ function explain(x,progs){
   else if(x.turbo==='Auto Turbo') what=['The disk was used, but no program was seen doing it. Auto Turbo is on, a plugin that makes every write use all disks: probably something was written to another disk.'],todo.push('Settings > TurboWrite: turn Auto Turbo off. Writing to the array then becomes slower.');
   else if(x.turbo==='Mover Tuning') what=['The disk was used, but no program was seen doing it. If files were being moved at that time: Mover Tuning is set to use all disks for that.'],todo.push('Settings > Scheduler > Mover Tuning: set "Force turbo write during mover" to "No". Moving files then takes longer.');
   else if(x.turbo) what=['Something was written to another disk of the array. Your server is set to use all disks for every write, so this one started too.'],todo.push('Settings > Disk Settings: set "Tunable (md_write_method)" to "Auto". Writing to the array then becomes slower.');
-  return {what:what,todo:todo,app:app&&app.app};
+  return {what:what,todo:todo,list:list,app:app&&app.app};
 }
 function html(x,progs){
   var e=explain(x,progs);
-  return e.what.length+e.todo.length?'<div class="dw-plain">'+E(e.what.join(' '))+(e.todo.length?'<br><b>What you can do:</b> '+E(e.todo.join(' ')):'')+'</div>':'';
+  var l=(e.list||[]).slice(0,5).map(function(s){return '<br>'+s[1]+'&times; '+E(s[0])}).join('');
+  return e.what.length+e.todo.length||l?'<div class="dw-plain">'+(l?'When it woke a disk:'+l+(e.what.length?'<br>':''):'')+E(e.what.join(' '))+(e.todo.length?'<br><b>What you can do:</b> '+E(e.todo.join(' ')):'')+'</div>':'';
 }
 window.SpinupWords={explain:explain,html:html,does:does,every:every,mainTime:mainTime,clock:clock,
   appOf:appOf,
   plainHtml:function(x){
     var cmds=[x.cmd,x.runs].filter(Boolean), a=appOf(x.type,String(x.who||'').replace(/^(Unnamed c|C)ontainer |^Program |^Plugin /,''),cmds), i=a&&doing(a,cmds,[]);
     if(i&&i.known.concat(i.unclear)[0]) return '<div class="stl-note">Last seen: '+E(i.known.concat(i.unclear)[0].say.replace(/^In the/,'in the'))+'</div>';
+    var j=!a&&jobOf(x.type+':'+x.name,cmds.concat(x.by||[]),[]); if(j) return '<div class="stl-note">Last seen: '+E(j.say)+'</div>';
     var d=does([base(x.runs),base(x.cmd)],'Last seen'); return d?'<div class="stl-note">'+E(d)+'</div>':''}};
 })();

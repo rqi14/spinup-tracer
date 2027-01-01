@@ -178,7 +178,7 @@ func causeIn(at *Attribution) cause {
 		return cause{viaKind(t.Via), normName(t.Proc.Comm), t.Proc.Container, nearest(t.Proc.Parents), remotes, origin(t.Proc.Cmd, t.Proc.Parents), jobName(t.Proc.Cmd, t.Proc.Parents), t.Proc.Parents}
 	}
 	if len(at.Clients) > 0 { // older record without a trigger
-		c := at.Clients[0]
+		c := at.Clients[at.lead]
 		add(c.Remote)
 		return cause{viaKind(c.Via), normName(c.Proc), c.Container, nearest(c.Parents), remotes, origin(c.Cmd, c.Parents), jobName(c.Cmd, c.Parents), c.Parents}
 	}
@@ -276,7 +276,7 @@ func summaryOf(w *Wake, at *Attribution) string {
 	case at != nil && at.Summary != "":
 		return at.Summary
 	case at != nil && len(at.Clients) > 0:
-		c := at.Clients[0]
+		c := at.Clients[at.lead]
 		who, from := describe(c.Proc, c.Cmd, c.Container, c.Remote, c.Parents, 0)
 		return who + " used the disk" + from + " (older record, no summary)"
 	case at != nil && len(at.Execs) > 0:

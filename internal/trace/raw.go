@@ -221,6 +221,9 @@ func (l *layout) add(name, text string) error {
 		case openEvent:
 			d.kind = KindOpen
 			get("path", &d.fname)
+		case unlinkEvent, rmdirEvent, renameEvent:
+			d.kind = KindGone
+			get("path", &d.fname)
 		case queueEvent:
 			d.kind = kindFuseQueue
 			get("req", &d.unique)
@@ -425,7 +428,7 @@ func (l *layout) event(p []byte, ts uint64) (Event, bool) {
 			}
 		}
 		e.Args, e.ExecPID = string(b), e.TID
-	case KindOpen:
+	case KindOpen, KindGone:
 		str, ok := dataLoc(p, d.fname)
 		if !ok || !bytes.HasPrefix(str, []byte("/")) { // the kernel could not read it
 			return Event{}, false

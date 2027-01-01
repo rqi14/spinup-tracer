@@ -81,6 +81,14 @@ type lastLook struct {
 	name string
 }
 
+type goneFile struct {
+	t    float64
+	path string
+}
+
+// removes: FUSE requests that delete or rename (UNLINK, RMDIR, RENAME, RENAME2).
+func removes(op int) bool { return op >= 10 && op <= 12 || op == 45 }
+
 type pathMemo struct {
 	seq uint64
 	p   string
@@ -107,6 +115,7 @@ type Correlator struct {
 	servers map[int]*thread
 	direct  map[int]lastFile // direct readers: the file their next block event belongs to
 	looks   map[int]lastLook // direct readers: last name looked up
+	gone    map[int]goneFile // by thread: what it deleted or renamed last
 	seq     uint64
 	paths   map[pathKey]pathMemo // eagerly resolved paths, see SetAsleep
 	asleep  func(dev uint32) bool
@@ -125,6 +134,7 @@ func New(r Resolver) *Correlator {
 		servers: make(map[int]*thread),
 		direct:  make(map[int]lastFile),
 		looks:   make(map[int]lastLook),
+		gone:    make(map[int]goneFile),
 		paths:   make(map[pathKey]pathMemo),
 		nfs:     make(map[int]string),
 	}
@@ -210,6 +220,7 @@ func (c *Correlator) Forget() {
 	clear(c.servers)
 	clear(c.direct)
 	clear(c.looks)
+	clear(c.gone)
 	c.npend = 0
 	c.Lost()
 	if r, ok := c.r.(interface{ Forget() }); ok {
@@ -249,6 +260,11 @@ func (c *Correlator) Feed(ev trace.Event) (acc []Access, exec *ExecRec) {
 			c.seq++
 			c.on.NoteOpen(ev.Name)
 		}
+	case trace.KindGone:
+		if len(c.gone) >= mapCap {
+			clear(c.gone)
+		}
+		c.gone[ev.TID] = goneFile{ev.T, ev.Name}
 	case trace.KindFork:
 		c.r.NoteFork(ev.PPID, ev.ChildPID, ev.ChildComm)
 		if th := c.servers[ev.ChildPID]; th != nil && th.lastAct < ev.T { // that thread is gone, its number belongs to another task now
@@ -362,6 +378,9 @@ func (c *Correlator) disk(ev trace.Event) []Access {
 	} else if m, ok := c.paths[pathKey{cmp.Or(a.FS, a.Dev), a.Ino}]; ok {
 		a.Path = m.p
 	}
+	if g, ok := c.gone[ev.TID]; ok && a.Meta && a.Path == "" && ev.T >= g.t && ev.T-g.t <= lastFileWindow {
+		a.Path = g.path
+	}
 	return []Access{a}
 }
 
@@ -449,6 +468,11 @@ func (c *Correlator) Flush(now float64) []Access {
 	for tid, ll := range c.looks {
 		if now-ll.t > lastFileWindow*5 {
 			delete(c.looks, tid)
+		}
+	}
+	for tid, g := range c.gone {
+		if now-g.t > sendTimeout {
+			delete(c.gone, tid)
 		}
 	}
 	for tid, lf := range c.direct {
@@ -544,6 +568,9 @@ func (c *Correlator) group(evs []diskEv, s send, srv int) []Access {
 			a.Path = evs[i].path
 		} else {
 			a.Path = c.paths[pathKey{cmp.Or(a.FS, a.Dev), a.Ino}].p
+		}
+		if g, ok := c.gone[srv]; ok && a.Meta && removes(s.op) && s.tid != 0 && g.t >= s.t-clockSlack {
+			a.Path, a.Name, a.Meta = g.path, "", false
 		}
 		if a.Meta && a.Path == "" {
 			if th := c.servers[srv]; th != nil && s.tid != 0 && th.dirTID == s.tid {

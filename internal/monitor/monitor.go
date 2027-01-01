@@ -600,7 +600,7 @@ func (m *Monitor) OnAccess(a attrib.Access) {
 	m.useAccess(&a)
 	for i := len(m.acc) - 1; i >= 0 && i >= len(m.acc)-4; i-- {
 		p := &m.acc[i]
-		if p.Proc.PID == a.Proc.PID && p.Proc.Remote == a.Proc.Remote && p.Name == a.Name && p.Dev == a.Dev && p.Ino == a.Ino && p.FS == a.FS && p.Disk == a.Disk && p.Write == a.Write &&
+		if p.Proc.PID == a.Proc.PID && p.Proc.Remote == a.Proc.Remote && p.Name == a.Name && p.Dev == a.Dev && p.Ino == a.Ino && (a.Ino != 0 || p.Path == a.Path) && p.FS == a.FS && p.Disk == a.Disk && p.Write == a.Write &&
 			p.Meta == a.Meta && p.Via == a.Via && p.Op == a.Op && a.T-p.T < 0.1 && a.T >= p.T {
 			p.Bytes += a.Bytes
 			p.N = max(p.N, 1) + max(a.N, 1)

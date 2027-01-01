@@ -41,7 +41,23 @@ func (w *Wake) decoded() *Attribution {
 	if w.Paused || len(w.Attribution) == 0 || json.Unmarshal(w.Attribution, &at) != nil {
 		return nil
 	}
+	if at.Trigger == nil && at.Summary == "" && len(at.Clients) > 0 && strings.HasPrefix(w.Disk, "parity") { // older records name who only read the array too
+		at.lead = slices.IndexFunc(at.Clients, wrote)
+		if at.lead < 0 {
+			return nil
+		}
+	}
 	return &at
+}
+
+// wrote: reading does not use parity, a change does.
+func wrote(c Client) bool {
+	for op, name := range fuseOps {
+		if c.Ops[name] > 0 && (name == "WRITE" || changes[op] != "") {
+			return true
+		}
+	}
+	return false
 }
 
 // ownOf lists the processes of a record that belong to the cause key.

@@ -25,6 +25,8 @@ type Attribution struct {
 	Array     string           `json:"array,omitempty"`      // what the array itself was doing, see array.go
 	LookbackS int              `json:"lookback_s,omitempty"` // dirtier look-back used, for the summary text
 	Summary   string           `json:"summary"`              // one plain-English sentence naming the root cause
+
+	lead int // of the clients, the one that older records without a trigger are named after, see decoded
 }
 
 type Client struct {

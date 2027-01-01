@@ -131,7 +131,7 @@ func TestArgvProbe(t *testing.T) {
 		t.Error(s.Active())
 	}
 	b, _ := os.ReadFile(dyn)
-	if got := string(b); !strings.HasPrefix(got, other+"-:spinuptracer/argv\n-:spinuptracer/open\n-:spinuptracer/fuse_queue\n-:spinuptracer/fuse_done\n-:spinuptracer/zfs_read\n-:spinuptracer/zfs_write\n-:spinuptracer/zfs_tx\np:spinuptracer/argv start_thread n=+u0(%dx):u64 a0=+u0(+u8(%dx)):ustring a1=+u0(+u16(%dx)):ustring") {
+	if got := string(b); !strings.HasPrefix(got, other+"-:spinuptracer/argv\n-:spinuptracer/open\n-:spinuptracer/unlink\n-:spinuptracer/rmdir\n-:spinuptracer/rename\n-:spinuptracer/fuse_queue\n-:spinuptracer/fuse_done\n-:spinuptracer/zfs_read\n-:spinuptracer/zfs_write\n-:spinuptracer/zfs_tx\np:spinuptracer/argv start_thread n=+u0(%dx):u64 a0=+u0(+u8(%dx)):ustring a1=+u0(+u16(%dx)):ustring") {
 		t.Errorf("%s", got) // others' probes must stay, and an old one of ours must go first
 	}
 	if got := probeGroup("spinup-tracer.2"); got != "spinup_tracer_2" {

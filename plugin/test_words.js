@@ -31,7 +31,7 @@ is('Jellyfin plays',c('jellyfin','/usr/lib/jellyfin-ffmpeg/ffmpeg -analyzedurati
 is('Jellyfin previews',c('jellyfin','/usr/lib/jellyfin-ffmpeg/ffmpeg -loglevel error -threads 1 -i file:"/media/a.mkv"'),['ffmpeg'],'preview pictures','trickplay image extraction','!Scan Media Library');
 is('Top causes: last seen',c('jellyfin','/usr/lib/jellyfin-ffmpeg/ffmpeg -loglevel error -i x',{hours:at(19)}),[],'Last seen: in the background, Jellyfin','!default','!mostly');
 is('a single wake-up',c('jellyfin','',{cmds:['/usr/lib/jellyfin-ffmpeg/ffmpeg -loglevel error -i x']}),[],'!Last seen');
-is('Immich, no command line',c('immich_server',''),['ffmpeg'],'This is Immich. What it was doing is not known.');
+is('Immich, no command line',c('immich_server',''),['ffmpeg'],'What it was doing is not known.');
 is('Immich, its database',c('immich_postgres','postgres: walwriter'),['postgres'],'postgres (a database)','!Immich');
 is('image instead of a name',{type:'image',name:'lscr.io/linuxserver/sonarr:latest',cmd:'/app/sonarr/bin/ffprobe -i x'},['ffprobe'],'Sonarr was opening a video','Analyse video files');
 is('Plex as a plugin',{type:'program',name:'Plex Media Scan',cmd:'/usr/lib/plexmediaserver/Plex Media Scanner --analyze'},[],'examining a media file');
@@ -206,6 +206,13 @@ is('Dash. asks',smart('container','dashdot','smartctl -a -j /dev/sda',['node ser
 is('Glances asks',smart('container','glances','smartctl -d sat --all /dev/sda'),['smartctl'],'Glances was asking','This is a guess');
 is('Telegraf in some container',smart('container','mystack','/usr/sbin/smartctl --info --health --attributes --tolerance=verypermissive -n never --format=brief /dev/sda'),['smartctl'],'Telegraf was asking');
 is('a plugin that only ran',smart('plugin','dynamix.cache.dirs','find x'),['find'],'This is a guess','!Folder Caching');
+is('only read',{type:'container',name:'jellyfin',cmds:['/usr/bin/jellyfin --x'],ops:['OPEN','READ']},[],'or it was scanning the library','!deleting');
+is('only deleted',{type:'container',name:'jellyfin',cmds:['/usr/bin/jellyfin --x'],ops:['RMDIR','UNLINK'],write:true},[],'Jellyfin was deleting files.','!watching');
+is('parity, so it wrote',{type:'container',name:'qbittorrent',cmds:['/app/qbittorrent-nox'],ops:['READ'],write:true},[],'qBittorrent was downloading.','!sharing');
+is('deleted over the network',{type:'program',name:'nfsd',cmds:['nfsd'],ops:['UNLINK']},[],'It was deleting files.');
+is('Jellyfin, cut-off ffprobe',{type:'container',name:'jellyfin',cmd:'/usr/lib/jellyfin-ffmpeg/ffprobe -analyzeduration 200M -probesize 1G -i'},[],'reading the details of a file');
+is('a tool from the image of an app',{type:'image',name:'linuxserver/jellyfin',cmd:'/usr/lib/jellyfin-ffmpeg/ffprobe -v error -count_packets -select_streams v:0 x'},[],'A whole video was read','!Jellyfin');
+is('from its wake-ups',{type:'container',name:'jellyfin',cmd:'/usr/bin/jellyfin',seen:[['Jellyfin was deleting files.',3]]},[],'Jellyfin was deleting files.','!Last seen');
 is('turbo by a plugin',{type:'unknown',name:'',cmds:[],turbo:'Auto Turbo'},[],'Auto Turbo is on','Settings > TurboWrite');
 is('turbo by the mover',{type:'unknown',name:'',cmds:[],turbo:'Mover Tuning'},[],'If files were being moved','Force turbo write during mover');
 is('turbo write',{type:'unknown',name:'',cmds:[],turbo:true},[],'use all disks for every write','md_write_method');

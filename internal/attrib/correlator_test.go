@@ -687,3 +687,23 @@ func TestNamesJustAfterTheWake(t *testing.T) {
 		t.Error("scanned long after the wake-up")
 	}
 }
+
+// What is deleted or renamed has no file left to ask for its name: our own probes give it, in the thread that does the work.
+func TestGone(t *testing.T) {
+	gone := func(t float64, tid int, p string) trace.Event {
+		return trace.Event{T: t, Kind: trace.KindGone, TID: tid, Name: p}
+	}
+	c := New(newFake())
+	acc := feed(c, end_(1, 7, 1), send_(2, 50, 2, 10), gone(2.1, 7, "/mnt/disk1/a/x.nfo"), blk(2.2, 7, "shfs", 4096), end_(12, 7, 2))
+	if len(acc) != 1 || acc[0].Path != "/mnt/disk1/a/x.nfo" || acc[0].Meta || acc[0].Op != 10 {
+		t.Errorf("through a user share: %+v", acc)
+	}
+	acc = feed(c, send_(13, 50, 3, 3), blk(13.2, 7, "shfs", 4096), end_(14, 7, 3)) // the next request of the same thread
+	if len(acc) != 1 || acc[0].Path != "" {
+		t.Errorf("the name stayed: %+v", acc)
+	}
+	acc = feed(c, gone(20, 60, "/mnt/disk1/b"), blk(20.1, 60, "rm", 4096), blk(30, 60, "rm", 4096))
+	if len(acc) != 2 || acc[0].Path != "/mnt/disk1/b" || acc[1].Path != "" {
+		t.Errorf("directly: %+v", acc)
+	}
+}
