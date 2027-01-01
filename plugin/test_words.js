@@ -218,6 +218,16 @@ is('NFS that listed',{type:'nfs',name:'1.2.3.4',cmds:[],ops:['READDIRPLUS']},[],
 is('NFS that wrote',{type:'nfs',name:'1.2.3.4',cmds:[],ops:['MKNOD','WRITE'],write:true},[],'It was writing files.');
 is('only metadata',{type:'container',name:'x',cmds:[],ops:['META']},[],'!It was');
 is('snapshot made on the page of ZFS Master',{type:'plugin',name:'zfs.master',cmds:['zfs program -j tank /usr/local/emhttp/plugins/zfs.master/scripts/zfs_dataset_create_snapshot.lua tank/a x 0']},['zfs'],'on the page of ZFS Master','!again and again');
+is('the setting behind a task',c('sonarr','',{cmds:['/app/sonarr/bin/Sonarr'],ops:['OPEN','READ'],runs:[{name:'RefreshSeries',every:720,sched:true}]}),[],'Rescan Series Folder after Refresh');
+is('a task, but something was written',c('sonarr','',{cmds:['/app/sonarr/bin/Sonarr'],ops:['WRITE'],write:true,runs:[{name:'RefreshSeries',every:720,sched:true}]}),[],'finished download','!Rescan Series Folder');
+is('no task, no setting',c('sonarr','',{cmds:['/app/sonarr/bin/Sonarr'],ops:['OPEN','READ']}),[],'checking your series','!Rescan Series Folder');
+is('Tdarr looks around',c('tdarr','',{cmds:['./Tdarr_Server'],ops:['READDIR']}),[],'library folders','Use file system events');
+is('Scrutiny',c('scrutiny','',{cmds:['smartctl --xall --json /dev/sdb']}),[],'-n standby');
+is('Telegraf leaves them asleep',c('telegraf','',{cmds:['smartctl --info --health --attributes --tolerance=verypermissive -n standby --format=brief /dev/sdb']}),[],'leaves sleeping ones alone','!nocheck');
+is('Telegraf does not',c('telegraf','',{cmds:['smartctl --info --health --attributes --tolerance=verypermissive -n never --format=brief /dev/sdb']}),[],'nocheck = "standby"');
+is('Tunarr',c('tunarr','',{cmds:['/tunarr/tunarr server'],ops:['READDIR']}),[],'looking through your video folders','Scheduled scans');
+is('calibre is not Calibre-Web',c('calibre','',{cmds:['/usr/bin/calibre'],ops:['READ']}),[],'calibre was opening your library');
+is('Backrest',c('backrest','',{cmds:['/bin/restic backup --json /userdata']}),[],'Backrest was making a backup.');
 is('only read',{type:'container',name:'jellyfin',cmds:['/usr/bin/jellyfin --x'],ops:['OPEN','READ']},[],'or it was scanning the library','!deleting');
 is('only deleted',{type:'container',name:'jellyfin',cmds:['/usr/bin/jellyfin --x'],ops:['RMDIR','UNLINK'],write:true},[],'Jellyfin was deleting files.','!watching');
 is('parity, so it wrote',{type:'container',name:'qbittorrent',cmds:['/app/qbittorrent-nox'],ops:['READ'],write:true},[],'qBittorrent was downloading.','!sharing');

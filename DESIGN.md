@@ -14,7 +14,8 @@ One static binary on the host, which runs as two processes, plus one page in the
   - Spin Dashboard: a privileged Docker container using fatrace (fanotify). It ties a spin-up to the first file opened and who opened it,
     and ranks what keeps the disks awake, with the interval of each source.
   - Disk Talkers: polls `fuser` and the log of File Activity.
-  - File Activity v2: file names, no program. Its author stopped working on it in October 2026.
+  - File Activity v2 (2026.10.18, tried on 2027-01-01): file, process, path of the program and container. Through a user share it lists both shfs and
+    the program. A list of accesses, without wake-ups, durations or patterns; kept in RAM. Its author stopped working on it in October 2026.
   What Spinup Tracer does: it works from the block layer and FUSE request ids, so it reports what really reached the device (bytes,
   metadata or file data), names who dirtied a disk before a kernel thread's write woke it, lists the programs started around a wake-up
   without I/O, and never moves files.
