@@ -4,6 +4,7 @@
  *   is = what it was doing, when a command matches "when"; the first one counts. todo = the setting that changes just this; most have none
  *   file = instead of "when": it used a file of this name, which says more than any command; ask = it asks the disk itself, so no reading is ever seen
  *   only = with "file": not when a file was used that does not match this
+ *   own = it starts ffmpeg itself, so one that it did not start is the work of somebody else in its container
  *   prog "(?!)" = none of its own, known only by the name of the container
  *   read, wrote = with unclear: what to say instead when the record shows that it only read, or wrote
  *   play = somebody was using it; unclear = the record cannot tell, and "say" says so; reads = todo is about reading, not writing
@@ -42,7 +43,7 @@ window.SpinupApps=[
  // https://github.com/jellyfin/jellyfin/blob/v12.4/MediaBrowser.Controller/MediaEncoding/EncodingHelper.cs
  // https://github.com/jellyfin/jellyfin/blob/v12.4/Emby.Server.Implementations/ConfigurationOptions.cs
  // https://github.com/jellyfin/jellyfin/blob/v12.4/MediaBrowser.MediaEncoding/Subtitles/SubtitleEncoder.cs
- {app:"Jellyfin",ctr:"(^|[^a-z0-9])(jellyfin)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"(^|/)jellyfin(\\s|$)",
+ {app:"Jellyfin",own:1,ctr:"(^|[^a-z0-9])(jellyfin)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"(^|/)jellyfin(\\s|$)",
   part:"Tasks whose times were never changed are not listed.",
   tasks:{"RefreshLibrary":"Scan Media Library","RefreshChapterImages":"Extract Chapter Images","RefreshTrickplayImages":"Generate Trickplay Images","TaskExtractMediaSegments":"Media Segment Scan","KeyframeExtraction":"Keyframe Extractor","AudioNormalization":"Audio Normalization","DownloadLyrics":"Download missing lyrics","DownloadSubtitles":"Download missing subtitles"},
   is:[
@@ -64,7 +65,7 @@ window.SpinupApps=[
  // https://emby.media/support/articles/Intro-Skip.html
  // https://emby.media/community/topic/111254-thumbnail-extraction-bif-generated-for-movies-fails-for-tv-shows/
  // https://emby.media/community/topic/129502-4k-hevc-files-not-playing-since-upgrade-to-48/
- {app:"Emby",ctr:"(^|[^a-z0-9])(emby)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"(^|/)EmbyServer(\\s|$|\\.dll)|/opt/emby-server/",
+ {app:"Emby",own:1,ctr:"(^|[^a-z0-9])(emby)([-_. ]?(app|server|web|docker|main|vpn|[0-9]))*$",prog:"(^|/)EmbyServer(\\s|$|\\.dll)|/opt/emby-server/",
   is:[
    {when:"^(\\S*/)?(dotnet \\S*/)?EmbyServer",file:"\\.(jpe?g|png|webp)$",say:"Someone was looking through the library in Emby, or it was scanning. It read a picture, for example a cover that is stored next to your videos.",todo:"Settings > Library, the \"...\" menu of the library: turn on \"Keep a cached copy of images in the server's metadata folder\". This takes more space there, and scans take longer."},
    {when:"^(\\S*/)?(dotnet \\S*/)?EmbyServer(\\.dll)?(\\s|$)",file:"\\.(mkv|mp4|m4v|avi|m?ts|m2ts|mov|wmv|webm|mpe?g|iso)$",say:"Emby itself had a video open. That is most likely someone watching without conversion (Direct Play).",play:1},
@@ -552,7 +553,10 @@ window.SpinupApps=[
 ];
 // Jobs of plugins, of Unraid and of other computers that a command, what started it, or a file tells apart. The first one counts.
 //   who = type and name of the cause, as in Top causes; none = any that is not one of the apps above. Without "when" and "file" it always counts.
+//   look = only when nothing was written
 window.SpinupJobs=[
+ // Unraid: webGui/scripts/flash_backup, also started by Appdata Backup
+ {who:"^script:flash_backup$",say:"Unraid was making a backup of its flash drive. Appdata Backup can start this too, as part of its own backup."},
  // https://ffmpeg.org/ffprobe.html -count_frames, -count_packets; the same for every program that starts it
  {when:"(^|/)ffprobe .*-count_(packets|frames)",say:"A whole video was read to count its pictures. Converting tools do this to check that the new file is complete."},
  {when:"(^|/)ffmpeg .*-f null",say:"A whole video was read without saving anything. This is done to check it for errors, or to measure something."},
@@ -754,8 +758,8 @@ window.SpinupJobs=[
  // https://github.com/unraid/webgui/blob/master/emhttp/plugins/dynamix/SyslogSettings.page
  {who:"^program:.*rsyslogd",file:"(^|/)syslog-[^/]+\\.log(\\.\\d+)?$",say:"Unraid was saving log messages, its own or those of other devices, to a file in one of your shares. That happens again with each new message.",todo:"Settings > Syslog Server: set \"Local syslog folder\" to a share that is only on an SSD pool, or \"Local syslog server\" to Disabled. Unraid then no longer collects these logs."},
  // https://forums.unraid.net/topic/145886-opening-dashboard-vms-pages-causing-array-disks-to-spin-up-if-you-have-stopped-vms/
- {who:"^(web:|program:.*(libvirtd|qemu-img)|plugin:dynamix\\.vm\\.manager$)",file:"\\.iso$",say:"Unraid was looking up an installation file (ISO) that belongs to a virtual machine. It does this when somebody opens the Dashboard or the VMs page, even if the virtual machine is off.",todo:"Edit the virtual machine and remove the ISO. It is normally only needed to install the system."},
- {who:"^(web:|program:.*(libvirtd|qemu-img)|plugin:dynamix\\.vm\\.manager$)",file:"(^|/)vdisk\\d+\\.(img|qcow2)$",say:"Unraid was looking up a file that belongs to a virtual machine. It does this when somebody opens the Dashboard or the VMs page, even if the virtual machine is off."},
+ {who:"^(web:|program:.*(libvirtd|qemu-img)|plugin:dynamix\\.vm\\.manager$)",look:1,file:"\\.iso$",say:"Unraid was looking up an installation file (ISO) that belongs to a virtual machine. It does this when somebody opens the Dashboard or the VMs page, even if the virtual machine is off.",todo:"Edit the virtual machine and remove the ISO. It is normally only needed to install the system."},
+ {who:"^(web:|program:.*(libvirtd|qemu-img)|plugin:dynamix\\.vm\\.manager$)",look:1,file:"(^|/)vdisk\\d+\\.(img|qcow2)$",say:"Unraid was looking up a file that belongs to a virtual machine. It does this when somebody opens the Dashboard or the VMs page, even if the virtual machine is off."},
  // what other computers do on a share
  {who:"^program:smbd$",file:"(^|/)FileHistory/|/Configuration/(Config|Catalog)[12]\\.(xml|edb)$",say:"A Windows computer was saving its backup (File History) to this share. It also looks at the older files of the backup, even when new ones go to an SSD pool."},
  {who:"^program:smbd$",file:"\\.(sparsebundle|backupbundle)(/|$)",say:"A Mac was using its Time Machine backup on this share. It can also do this between two backups."},

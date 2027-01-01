@@ -81,7 +81,7 @@ function sayOf(i,app,act){
 }
 function hit(s,l){return (l||[]).some(function(x){return re(s).test(x||'')})}
 // The job of a plugin, of Unraid or of another computer, see SpinupJobs.
-function jobOf(key,lines,files){return JOBS.find(function(j){return (!j.who||re(j.who).test(key))&&(!j.when||hit(j.when,lines))&&(!j.file||hit(j.file,files))})}
+function jobOf(key,lines,files,write){return JOBS.find(function(j){return !(j.look&&write)&&(!j.who||re(j.who).test(key))&&(!j.when||hit(j.when,lines))&&(!j.file||hit(j.file,files))})}
 function own(o,k){return Object.prototype.hasOwnProperty.call(o,k)?o[k]:''}
 function base(cmd){return String(cmd||'').trim().split(/\s+/)[0].replace(/^-/,'').split('/').pop()}
 // "Program: tar (packs files into one archive).", for the names among these that are known. last = instead of "Program".
@@ -121,7 +121,7 @@ function explain(x,progs){
   // Unraid's own mover, not a script of that name.
   var mover=t!=='container'&&(x.cmds?x.cmds.concat(x.parents||[]):[x.cmd,x.by]).some(function(c){return /(^|\s)\/usr\/local\/s?bin\/mover?(\.old)?(\s|$)/.test(c||'')});
   var basic=n==='basic commands', keyed=/^(ssh|cron|at|web|terminal|program)$/.test(t)&&!basic?n.split(', '):[], other=(progs||[]).concat(x.cmds?[]:[base(x.cmd)]).filter(function(p){return keyed.indexOf(p)<0});
-  var act=acts(x.ops,x.write), cmds=(x.cmds||[x.cmd]).filter(Boolean), app=appOf(t,n,cmds), is=app&&doing(app,cmds,progs||[],x.files), job=!app&&jobOf(t+':'+n,cmds.concat(x.parents||[],x.by||[]),x.files);
+  var act=acts(x.ops,x.write), cmds=(x.cmds||[x.cmd]).filter(Boolean), app=appOf(t,n,cmds), is=app&&doing(app,cmds,progs||[],x.files), job=!app&&jobOf(t+':'+n,cmds.concat(x.parents||[],x.by||[]),x.files,x.write);
   what.push(...({vm:['Which program inside the virtual machine used the disk cannot be seen.'],
     web:keyed.concat(other).indexOf('emhttpd')>=0?[]:['Usually because one of its pages was open.'],system:['Unraid did its own work on the disk, or saved data for a program that was not seen.'],
     array:own(ARRAY,n)?[ARRAY[n]]:[],
@@ -130,22 +130,31 @@ function explain(x,progs){
   // One entry of Top causes stands for many uses: what was seen last is only an example.
   if(basic&&!x.cmds) what.push('Many small commands, such as rm, mkdir, mv and cp, counted together.'+(t==='program'?' What started them is not known.':''));
   if(app&&!what.length&&act&&act!=='reading') what.push(app.app+' was '+act+'.');
+  // ffmpeg in the container of a media server, but not started by it: a script that borrows the tool.
+  if(app&&app.own&&x.from&&cmds.length&&cmds.every(function(c){return /^ff(mpeg|probe)$/.test(base(c))})&&!hit(app.prog,x.from))
+    what=['A script or another program was using the video tools inside this container. '+app.app+' itself did not start this.'],is={known:[],unclear:[]};
   // What it was seen doing in its wake-ups says more than the last command: seen = [[sentence, how often], ...].
   var seen=!x.cmds&&x.seen||[], list=seen.length>1?seen:[]; if(seen.length) what=list.length?[]:[seen[0][0]];
   if(app&&!what.length&&!list.length) what.push('What it was doing is not known.');
   if(!app&&!share&&!(basic&&!x.cmds)&&!/^(vm|system|unknown|array)$/.test(t)&&does(keyed.concat(other))) what.push(does(keyed.concat(other),x.cmds?'':'Programs seen'));
   if((t==='plugin'||t==='script')&&own(PLUGINS,n)) what=[PLUGINS[n]];
   if(job) what=[(x.cmds||!job.when&&!job.file?'':'Last seen: ')+job.say];
-  if(!app&&!what.length&&/^(deleting|renaming|changing the date)/.test(act)) what.push('It was '+act+'.');   // the file is not in the record then
+  // Parity only works when something is written, so the last command was not all it did.
+  if(t==='image'&&job&&!x.cmds&&T.names(x.awake_per_disk||{}).some(function(d){return /^parity/.test(d)})) what.push('It also wrote files to the array.');
+  if(!app&&!what.length&&x.cmds&&act){   // nothing else is known: at least what the record shows
+    var did=(x.ops||[]).join(' ');
+    if(act==='reading') act=/\bREAD\b/.test(did)?'reading files':/READDIR/.test(did)?'listing folders':/LOOKUP|GETATTR|STATFS/.test(did)?'looking up a file or folder':'';
+    if(act&&act!=='changing files or folders') what.push('It was '+act+'.');
+  }
   if(x.cmds&&x.noio&&t!=='unknown'){   // only what asks the disk itself can wake it without reading
     var ask=job||app&&is.known.length===1&&is.known[0];
     return {what:(ask&&ask.ask?[ask.say]:[]).concat('This is a guess: it ran just before the disk started, but was not seen using it.'),todo:ask&&ask.ask&&ask.todo?[ask.todo]:[]};
   }
   if(app){
-    var now=tasksOf(app,x.runs), set=tasksOf(app,x.tasks), by={}, q=function(l){return l.map(function(k){return '"'+k.name+'"'}).join(', ')};
+    var now=is.known.length+is.unclear.length||!x.cmds?tasksOf(app,x.runs):[], set=tasksOf(app,x.tasks), by={}, q=function(l){return l.map(function(k){return '"'+k.name+'"'}).join(', ')};
     if(x.cmds){
       // It may only have been at the same time, so this never replaces what the command says.
-      var win=set.filter(function(k){return x.clock&&k.to&&(k.at<=k.to?k.at<=x.clock&&x.clock<k.to:x.clock>=k.at||x.clock<k.to)});
+      var win=set.filter(function(k){return x.clock&&k.to&&is.known.length+is.unclear.length&&(k.at<=k.to?k.at<=x.clock&&x.clock<k.to:x.clock>=k.at||x.clock<k.to)});
       if(is.unclear.length||!is.known.length||!is.known.every(function(i){return i.play})){   // nothing but playing explains itself
         if(now.length) what.push('Around that time '+app.app+' ran '+(now.length>1?'its tasks ':'its task ')+now.map(function(k){return '"'+k.name+'"'+(k.sched?', as scheduled'+(k.set?' ('+k.set+')':''):'')}).join(', ')+'.'+(is.known.length?'':' That may be the reason.'));
         else if(win.length) what.push('It was within the time that is set for '+q(win)+' ('+win[0].set+').');

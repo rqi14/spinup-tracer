@@ -206,6 +206,17 @@ is('Dash. asks',smart('container','dashdot','smartctl -a -j /dev/sda',['node ser
 is('Glances asks',smart('container','glances','smartctl -d sat --all /dev/sda'),['smartctl'],'Glances was asking','This is a guess');
 is('Telegraf in some container',smart('container','mystack','/usr/sbin/smartctl --info --health --attributes --tolerance=verypermissive -n never --format=brief /dev/sda'),['smartctl'],'Telegraf was asking');
 is('a plugin that only ran',smart('plugin','dynamix.cache.dirs','find x'),['find'],'This is a guess','!Folder Caching');
+is('ffmpeg of somebody else',{type:'container',name:'jellyfin',cmds:['/usr/lib/jellyfin-ffmpeg/ffmpeg -nostdin -v error -i a'],from:[]},[],'Jellyfin itself did not start this','!watching');
+is('ffmpeg of its own',{type:'container',name:'jellyfin',cmds:['/usr/lib/jellyfin-ffmpeg/ffmpeg -nostdin -v error -i a'],from:['/usr/bin/jellyfin --ffmpeg=x']},[],'working on a video');
+is('image that wrote too',{type:'image',name:'linuxserver/jellyfin',cmd:'/usr/lib/jellyfin-ffmpeg/ffprobe -v error -count_packets a',awake_per_disk:{disk1:2,parity:2}},[],'It also wrote files');
+is('image that only read',{type:'image',name:'linuxserver/jellyfin',cmd:'/usr/lib/jellyfin-ffmpeg/ffprobe -v error -count_packets a',awake_per_disk:{disk1:2}},[],'count its pictures','!It also wrote');
+is('VM page looks a file up',{type:'web',name:'',cmds:['php-fpm: pool www'],files:['/mnt/disk1/domains/a/vdisk1.img'],ops:['OPEN']},[],'belongs to a virtual machine');
+is('a write is not the VM page',{type:'web',name:'',cmds:['dd of=/x'],files:['/mnt/disk1/domains/a/vdisk1.img'],write:true},['dd'],'!virtual machine');
+is('flash backup',{type:'script',name:'flash_backup',cmds:['rsync -a']},['rsync'],'backup of its flash drive');
+is('NFS that read',{type:'nfs',name:'1.2.3.4',cmds:[],ops:['OPEN','READ']},[],'It was reading files.');
+is('NFS that listed',{type:'nfs',name:'1.2.3.4',cmds:[],ops:['READDIRPLUS']},[],'It was listing folders.');
+is('NFS that wrote',{type:'nfs',name:'1.2.3.4',cmds:[],ops:['MKNOD','WRITE'],write:true},[],'It was writing files.');
+is('only metadata',{type:'container',name:'x',cmds:[],ops:['META']},[],'!It was');
 is('only read',{type:'container',name:'jellyfin',cmds:['/usr/bin/jellyfin --x'],ops:['OPEN','READ']},[],'or it was scanning the library','!deleting');
 is('only deleted',{type:'container',name:'jellyfin',cmds:['/usr/bin/jellyfin --x'],ops:['RMDIR','UNLINK'],write:true},[],'Jellyfin was deleting files.','!watching');
 is('parity, so it wrote',{type:'container',name:'qbittorrent',cmds:['/app/qbittorrent-nox'],ops:['READ'],write:true},[],'qBittorrent was downloading.','!sharing');
