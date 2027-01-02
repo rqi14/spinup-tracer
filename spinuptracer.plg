@@ -2,13 +2,13 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "spinuptracer">
 <!ENTITY author    "Spinup Tracer contributors">
-<!ENTITY version   "2027.01.01q">
+<!ENTITY version   "2027.01.02">
 <!ENTITY launch    "Tools/SpinupTracer">
-<!ENTITY baseURL   "https://github.com/rqi14/spinup-tracer/releases/download/2027.01.01q">
-<!ENTITY pluginURL "https://raw.githubusercontent.com/rqi14/spinup-tracer/test/spinuptracer.plg">
+<!ENTITY baseURL   "https://github.com/rqi14/spinup-tracer/releases/download/2027.01.02">
+<!ENTITY pluginURL "https://github.com/rqi14/spinup-tracer/releases/latest/download/spinuptracer.plg">
 <!ENTITY pkg       "spinuptracer-&version;-x86_64-1.txz">
 <!ENTITY pkgPath   "/boot/config/plugins/&name;/&pkg;">
-<!ENTITY MD5       "becbd5437b0e6afce280d8dd27281676">
+<!ENTITY MD5       "8fc42519fd33a6bb049a09b3bebe3e6c">
 ]>
 
 <PLUGIN name="&name;"
