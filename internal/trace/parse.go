@@ -1,6 +1,7 @@
 package trace
 
 import (
+	"math"
 	"strconv"
 	"strings"
 )
@@ -86,7 +87,7 @@ func ParseLine(line string) (Event, bool) {
 		a, err1 := strconv.ParseUint(maj, 10, 32)
 		b, err2 := strconv.ParseUint(min, 10, 32)
 		n, err3 := strconv.ParseInt(nsec, 10, 64)
-		if err1 != nil || err2 != nil || err3 != nil {
+		if err1 != nil || err2 != nil || err3 != nil || n < 0 || n > math.MaxInt64/512 {
 			return Event{}, false
 		}
 		e.Dev = MkDev(uint32(a), uint32(b))
@@ -103,18 +104,27 @@ func ParseLine(line string) (Event, bool) {
 		if !ok {
 			b, _ = numField(args, " count ")
 		}
+		if b > math.MaxInt64 {
+			return Event{}, false
+		}
 		e.Bytes = int64(b)
 	case KindFuseSend, KindFuseEnd:
 		conn, ok1 := numField(args, " connection ")
 		req, ok2 := numField(args, " req ")
-		if !ok1 || !ok2 {
+		if !ok1 || !ok2 || conn > math.MaxUint32 {
 			return Event{}, false
 		}
 		e.Conn, e.Req = uint32(conn), req
 		n, _ := numField(args, " len ")
+		if n > math.MaxInt64 {
+			return Event{}, false
+		}
 		e.Bytes = int64(n)
 		if e.Kind == KindFuseSend {
 			op, _ := numField(args, " opcode ")
+			if op > math.MaxInt {
+				return Event{}, false
+			}
 			e.Op = int(op)
 		}
 	case KindExec:
@@ -129,6 +139,9 @@ func ParseLine(line string) (Event, bool) {
 		e.Exe = strings.Clone(f)
 		e.ExecPID = e.TID
 		if p, ok := numField(args, " pid="); ok {
+			if p > math.MaxInt {
+				return Event{}, false
+			}
 			e.ExecPID = int(p)
 		}
 	}

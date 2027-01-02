@@ -2,8 +2,10 @@ package trace
 
 import (
 	"bufio"
+	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -54,6 +56,29 @@ func TestParseLine(t *testing.T) {
 		if ok != tc.ok || got != tc.want {
 			t.Errorf("%s:\n got  %+v %v\n want %+v %v", tc.name, got, ok, tc.want, tc.ok)
 		}
+	}
+}
+
+func TestParseLineBounds(t *testing.T) {
+	const prefix = "task-1 [001] ..... 1.0: "
+	tooBig := strconv.FormatUint(uint64(math.MaxInt)+1, 10)
+	for _, args := range []string{
+		"block_bio_queue: 9,1 R 0 + 18014398509481984",
+		"block_bio_queue: 9,1 R 0 + -1",
+		"xfs_file_buffered_read: bytecount 0x8000000000000000",
+		"xfs_file_direct_write: count 9223372036854775808",
+		"fuse_request_end: connection 4294967296 req 1",
+		"fuse_request_end: connection 1 req 1 len 9223372036854775808",
+		"fuse_request_send: connection 1 req 1 opcode " + tooBig,
+		"sched_process_exec: filename=/bin/sh pid=" + tooBig,
+	} {
+		if _, ok := ParseLine(prefix + args); ok {
+			t.Errorf("accepted %s", args)
+		}
+	}
+	e, ok := ParseLine(prefix + "fuse_request_send: connection 4294967295 req 0xffffffffffffffff len 0x7fffffffffffffff opcode " + strconv.Itoa(math.MaxInt))
+	if !ok || e.Conn != math.MaxUint32 || e.Req != math.MaxUint64 || e.Bytes != math.MaxInt64 || e.Op != math.MaxInt {
+		t.Errorf("valid limits: %+v, ok=%v", e, ok)
 	}
 }
 

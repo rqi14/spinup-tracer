@@ -114,6 +114,9 @@ func writeMsg(w io.Writer, v any) error {
 	if err != nil {
 		return err
 	}
+	if len(b) > maxMsg {
+		return fmt.Errorf("message of %d bytes", len(b))
+	}
 	b = append(binary.BigEndian.AppendUint32(make([]byte, 0, len(b)+4), uint32(len(b))), b...)
 	_, err = w.Write(b)
 	return err

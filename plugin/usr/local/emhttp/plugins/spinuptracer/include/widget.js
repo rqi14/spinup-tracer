@@ -63,6 +63,7 @@ var BAR={
   }
 };
 function rows(st,tl){
+  var bar=o.style==='wave'?BAR.wave:o.style==='tiles'?BAR.tiles:BAR.quiet;
   var show=o.show||{summary:1,disk:1,axis:1}, list=T.names(st.disks).filter(function(n){return !o.disks||o.disks.indexOf(n)>=0}), h='';
   var of=function(n){return tl.disks[n]||{wakes:[]}}, seen=list.filter(function(n){return of(n).seen_s>0});
   var avg=function(f){return Math.round(100*seen.reduce(function(s,n){return s+f(of(n))},0)/seen.length)+'%'};
@@ -73,7 +74,7 @@ function rows(st,tl){
   list.forEach(function(n){
     var d=of(n), s=st.disks[n].state, w=d.wakes[d.wakes.length-1];
     h+='<div class="line"><span class="name'+(s==='awake'?' on':'')+'" title="'+E(n+': '+(s||'unknown'))+'">'+E(n)+'</span>'
-      +'<div class="stl-wrap"><div class="stl-bar" data-disk="'+E(n)+'">'+BAR[o.style](d,tl)+'</div></div>'
+      +'<div class="stl-wrap"><div class="stl-bar" data-disk="'+E(n)+'">'+bar(d,tl)+'</div></div>'
       +(show.disk?'<span class="end dim" title="Time asleep">'+(d.seen_s>0?Math.round(100*d.slept_s/d.seen_s)+'%':'-')+'</span>':'<span></span>')
       +(show.last?'<span class="end dim" title="Latest wake-up">'+(w?E(T.fmt(w.t,data.tz,o.hours<=24)):'-')+'</span>':'')+'</div>';
   });
