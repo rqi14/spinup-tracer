@@ -168,6 +168,7 @@ for(const [t,n,cmd,by,file,...want] of [
  ['container','nextcloud','php occ preview:cleanup','','','maintenance commands'],
  ['container','nextcloud','php occ preview:generate-all','','','making preview pictures'],
  ['container','paperless-ngx','python3 manage.py document_exporter ../export','','','a copy of all your documents'],
+ ['container','paperless-ngx-webserver-1','python3 manage.py document_exporter ../export','','','a copy of all your documents'],
  ['container','paperless-ngx','python3 manage.py migrate --skip-checks --no-input','','','maintenance commands'],
  ['container','paperless-ngx','python3 manage.py document_consumer --skip-checks','','','its inbox folder'],
  ['container','paperless-ngx','[celeryd: celery@f78:ForkPoolWorker-1]','','','how you sort documents'],

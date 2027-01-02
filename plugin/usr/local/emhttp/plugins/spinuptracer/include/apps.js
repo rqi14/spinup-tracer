@@ -294,7 +294,7 @@ window.SpinupApps=[
   ]},
  // https://docs.paperless-ngx.com/configuration/
  // https://github.com/paperless-ngx/paperless-ngx/blob/v3.6.3/src/documents/sanity_checker.py
- {app:"Paperless-ngx",ctr:"(^|[^a-z0-9])(paperless(-ngx)?)([-_. ]?(app|server|web|docker|main|vpn|[0-9]|webserver|ngx))*$",prog:"paperless\\.asgi",
+ {app:"Paperless-ngx",ctr:"(^|[^a-z0-9])paperless([-_. ]?(app|server|web|docker|main|vpn|[0-9]|ngx))*$",prog:"paperless\\.asgi",
   is:[
    {when:"document_consumer",say:"Paperless was watching its inbox folder for new documents."},
    {when:"\\[celery beat\\]|paperless beat(\\s|$)",say:"Paperless was using the timetable of its background jobs. It did not need your documents for this."},
